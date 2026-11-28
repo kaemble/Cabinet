@@ -1,5 +1,6 @@
 #include "runner_pacing.h"
 #include <cstdint>
+#include "async_audio.h"
 #include "audio_output.h"
 #include <algorithm>
 #include <iostream>
@@ -69,7 +70,7 @@ void RunnerPacing::update(const Settings& requested)
             SDL_SetRenderVSync(renderer, 0);
         }
         refresh = hertz;
-        audio_target = applied.asynchronous_audio ? 60.0 : std::max(60.0, 3000.0 / applied.frame_rate);
+        audio_target = applied.asynchronous_audio ? AsyncAudio::target_ms : std::max(60.0, 3000.0 / applied.frame_rate);
         clock.configure(applied.frame_rate, refresh, vsync, applied.vrr,
                         applied.audio && !applied.asynchronous_audio, SDL_GetTicksNS());
         if (log_timing)

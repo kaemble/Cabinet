@@ -5,10 +5,12 @@
 
 class AudioOutput;
 
-// Queue-driven libretro audio notifications, serialized with other core calls.
+// Sample-paced libretro audio notifications, serialized with other core calls.
 class AsyncAudio
 {
 public:
+    static constexpr double target_ms = 60;
+
     void configure(const retro_audio_callback& callbacks);
     bool registered() const;
     void set_enabled(bool enabled);

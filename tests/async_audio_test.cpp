@@ -27,7 +27,7 @@ static void render_audio()
     ++calls;
     if (produce)
     {
-        static const std::array<std::int16_t, 960> samples{};
+        static const std::array<std::int16_t, 1600> samples{};
         output->submit(samples.data(), batch_frames, false);
     }
     if (remove_during_callback)
@@ -57,28 +57,56 @@ int main()
             notifications.set_enabled(true);
             notifications.set_enabled(true);
             require(states == std::vector<bool>{true}, "Repeated enable duplicated state notifications");
-            notifications.pump(audio, notifications.next_wake());
-            require(calls == 6 && audio.produced_ms() == 60, "Callback requests did not fill the audio queue");
-            notifications.pump(audio, notifications.next_wake());
-            require(calls == 6, "A full queue still requested audio");
+            batch_frames = 800;
+            const std::uint64_t first_service = 1000000000;
+            const std::uint64_t batch_ns = 16666667;
+            for (unsigned batch = 0; batch < 4; ++batch)
+            {
+                const auto due = first_service + batch * batch_ns;
+                notifications.pump(audio, due);
+                require(calls == batch + 1 && notifications.next_wake() == due + batch_ns,
+                        "A full audio batch did not advance the callback deadline");
+                notifications.pump(audio, due + batch_ns - 1);
+                require(calls == batch + 1, "Priming requested another full batch early");
+            }
+            require(audio.queue_ms() >= AsyncAudio::target_ms, "Scheduled callbacks could not prime the audio queue");
+            const auto late = notifications.next_wake() + 100000000;
+            notifications.pump(audio, late);
+            require(calls == 5 && notifications.next_wake() >= late + batch_ns * 3 / 4,
+                    "Late audio service tried to catch up in a burst");
+
+            for (unsigned batch = 0; batch < 3; ++batch)
+            {
+                render_audio();
+            }
+            const auto before_full = calls;
+            const auto full_at = notifications.next_wake();
+            notifications.pump(audio, full_at);
+            require(calls == before_full && notifications.next_wake() > full_at, "A full queue still requested audio");
             notifications.set_enabled(false);
             require(states == std::vector<bool>({true, false}), "Pause did not disable the producer");
             require(notifications.next_wake() == std::numeric_limits<std::uint64_t>::max(), "Inactive source kept waking the runner");
             audio.reset(true);
             notifications.pump(audio, SDL_GetTicksNS());
-            require(calls == 6, "Paused source produced audio");
+            require(calls == before_full, "Paused source produced audio");
             notifications.set_enabled(true);
+            const auto resumed = late + 1000000000;
+            notifications.pump(audio, resumed);
+            require(calls == before_full + 1 && notifications.next_wake() == resumed + batch_ns,
+                    "Resume did not restart with one paced audio batch");
+            notifications.pump(audio, resumed + batch_ns - 1);
+            require(calls == before_full + 1, "Resume refilled the audio queue in a burst");
             produce = false;
             notifications.pump(audio, notifications.next_wake());
-            require(calls == 7, "A non-producing callback spun");
+            require(calls == before_full + 2, "A non-producing callback spun");
             notifications.pump(audio, 0);
-            require(calls == 7, "Empty producer ignored its retry deadline");
+            require(calls == before_full + 2, "Empty producer ignored its retry deadline");
             produce = true;
             batch_frames = 1;
             const auto before_tiny = calls;
             notifications.pump(audio, notifications.next_wake());
-            require(calls - before_tiny >= 2880 && calls - before_tiny <= 4096,
-                    "Small callback batches could not fill the target queue");
+            require(calls - before_tiny >= 96 && calls - before_tiny <= 97,
+                    "Small callback batches did not coalesce into one service");
             batch_frames = 480;
             notifications.configure({[]
                                      {
@@ -90,7 +118,7 @@ int main()
                     "Replacement did not deactivate the old callback and activate the new one");
             audio.reset(true);
             notifications.pump(audio, notifications.next_wake());
-            require(replacement_calls == 6, "Replacement callback did not produce audio");
+            require(replacement_calls == 1, "Replacement callback did not produce audio");
             audio.reset(true);
             remove_during_callback = true;
             const auto before_remove = replacement_calls;
@@ -125,7 +153,10 @@ int main()
                 }
             }, nullptr});
             notifications.set_enabled(true);
-            notifications.pump(audio, notifications.next_wake());
+            for (unsigned batch = 0; batch < 3; ++batch)
+            {
+                notifications.pump(audio, notifications.next_wake());
+            }
             require(scalar_calls == 3, "Callback audio did not count buffered samples toward the queue target");
             std::vector<std::int16_t> actual(scalar_calls * 1027 * 2);
             const auto bytes = static_cast<int>(actual.size() * sizeof(actual[0]));

@@ -1,5 +1,7 @@
 #include "async_audio.h"
 #include "audio_output.h"
+#include <algorithm>
+#include <cmath>
 
 void AsyncAudio::configure(const retro_audio_callback& value)
 {
@@ -65,18 +67,40 @@ void AsyncAudio::pump(AudioOutput& output, std::uint64_t now)
             pumping = false;
         }
     } guard(pumping);
-    constexpr double target_ms = 60;
-    // A non-producing callback must not spin, and tiny batches have bounded work.
-    for (unsigned count = 0; count < 4096 && !pending && output.queue_ms() < target_ms; ++count)
+    constexpr std::uint64_t retry_ns = 10000000;
+    const double queued = output.queue_ms();
+    if (queued >= 2 * target_ms)
     {
-        const auto before = output.produced_ms();
+        next_service = now + retry_ns;
+        return;
+    }
+
+    const double before = output.produced_ms();
+    double produced = 0;
+    // Coalesce tiny writes, but give cores that supply full batches time to refill.
+    for (unsigned count = 0; count < 4096 && !pending && produced < 2.0; ++count)
+    {
         output.collect_samples(callbacks.callback);
-        if (output.produced_ms() <= before)
+        const double total = output.produced_ms() - before;
+        if (total <= produced)
         {
             break;
         }
+        produced = total;
     }
-    next_service = SDL_GetTicksNS() + 10000000;
+    if (produced <= 0)
+    {
+        next_service = now + retry_ns;
+        return;
+    }
+
+    // Playback and core clocks can drift. Steer the callback rate gently between
+    // device reads without treating each drop in queue depth as a refill deadline.
+    const double correction = output.started() ? .005 * std::clamp((queued - target_ms) / target_ms, -1.0, 1.0) : 0;
+    const auto interval = static_cast<std::uint64_t>(std::max(1ll, std::llround(produced * 1e6 * (1 + correction))));
+    const auto deadline = next_service ? next_service : now;
+    // Keep the sample clock across small wake delays and bound catch-up after stalls.
+    next_service = std::max(deadline + interval, now + interval - interval / 4);
 }
 
 std::uint64_t AsyncAudio::next_wake() const
