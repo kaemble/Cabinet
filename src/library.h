@@ -25,6 +25,7 @@ struct Game
     std::int64_t last_played = 0;
     std::string save_id, save_name, archive_member;
     std::int64_t playtime = 0;
+    std::string runner_flags{};
 };
 
 // Match the database's ORDER BY title COLLATE NOCASE,id for cached entries.

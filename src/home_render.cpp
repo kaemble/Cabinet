@@ -35,8 +35,8 @@ std::string format_playtime(std::int64_t seconds)
 void Home::draw_text_input(const SDL_FRect& rect)
 {
     text_rect = rect;
-    const auto value = modal == Modal::ApiKey ? std::string(key_draft.size(), '*') : input_value();
-    const auto prefix = (typing_title && modal == Modal::Edit) ? std::string("Title: ") : std::string{};
+    const auto value = text_field == TextField::ApiKey ? std::string(key_draft.size(), '*') : input_value();
+    const auto prefix = input_prefix();
     const int size = layout.body;
     const float y = rect.y + (rect.h - size) / 2 - size * .15f;
     const float prefix_width = text.width(prefix, size);
@@ -112,7 +112,7 @@ void Home::button(SDL_FRect rect, const std::string& title, bool active, int kin
     {
         text.icon(rect.x + layout.gap, rect.y + (rect.h - icon_size) / 2, icon_size, icon);
     }
-    if ((kind == 2 && index == 1 && search) || (kind == 3 && index == 0 && typing_title))
+    if (text_field != TextField::None && input_field(kind, index) == text_field)
     {
         draw_text_input(rect);
     }
@@ -274,7 +274,7 @@ void Home::draw()
     const float view_size = l.toolbar_height;
     button({l.left, toolbar_y, l.content - view_size - l.gap, l.toolbar_height},
            query.empty() ? "Search..." : query,
-           search || (focus == 2 && toolbar == 1), 2, 1);
+           text_field == TextField::Search || (focus == 2 && toolbar == 1), 2, 1);
     {
         const int view = list_view ? 0 : 1;
         const float x = right - view_size;
@@ -443,12 +443,12 @@ void Home::draw()
         prompts.push_back({pad ? "controller_dpad_horizontal" : "keyboard_arrows_horizontal",
                            compact ? "Letter" : "Jump by letter", -1});
     }
-    if (modal == Modal::Edit && !typing_title && choice == 1 && draft.system != "generic")
+    if (modal == Modal::Edit && text_field == TextField::None && choice == 1 && draft.system != "generic")
     {
         prompts.push_back({pad ? "controller_dpad_horizontal" : "keyboard_arrows_horizontal",
                            compact ? "Change" : "Change system", -1});
     }
-    if (typing_title)
+    if (text_field != TextField::None && text_field != TextField::Search)
     {
         prompts.push_back({"keyboard_arrows_horizontal", compact ? "Move" : "Move cursor", -1});
     }
@@ -457,7 +457,7 @@ void Home::draw()
                        modal == Modal::Browse ? "Cancel" : "Back", 5});
     prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_east" : "controller_buttons_south")
                           : "keyboard_enter",
-                       (search || typing_title) ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
+                       text_field != TextField::None ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
     auto prompt_width = [&](const Prompt& prompt)
     {
         return (*prompt.icon ? icon_size + gap : 0) + text.width(prompt.title, l.small);
@@ -553,7 +553,7 @@ void Home::draw_modal()
     const auto purpose = browser.purpose();
     const float available_height = layout.height - layout.bar_height - layout.gap * 2;
     const bool editing_details = modal == Modal::Edit && (editing || draft.system == "generic" || !api_key.empty());
-    const float editor_height = api_key.empty() ? 640.0f : 720.0f;
+    const float editor_height = (api_key.empty() ? 640.0f : 720.0f) + (editing ? 50.0f : 0.0f);
     const float scale = std::min(layout.body / 16.0f, available_height / (editing_details ? editor_height : 540.0f));
     const float dw = std::min(800.0f, (layout.width - layout.gap * 2) / scale);
     const float modal_height = (modal == Modal::Menu) ? 380.0f
@@ -667,7 +667,8 @@ void Home::draw_modal()
     {
         const float width = inner - 112;
         line(78, draft.path + (draft.archive_member.empty() ? "" : " / " + draft.archive_member), 12, muted, width);
-        line(107, editing ? "Changes are applied when you save."
+        line(107, text_field == TextField::RunnerFlags ? "Quote values that contain spaces."
+                          : editing ? "Changes are applied when you save."
                           : (draft.system == "generic") ? "ROM can be skipped for cores that support running without content."
                                                         : "Choose a system and core, then confirm to save.",
              14, muted, width);

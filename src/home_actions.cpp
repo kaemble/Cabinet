@@ -27,6 +27,11 @@ std::vector<Home::EditRow> Home::edit_rows() const
         rows.push_back({EditAction::Artwork, artwork_loading() ? "SteamGridDB: loading... (select to cancel)"
                    : boxart.pending() ? "SteamGridDB: image selected (search again)" : "SteamGridDB: find box art"});
     }
+    if (editing)
+    {
+        rows.push_back({EditAction::RunnerFlags, draft.runner_flags.empty() ? "Extra runner flags"
+                                                                            : "Extra runner flags: " + draft.runner_flags});
+    }
     rows.push_back({EditAction::Save, editing ? "Save changes" : "Add to library"});
     rows.push_back({EditAction::Cancel, "Cancel"});
     return rows;
@@ -104,7 +109,7 @@ std::vector<std::string> Home::modal_rows()
 void Home::navigate(int dx, int dy)
 {
     update_layout();
-    if (typing_title || search)
+    if (text_field != TextField::None)
     {
         return;
     }
@@ -192,15 +197,13 @@ void Home::navigate(int dx, int dy)
 }
 void Home::back()
 {
-    if (typing_title)
+    if (text_field != TextField::None)
     {
+        if (text_field == TextField::Search)
+        {
+            focus = 2;
+        }
         stop_text();
-        return;
-    }
-    if (search)
-    {
-        stop_text();
-        focus = 2;
         return;
     }
     if (modal == Modal::Browse)
@@ -335,7 +338,7 @@ void Home::activate(bool with_controller)
         }
         return;
     }
-    if ((modal == Modal::ApiKey || modal == Modal::SteamGrid) && typing_title)
+    if (text_field != TextField::None)
     {
         stop_text();
         return;
@@ -344,7 +347,7 @@ void Home::activate(bool with_controller)
     {
         if (choice == 0)
         {
-            start_text(true);
+            start_text(TextField::ApiKey);
         }
         else if (choice == 1 || choice == 2)
         {
@@ -372,7 +375,7 @@ void Home::activate(bool with_controller)
     {
         if (choice == 0)
         {
-            start_text(true);
+            start_text(TextField::Artwork);
         }
         else if (choice == 1)
         {
@@ -426,11 +429,6 @@ void Home::activate(bool with_controller)
         {
             back();
         }
-        return;
-    }
-    if (typing_title || search)
-    {
-        stop_text();
         return;
     }
     if (modal == Modal::Browse)
@@ -496,7 +494,10 @@ void Home::activate(bool with_controller)
         switch (edit_rows().at(choice).action)
         {
         case EditAction::Title:
-            start_text(true);
+            start_text(TextField::Title);
+            break;
+        case EditAction::RunnerFlags:
+            start_text(TextField::RunnerFlags);
             break;
         case EditAction::System:
             set_system(1);
@@ -626,7 +627,7 @@ void Home::activate(bool with_controller)
         }
         else if (toolbar == 1)
         {
-            start_text(false);
+            start_text(TextField::Search);
         }
         else
         {

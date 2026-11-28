@@ -5,6 +5,56 @@
 #include <chrono>
 #include <string_view>
 
+std::vector<std::string> parse_runner_flags(std::string_view flags)
+{
+    constexpr std::string_view whitespace = " \t\n\r\f\v";
+    std::vector<std::string> args;
+    std::size_t next = 0;
+    while ((next = flags.find_first_not_of(whitespace, next)) != std::string_view::npos)
+    {
+        std::string arg;
+        char quote = 0;
+        while (next < flags.size())
+        {
+            const char c = flags[next++];
+            if (!quote && whitespace.find(c) != std::string_view::npos)
+            {
+                break;
+            }
+            if (c == '\\' && quote != '\'')
+            {
+                if (next == flags.size())
+                {
+                    throw std::runtime_error("Extra runner flags end with an incomplete escape.");
+                }
+                if (!quote || flags[next] == '"' || flags[next] == '\\')
+                {
+                    arg += flags[next++];
+                    continue;
+                }
+            }
+            if (c == quote && quote)
+            {
+                quote = 0;
+            }
+            else if (!quote && (c == '"' || c == '\''))
+            {
+                quote = c;
+            }
+            else
+            {
+                arg += c;
+            }
+        }
+        if (quote)
+        {
+            throw std::runtime_error("Extra runner flags contain an unclosed quote.");
+        }
+        args.push_back(std::move(arg));
+    }
+    return args;
+}
+
 void GameProcess::cleanup()
 {
     if (!extracted.empty())
@@ -46,6 +96,9 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
     {
         throw std::runtime_error("A game is already running. Close its window before launching another.");
     }
+    auto arguments = extra;
+    const auto flags = parse_runner_flags(game.runner_flags);
+    arguments.insert(arguments.end(), flags.begin(), flags.end());
     if (rom_archive::is_zip(game.path) && game.system != "generic")
     {
         if (game.archive_member.empty())
@@ -54,7 +107,7 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
         }
         pending_executable = executable;
         pending_game = game;
-        pending_extra = extra;
+        pending_extra = std::move(arguments);
         log.clear();
         started = false;
         logger.write(HomeLogLevel::Info, "Preparing game from ZIP: " + game.path + " / " + game.archive_member);
@@ -65,7 +118,7 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
                                  });
         return;
     }
-    launch(executable, game, extra);
+    launch(executable, game, arguments);
 }
 void GameProcess::launch(const std::string& executable, const Game& game, const std::vector<std::string>& extra)
 {

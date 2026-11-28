@@ -138,7 +138,7 @@ int Home::wait_timeout() const
         sooner(focused ? 100 : 500);
     }
     const auto now = SDL_GetTicks();
-    if (focused && (search || typing_title))
+    if (focused && text_field != TextField::None)
     {
         sooner(next_caret > now ? static_cast<int>(next_caret - now) : 0);
     }
@@ -156,7 +156,7 @@ int Home::wait_timeout() const
 void Home::tick()
 {
     poll_artwork();
-    if ((search || typing_title) && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
+    if (text_field != TextField::None && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
         SDL_GetTicks() >= next_caret)
     {
         caret_visible = !caret_visible;

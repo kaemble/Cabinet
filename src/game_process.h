@@ -4,6 +4,9 @@
 #include "home_log.h"
 #include <optional>
 #include <future>
+#include <string_view>
+
+std::vector<std::string> parse_runner_flags(std::string_view flags);
 
 // One active game per home window. The child owns its SDL window and core.
 class GameProcess

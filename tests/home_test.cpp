@@ -59,7 +59,17 @@ int main(int argc, char** argv) {
             type(home, "Renamed game"); key(home, SDL_SCANCODE_RETURN);
             for (int i = 0; i < 5; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
+            const char* flags = R"(--timing-stats --system-dir "/custom system")";
+            type(home, R"(--system-dir "unclosed)"); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_DOWN);
+            rejected = false;
+            try { key(home, SDL_SCANCODE_RETURN); } catch (const std::exception&) { rejected = true; }
+            require(rejected && inspect.games()[0].runner_flags.empty(), "An incomplete quote must keep edits unsaved");
+            key(home, SDL_SCANCODE_UP); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_A, SDL_KMOD_CTRL); type(home, flags); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(inspect.games()[0].title == "Renamed game", "Edit details must save new title");
+            require(inspect.games()[0].runner_flags == flags, "Edit details must save the game's extra runner flags");
             home.draw();
             auto* screen = SDL_RenderReadPixels(renderer, nullptr);
             require(screen != nullptr, SDL_GetError());
@@ -80,7 +90,8 @@ int main(int argc, char** argv) {
             home.import_file(rom);
             for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
-            require(inspect.games().size() == 1 && inspect.games()[0].title == "Renamed game", "Duplicate import must preserve existing metadata");
+            require(inspect.games().size() == 1 && inspect.games()[0].title == "Renamed game" &&
+                    inspect.games()[0].runner_flags == flags, "Duplicate import must preserve existing metadata");
             // Controller-only navigation from the library to a persisted action.
             key(home, SDL_SCANCODE_ESCAPE);
             SDL_VirtualJoystickDesc desc{}; SDL_INIT_INTERFACE(&desc);
@@ -325,7 +336,7 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_A, SDL_KMOD_CTRL);
             type(home, "Zulu"); key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 5; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             require(seed.game(games[0].id)->title == "Zulu", "Editing must update the selected cached entry");
             key(home, SDL_SCANCODE_ESCAPE); home.draw();
@@ -512,7 +523,7 @@ int main(int argc, char** argv) {
             require(!fs::exists(owned) && fs::exists(source), "Discarding box art changed stored or original files");
             select_image();
             fs::remove(source);
-            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(fs::is_regular_file(owned), "Saving Edit Details did not copy box art into Cabinet data");
             require(seed.game(id)->save_id == game.save_id && seed.game(id)->title == game.title,
                     "Choosing box art changed the game's identity or metadata");
@@ -545,7 +556,7 @@ int main(int argc, char** argv) {
             require(screen && SDL_SaveBMP(screen, (dir / "text-cursor-title.bmp").c_str()), SDL_GetError());
             SDL_DestroySurface(screen);
             key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 5; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             require(seed.game(id)->title == "New 世界", "Title cursor editing did not save the expected Unicode text");
             key(home, SDL_SCANCODE_ESCAPE);

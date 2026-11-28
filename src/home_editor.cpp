@@ -190,6 +190,7 @@ void Home::finish_import()
     });
     if (editing)
     {
+        parse_runner_flags(draft.runner_flags);
         library.update(draft);
     }
     else

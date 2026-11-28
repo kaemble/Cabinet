@@ -287,6 +287,22 @@ void validate(const Game& g)
     }
 }
 
+void save_runner_flags(sqlite3* db, std::int64_t id, const std::string& flags)
+{
+    if (flags.empty())
+    {
+        Statement remove(db, "DELETE FROM game_runner_flags WHERE game_id=?");
+        remove.number(1, id);
+        remove.finish();
+        return;
+    }
+    Statement store(db, "INSERT INTO game_runner_flags(game_id,flags) VALUES(?,?) "
+                        "ON CONFLICT(game_id) DO UPDATE SET flags=excluded.flags");
+    store.number(1, id);
+    store.text(2, flags);
+    store.finish();
+}
+
 }
 
 static std::string reserve_game_id(sqlite3* db)
@@ -399,6 +415,9 @@ Library::Library(const fs::path& path) : core_cache(path.parent_path() / "core-i
                 throw;
             }
         }
+        sql(db, "CREATE TABLE IF NOT EXISTS game_runner_flags (game_id INTEGER PRIMARY KEY, flags TEXT NOT NULL);"
+                "CREATE TRIGGER IF NOT EXISTS remove_game_runner_flags AFTER DELETE ON games "
+                "BEGIN DELETE FROM game_runner_flags WHERE game_id=old.id; END;");
         sync_playtime();
     }
     catch (...)
@@ -428,7 +447,8 @@ static Game read_game(sqlite3_stmt* row)
             text(7),
             text(8),
             text(9),
-            sqlite3_column_int64(row, 10)};
+            sqlite3_column_int64(row, 10),
+            text(11)};
 }
 bool game_title_less(const Game& a, const Game& b)
 {
@@ -439,7 +459,8 @@ std::vector<Game> Library::games() const
 {
     Statement q(
         db,
-        "SELECT id,path,title,system,core,favorite,last_played,save_id,save_name,archive_member,playtime FROM games ORDER BY title COLLATE NOCASE,id");
+        "SELECT id,path,title,system,core,favorite,last_played,save_id,save_name,archive_member,playtime,"
+        "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),'') FROM games ORDER BY title COLLATE NOCASE,id");
     std::vector<Game> result;
     int code;
     while ((code = sqlite3_step(q.stmt)) == SQLITE_ROW)
@@ -456,7 +477,8 @@ std::optional<Game> Library::game(std::int64_t id) const
 {
     Statement q(
         db,
-        "SELECT id,path,title,system,core,favorite,last_played,save_id,save_name,archive_member,playtime FROM games WHERE id=?");
+        "SELECT id,path,title,system,core,favorite,last_played,save_id,save_name,archive_member,playtime,"
+        "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),'') FROM games WHERE id=?");
     q.number(1, id);
     const int code = sqlite3_step(q.stmt);
     if (code == SQLITE_DONE)
@@ -529,6 +551,10 @@ std::int64_t Library::add(Game game)
         q.text(8, game.archive_member);
         q.finish();
         const auto id = sqlite3_last_insert_rowid(db);
+        if (!game.runner_flags.empty())
+        {
+            save_runner_flags(db, id, game.runner_flags);
+        }
         sql(db, "COMMIT");
         return id;
     }
@@ -609,6 +635,7 @@ void Library::update(const Game& game)
         q.text(8, game.archive_member);
         q.number(9, game.id);
         q.finish();
+        save_runner_flags(db, game.id, game.runner_flags);
         sql(db, "COMMIT");
     }
     catch (...)

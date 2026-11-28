@@ -39,6 +39,10 @@ class Home
         SDL_FRect rect;
         int kind, index;
     };
+    enum class TextField
+    {
+        None, Search, Title, RunnerFlags, ApiKey, Artwork
+    };
     static constexpr SDL_Color ink{255, 255, 255, 255}, muted{187, 187, 187, 255};
 
 public:
@@ -85,7 +89,8 @@ private:
     std::vector<Game> all, visible;
     std::vector<Hit> hits;
     int sidebar = 0, selected = 0, focus = 0, toolbar = 0, first_row = 0;
-    bool list_view = false, search = false, typing_title = false;
+    bool list_view = false;
+    TextField text_field = TextField::None;
     bool swap_confirm_cancel = false, dual_screen = false;
     std::string api_key, key_draft, artwork_query, queued_artwork, artwork_title;
     SteamGridDB::Request artwork_request;
@@ -108,8 +113,14 @@ private:
     void poll_artwork();
     std::string& input_value()
     {
-        return modal == Modal::ApiKey ? key_draft : modal == Modal::SteamGrid ? artwork_query
-               : typing_title ? draft.title : query;
+        switch (text_field)
+        {
+        case TextField::Title: return draft.title;
+        case TextField::RunnerFlags: return draft.runner_flags;
+        case TextField::ApiKey: return key_draft;
+        case TextField::Artwork: return artwork_query;
+        default: return query;
+        }
     }
     TextEdit text_edit;
     float text_scroll = 0;
@@ -171,13 +182,16 @@ private:
     void finish_import();
     void set_system(int direction);
     void stop_text();
-    void start_text(bool title);
+    void start_text(TextField field);
+    TextField input_field(int kind, int index) const;
+    const char* input_prefix() const;
+    void text_changed();
     void reset_caret();
     void place_caret(const SDL_FRect& rect, float x, bool extend);
     void draw_text_input(const SDL_FRect& rect);
     bool can_clear_search() const
     {
-        return modal == Modal::None && !query.empty() && (search || (focus == 2 && toolbar == 1));
+        return modal == Modal::None && !query.empty() && (text_field == TextField::Search || (focus == 2 && toolbar == 1));
     }
     void clear_search()
     {
@@ -196,7 +210,7 @@ private:
     }
     enum class EditAction
     {
-        Title, System, Core, Favorite, BoxArt, Content, Artwork, Save, Cancel
+        Title, System, Core, Favorite, BoxArt, Content, Artwork, RunnerFlags, Save, Cancel
     };
     struct EditRow
     {

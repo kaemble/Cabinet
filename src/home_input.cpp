@@ -16,14 +16,71 @@ bool Home::discover()
     block_controller();
     return pad != nullptr;
 }
-void Home::start_text(bool title)
+void Home::start_text(TextField field)
 {
-    typing_title = title;
-    search = !title;
+    text_field = field;
     text_edit.begin(input_value());
     text_scroll = 0;
     reset_caret();
     SDL_StartTextInput(window);
+}
+
+Home::TextField Home::input_field(int kind, int index) const
+{
+    if (kind == 2 && index == 1)
+    {
+        return TextField::Search;
+    }
+    if (kind == 3)
+    {
+        if (index == 0)
+        {
+            if (modal == Modal::ApiKey)
+            {
+                return TextField::ApiKey;
+            }
+            if (modal == Modal::SteamGrid)
+            {
+                return TextField::Artwork;
+            }
+            if (modal == Modal::Edit)
+            {
+                return TextField::Title;
+            }
+        }
+        if (modal == Modal::Edit && editing && index == edit_index(EditAction::RunnerFlags))
+        {
+            return TextField::RunnerFlags;
+        }
+    }
+    return TextField::None;
+}
+
+const char* Home::input_prefix() const
+{
+    switch (text_field)
+    {
+    case TextField::Title: return "Title: ";
+    case TextField::RunnerFlags: return "Extra runner flags: ";
+    default: return "";
+    }
+}
+
+void Home::text_changed()
+{
+    if (text_field == TextField::Search)
+    {
+        refilter();
+    }
+    else if (modal == Modal::Edit)
+    {
+        dirty = true;
+        if (text_field == TextField::Title && !editing)
+        {
+            ++artwork_generation;
+            queued_artwork.clear();
+        }
+    }
 }
 
 void Home::reset_caret()
@@ -36,7 +93,8 @@ void Home::reset_caret()
 void Home::stop_text()
 {
     SDL_StopTextInput(window);
-    search = typing_title = text_dragging = false;
+    text_field = TextField::None;
+    text_dragging = false;
     next_caret = 0;
     if (modal == Modal::Edit && !editing && !api_key.empty() && artwork_title != draft.title)
     {
@@ -46,8 +104,8 @@ void Home::stop_text()
 
 void Home::place_caret(const SDL_FRect& rect, float x, bool extend)
 {
-    const auto value = modal == Modal::ApiKey ? std::string(key_draft.size(), '*') : input_value();
-    const float prefix = (typing_title && modal == Modal::Edit) ? text.width("Title: ", layout.body) : 0;
+    const auto value = text_field == TextField::ApiKey ? std::string(key_draft.size(), '*') : input_value();
+    const float prefix = text.width(input_prefix(), layout.body);
     const float offset = x - rect.x - layout.gap - prefix + text_scroll;
     std::size_t position = 0;
     float previous = 0;
@@ -124,7 +182,7 @@ void Home::event(SDL_Event event)
             notify("Finish or cancel the current dialog before importing another game.");
         }
     }
-    if (event.type == SDL_EVENT_TEXT_INPUT && (search || typing_title))
+    if (event.type == SDL_EVENT_TEXT_INPUT && text_field != TextField::None)
     {
         auto& target = input_value();
         const auto previous = target;
@@ -132,19 +190,7 @@ void Home::event(SDL_Event event)
         reset_caret();
         if (target != previous)
         {
-            if (search)
-            {
-                refilter();
-            }
-            else if (modal == Modal::Edit)
-            {
-                dirty = true;
-                if (!editing)
-                {
-                    ++artwork_generation;
-                    queued_artwork.clear();
-                }
-            }
+            text_changed();
         }
     }
     if (event.type == SDL_EVENT_KEY_DOWN)
@@ -154,7 +200,7 @@ void Home::event(SDL_Event event)
         {
             if (!event.key.repeat)
             {
-                if (modal == Modal::None && !search && !typing_title)
+                if (modal == Modal::None && text_field == TextField::None)
                 {
                     open_menu();
                 }
@@ -168,7 +214,7 @@ void Home::event(SDL_Event event)
         {
             activate();
         }
-        else if (search || typing_title)
+        else if (text_field != TextField::None)
         {
             auto& target = input_value();
             const auto previous = target;
@@ -176,19 +222,7 @@ void Home::event(SDL_Event event)
             reset_caret();
             if (target != previous)
             {
-                if (search)
-                {
-                    refilter();
-                }
-                else if (modal == Modal::Edit)
-                {
-                    dirty = true;
-                    if (!editing)
-                    {
-                        ++artwork_generation;
-                        queued_artwork.clear();
-                    }
-                }
+                text_changed();
             }
         }
         else
@@ -219,7 +253,7 @@ void Home::event(SDL_Event event)
             }
             if (key == SDL_SCANCODE_F && modal == Modal::None)
             {
-                start_text(false);
+                start_text(TextField::Search);
             }
         }
     }
@@ -256,7 +290,7 @@ void Home::event(SDL_Event event)
     {
         text_dragging = false;
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION && text_dragging && (search || typing_title))
+    if (event.type == SDL_EVENT_MOUSE_MOTION && text_dragging && text_field != TextField::None)
     {
         SDL_ConvertEventToRenderCoordinates(renderer, &event);
         place_caret(text_rect, event.motion.x, true);
@@ -290,9 +324,9 @@ void Home::event(SDL_Event event)
                     focus = 2;
                     if (index == 1)
                     {
-                        if (!search)
+                        if (text_field != TextField::Search)
                         {
-                            start_text(false);
+                            start_text(TextField::Search);
                         }
                         place_caret(it->rect, point.x, SDL_GetModState() & SDL_KMOD_SHIFT);
                         text_dragging = true;
@@ -306,11 +340,11 @@ void Home::event(SDL_Event event)
                 if (kind == 3)
                 {
                     choice = index;
-                    if ((modal == Modal::Edit || modal == Modal::ApiKey || modal == Modal::SteamGrid) && index == 0)
+                    if (const auto field = input_field(kind, index); field != TextField::None)
                     {
-                        if (!typing_title)
+                        if (text_field != field)
                         {
-                            start_text(true);
+                            start_text(field);
                         }
                         place_caret(it->rect, point.x, SDL_GetModState() & SDL_KMOD_SHIFT);
                         text_dragging = true;
