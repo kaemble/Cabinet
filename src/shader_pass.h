@@ -30,6 +30,7 @@ class ShaderPass
     {
     }
     const shaders::Effect effect;
+    float paper_white_nits = 80.f;
     virtual ~ShaderPass() = default;
     virtual SDL_Texture* draw(SDL_Texture* input, unsigned width, unsigned height, const shaders::Shader& settings,
                               unsigned frame_count, const SDL_FRect& source, bool flipped,

@@ -29,6 +29,7 @@ struct RunnerOptions
     int core_log_level = 2; // libretro: debug=0, info=1, warn=2, error=3; off=4
     bool show_menu_hint = false;
     bool timing_stats = false, vsync = true, vrr = false;
+    bool hdr = false;
     bool fast_forward = false;
     bool dual_screen = false; // Present the DS/3DS bottom screen in a separate window.
     int runahead_frames = 0;

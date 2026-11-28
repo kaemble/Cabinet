@@ -9,7 +9,7 @@ class ArmadaDrm
 {
 public:
     static bool configure_video(); // Returns true for Armada Game Mode; call only for --dual-screen.
-    static std::unique_ptr<ArmadaDrm> try_create(SDL_Renderer* renderer);
+    static std::unique_ptr<ArmadaDrm> try_create(SDL_Renderer* renderer, bool hdr = false);
     ~ArmadaDrm();
     void pump();
     bool begin_draw();         // False while a previous flip is pending; drop this frame.
@@ -17,6 +17,7 @@ public:
     void after_main_present(); // Submit native Vulkan work after SDL has submitted the source image.
     void clear();
     void dim(std::uint8_t alpha);
+    bool hdr_output() const;
     bool native_vulkan() const;
     void render_texture(SDL_Texture* texture, const SDL_FRect& source, const SDL_FRect& destination, SDL_FlipMode flip,
                         int sharp_factor = 1);

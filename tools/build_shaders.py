@@ -26,8 +26,9 @@ def parse_shader(source):
             raise ValueError(f"Invalid shader {key}")
     if not isinstance(metadata["name"], str) or not metadata["name"]:
         raise ValueError("Shader name must be a nonempty string")
-    if type(metadata.get("context", False)) is not bool:
-        raise ValueError("Shader context must be a boolean")
+    for flag in ("context", "hdr"):
+        if type(metadata.get(flag, False)) is not bool:
+            raise ValueError(f"Shader {flag} must be a boolean")
     if metadata.get("resolution", "source") not in ("source", "output"):
         raise ValueError("Shader resolution must be source or output")
     passes = metadata.get("passes", [metadata["entry"]])
@@ -136,6 +137,7 @@ struct Definition
     const char* name;
     std::span<const Parameter> parameters;
     bool output_resolution;
+    bool hdr;
 };
 """
     maximum_vectors = max((len(metadata["parameters"]) + 3) // 4 for metadata in catalog)
@@ -152,7 +154,7 @@ struct Definition
         result += "}};\n"
     result += f"inline constexpr std::array<Definition, {len(catalog)}> definitions{{{{\n"
     for metadata in catalog:
-        result += f'    {{Effect::{effect_name(metadata)}, {json.dumps(metadata["id"])}, {json.dumps(metadata["name"])}, {metadata["id"]}_parameters, {str(metadata.get("resolution") == "output").lower()}}},\n'
+        result += f'    {{Effect::{effect_name(metadata)}, {json.dumps(metadata["id"])}, {json.dumps(metadata["name"])}, {metadata["id"]}_parameters, {str(metadata.get("resolution") == "output").lower()}, {str(metadata.get("hdr", False)).lower()}}},\n'
     result += """}};
 inline const Definition& definition(Effect effect)
 {
@@ -195,6 +197,21 @@ uniform sampler2D frame;
         texture = "texture" if vulkan else "texture2D"
         output = "color" if vulkan else "gl_FragColor"
         helper = ""
+        if vulkan:
+            # Cabinet effects use encoded RGB, while HDR effects use linear scRGB.
+            helper += """vec3 input_color_space(vec3 rgb)
+{
+    if (p.context.w == 1.0)
+        return mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), rgb));
+    if (p.context.w == 2.0)
+        return mix(rgb * 12.92, 1.055 * pow(max(rgb, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), rgb));
+    return rgb;
+}
+"""
+        def sample_color(position):
+            sample = f"{texture}(frame, {position}).rgb"
+            return f"input_color_space({sample})" if vulkan else sample
+
         for binding, name in enumerate(input_names(metadata, stage), 1):
             declaration = f"layout(binding={binding}) " if vulkan else ""
             helper += f"{declaration}uniform sampler2D {name};\n"
@@ -208,8 +225,9 @@ uniform sampler2D frame;
             helper += f"vec2 frame_size()\n{{\n    return {prefix}target.zw;\n}}\n"
             helper += f"vec2 output_size()\n{{\n    return {prefix}target.xy;\n}}\n"
             helper += "vec3 sample_frame(vec2 position)\n{\n"
-            helper += f"    return {texture}(frame, {prefix}context.yz + clamp(position, {prefix}source.zw, vec2(1.0) - {prefix}source.zw) * {prefix}source.xy).rgb;\n}}\n"
-        arguments = [f"{texture}(frame, {prefix}context.yz + uv * {prefix}source.xy).rgb"]
+            position = f"{prefix}context.yz + clamp(position, {prefix}source.zw, vec2(1.0) - {prefix}source.zw) * {prefix}source.xy"
+            helper += f"    return {sample_color(position)};\n}}\n"
+        arguments = [sample_color(f"{prefix}context.yz + uv * {prefix}source.xy")]
         if metadata.get("context", False):
             arguments += ["uv", f"{prefix}context.x"]
         arguments += [f"{prefix}values[{i // 4}].{'xyzw'[i % 4]}" for i in range(len(metadata["parameters"]))]
@@ -236,6 +254,7 @@ def load_catalog(root):
     names = [effect_name(metadata) for metadata, _ in catalog]
     if len(set(names)) != len(names):
         raise ValueError("Shader IDs must produce unique effect names")
+    catalog.sort(key=lambda entry: entry[0].get("hdr", False))
     return catalog
 
 

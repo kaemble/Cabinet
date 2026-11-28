@@ -14,6 +14,8 @@ The startup log identifies the active bottom-panel renderer.
 | GBM/EGL GPU scanout | SDL's OpenGL and OpenGL ES 2 renderers draw into GBM buffers imported through EGL. Cabinet prefers EGL for Armada dual-screen sessions unless `SDL_VIDEO_FORCE_EGL` is set. |
 | CPU readback | Fallback for the SDL software renderer or unavailable GPU scanout. GPU initialization failures log a warning. |
 
+With `--hdr`, the native Vulkan path requests HDR10 for the leased panel independently of the main window. A panel without a 10-bit HDR10 surface uses SDR. The log reports the selected output.
+
 GPU paths apply the bottom crop, rotation, scaling, and menu dimming directly on the GPU and skip bottom frames when presentation resources are busy. The main window controls pacing. The EGL path uses atomic KMS, alternating scanout buffers, and fences. The Vulkan path presents on the same graphics queue as the main window.
 
 Cabinet grabs the `bottom_touchscreen` evdev device and maps slot zero to the emulated stylus, accounting for panel rotation, letterboxing, and captured drags. Device loss or input overflow releases the contact. Cabinet retries an unavailable device every two seconds. Menus and focus stay on the main window.

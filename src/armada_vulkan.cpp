@@ -1,4 +1,6 @@
 #include "armada_vulkan.h"
+#include "hdr_output.h"
+#include "vulkan_texture_format.h"
 #include <cstdint>
 #include "armada_drm_geometry.h"
 #include "armada_display_shaders.h"
@@ -31,23 +33,7 @@ template <typename T> T instance_proc(VkInstance instance, const char* name)
     require(proc != nullptr, name);
     return proc;
 }
-VkFormat texture_format(SDL_Texture* texture)
-{
-    const auto format = static_cast<SDL_PixelFormat>(
-        SDL_GetNumberProperty(SDL_GetTextureProperties(texture), SDL_PROP_TEXTURE_FORMAT_NUMBER, 0));
-    if (format == SDL_PIXELFORMAT_RGBA32 || format == SDL_PIXELFORMAT_RGBX32)
-    {
-        return VK_FORMAT_R8G8B8A8_UNORM;
-    }
-    if (format == SDL_PIXELFORMAT_BGRA32 || format == SDL_PIXELFORMAT_BGRX32)
-    {
-        return VK_FORMAT_B8G8R8A8_UNORM;
-    }
-    // Callers use native SDL formats rather than opaque conversion wrappers,
-    // since those wrappers do not expose their underlying VkImage.
-    throw std::runtime_error("Unsupported Vulkan source texture format: " +
-                             std::string(SDL_GetPixelFormatName(format)));
-}
+
 }
 
 struct ArmadaVulkan::Impl
@@ -62,6 +48,7 @@ struct ArmadaVulkan::Impl
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     PFN_vkReleaseDisplayEXT release_display = nullptr;
+    bool hdr = false;
     bool acquired_display = false, drawing = false;
     VkExtent2D extent{};
     VkFormat format = VK_FORMAT_UNDEFINED;
@@ -95,10 +82,11 @@ struct ArmadaVulkan::Impl
     std::array<Frame, 2> frames{};
     unsigned slot = 0;
     std::uint32_t image_index = 0;
+    VkFormat source_format = VK_FORMAT_UNDEFINED;
     SDL_Texture* source_texture = nullptr;
     struct Parameters
     {
-        std::array<float, 4> destination, source, options, panel;
+        std::array<float, 4> destination, source, options, panel, color;
     } parameters{};
 
     ~Impl()
@@ -258,7 +246,7 @@ struct ArmadaVulkan::Impl
         check(vkGetPhysicalDeviceSurfaceSupportKHR(gpu, family, surface, &supported), "display queue support");
         require(supported, "SDL graphics queue cannot present to the leased display");
     }
-    void create_swapchain()
+    void create_swapchain(bool request_hdr)
     {
         VkSurfaceCapabilitiesKHR caps{};
         check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps), "display surface capabilities");
@@ -273,6 +261,24 @@ struct ArmadaVulkan::Impl
                              return (f.format == VK_FORMAT_R8G8B8A8_UNORM || f.format == VK_FORMAT_B8G8R8A8_UNORM) &&
                                     f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
                          });
+        if (request_hdr)
+        {
+            auto hdr_format = std::find_if(formats.begin(), formats.end(), [](const auto& f)
+            {
+                return (f.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || f.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32) &&
+                       f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+            });
+            if (hdr_format != formats.end())
+            {
+                hdr = true;
+                selected = hdr_format;
+                SDL_Log("HDR: using HDR10 leased panel output");
+            }
+            else
+            {
+                SDL_Log("HDR: leased panel has no HDR10 surface format, using SDR");
+            }
+        }
         require(selected != formats.end(), "leased display has no supported SDR format");
         format = selected->format;
         require(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
@@ -510,7 +516,7 @@ ArmadaVulkan::ArmadaVulkan(std::unique_ptr<Impl> impl) : impl_(std::move(impl))
 }
 ArmadaVulkan::~ArmadaVulkan() = default;
 std::unique_ptr<ArmadaVulkan> ArmadaVulkan::create(SDL_Renderer* renderer, int lease_fd, std::uint32_t connector,
-                                                   unsigned width, unsigned height)
+                                                   unsigned width, unsigned height, bool hdr)
 {
     auto s = std::make_unique<Impl>();
     s->renderer = renderer;
@@ -525,10 +531,14 @@ std::unique_ptr<ArmadaVulkan> ArmadaVulkan::create(SDL_Renderer* renderer, int l
     require(s->instance && s->gpu && s->device, "SDL Vulkan device is unavailable");
     vkGetDeviceQueue(s->device, s->family, 0, &s->queue);
     s->create_surface(lease_fd, connector, width, height);
-    s->create_swapchain();
+    s->create_swapchain(hdr);
     s->create_pipeline();
     s->create_resources();
     return std::unique_ptr<ArmadaVulkan>(new ArmadaVulkan(std::move(s)));
+}
+bool ArmadaVulkan::hdr_output() const
+{
+    return impl_->hdr;
 }
 bool ArmadaVulkan::begin()
 {
@@ -582,6 +592,8 @@ void ArmadaVulkan::draw(SDL_Texture* texture, SDL_FRect source, SDL_FRect destin
     s.parameters.options[2] = (flip == SDL_FLIP_VERTICAL) ? 1.f : 0.f;
     s.parameters.options[3] = float(sharp_factor);
     s.parameters.panel = {2.f / s.extent.width, 2.f / s.extent.height, float(width), float(height)};
+    s.source_format = sampled_texture_format(texture, hdr_renderer(s.renderer));
+    s.parameters.color = {float(s.hdr), float(samples_linear_rgb(s.source_format)), 0, 0};
     s.source_texture = texture;
 }
 void ArmadaVulkan::dim(std::uint8_t alpha)
@@ -612,7 +624,11 @@ void ArmadaVulkan::present()
         view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         view.image = source;
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        view.format = texture_format(s.source_texture);
+        view.format = s.source_format;
+        VkImageViewUsageCreateInfo usage{};
+        usage.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
+        usage.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+        view.pNext = &usage;
         view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         check(vkCreateImageView(s.device, &view, nullptr, &frame.source_view), "display source view");
         // SDL_RenderPresent has submitted uploads and top-screen reads on this

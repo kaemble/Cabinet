@@ -1,4 +1,6 @@
 #include "shader_pass.h"
+#include "hdr_output.h"
+#include "vulkan_texture_format.h"
 #include "shader_programs.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
@@ -61,6 +63,10 @@ struct VulkanPass : ShaderPass
             throw std::runtime_error("Missing Vulkan shader device");
         }
         vkGetDeviceQueue(device, family, 0, &queue);
+    }
+    VkFormat target_format() const
+    {
+        return shaders::definition(effect).hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
     }
     void destroy_target()
     {
@@ -165,7 +171,7 @@ struct VulkanPass : ShaderPass
         layout_info.pPushConstantRanges = &constants;
         check(vkCreatePipelineLayout(device, &layout_info, nullptr, &layout));
         VkAttachmentDescription attachment{};
-        attachment.format = VK_FORMAT_R8G8B8A8_UNORM;
+        attachment.format = target_format();
         attachment.samples = VK_SAMPLE_COUNT_1_BIT;
         attachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -326,7 +332,8 @@ struct VulkanPass : ShaderPass
         VkImageCreateInfo image{};
         image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         image.imageType = VK_IMAGE_TYPE_2D;
-        image.format = VK_FORMAT_R8G8B8A8_UNORM;
+        image.format = target_format();
+        image.flags = hdr_renderer(renderer) && !shaders::definition(effect).hdr ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
         image.extent = {width, height, 1};
         image.mipLevels = image.arrayLayers = 1;
         image.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -372,7 +379,8 @@ struct VulkanPass : ShaderPass
         fb.layers = 1;
         check(vkCreateFramebuffer(device, &fb, nullptr, &framebuffer));
         const auto props = SDL_CreateProperties();
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_RGBA32);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER,
+                              shaders::definition(effect).hdr ? SDL_PIXELFORMAT_RGBA64_FLOAT : SDL_PIXELFORMAT_RGBA32);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, width);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, height);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_NUMBER,
@@ -404,6 +412,7 @@ struct VulkanPass : ShaderPass
             vkDestroyImageView(device, view, nullptr);
         }
         slot.source_views.clear();
+        bool linear_input = false;
         const auto input_count = static_cast<std::uint32_t>(auxiliary.size() + 1);
         std::array<VkDescriptorImageInfo, shaders::maximum_sampler_count> sources{};
         std::array<VkWriteDescriptorSet, shaders::maximum_sampler_count> writes{};
@@ -412,14 +421,19 @@ struct VulkanPass : ShaderPass
         {
             auto* sampled = i == 0 ? input : auxiliary[i - 1].texture;
             const auto props = SDL_GetTextureProperties(sampled);
-            const auto format = SDL_GetNumberProperty(props, SDL_PROP_TEXTURE_FORMAT_NUMBER, 0);
             VkImageViewCreateInfo view{};
             view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
             view.image = reinterpret_cast<VkImage>(SDL_GetNumberProperty(props, SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, 0));
             view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            view.format = (format == SDL_PIXELFORMAT_BGRA32 || format == SDL_PIXELFORMAT_BGRX32)
-                              ? VK_FORMAT_B8G8R8A8_UNORM
-                              : VK_FORMAT_R8G8B8A8_UNORM;
+            view.format = sampled_texture_format(sampled, i == 0 && hdr_renderer(renderer));
+            if (i == 0)
+            {
+                linear_input = samples_linear_rgb(view.format);
+            }
+            VkImageViewUsageCreateInfo usage{};
+            usage.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
+            usage.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+            view.pNext = &usage;
             view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
             VkImageView source_view = VK_NULL_HANDLE;
             check(vkCreateImageView(device, &view, nullptr, &source_view));
@@ -463,12 +477,19 @@ struct VulkanPass : ShaderPass
         VkRect2D scissor{{0, 0}, {width, height}};
         vkCmdSetViewport(slot.command, 0, 1, &viewport);
         vkCmdSetScissor(slot.command, 0, 1, &scissor);
-        const auto values = shaders::uniform_values(settings);
+        auto values = shaders::uniform_values(settings);
+        if (effect == shaders::Effect::AutoHdr)
+        {
+            // The reference expresses peak luminance as a multiple of diffuse white.
+            values[0] = std::max(1.f, values[0] / paper_white_nits);
+        }
         const auto size = shaders::parameter_vector_count(effect) * 4;
         std::array<float, (shaders::maximum_parameter_vectors + 3) * 4> parameters{};
         std::copy_n(values.begin(), size, parameters.begin());
         const auto source_values = shader_source_values(input, crop, flipped, frame_count, width, height);
         std::copy(source_values.begin(), source_values.end(), parameters.begin() + size);
+        const bool linear_output = shaders::definition(effect).hdr;
+        parameters[size + 7] = (linear_output == linear_input) ? 0.f : (linear_output ? 1.f : 2.f);
         vkCmdPushConstants(slot.command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                            static_cast<std::uint32_t>((size + 12) * sizeof(float)), parameters.data());
         vkCmdDraw(slot.command, 3, 1, 0, 0);

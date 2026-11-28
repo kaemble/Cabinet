@@ -5,6 +5,7 @@
 #include "settings_store.h"
 #include "ui_text.h"
 #include "virtual_gamepad.h"
+#include "vulkan_video.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -128,6 +129,10 @@ static void controls()
         std::filesystem::temp_directory_path() / ("cabinet-shader-" + std::to_string(SDL_GetTicksNS()));
     SettingsSnapshot snapshot;
     snapshot.values.shaders = test_stack();
+    auto& auto_hdr = snapshot.values.shaders.effects.emplace_back(shaders::Effect::AutoHdr);
+    auto_hdr.enabled = true;
+    auto_hdr.parameters = {1000, 35, 325};
+    snapshot.values.shaders.effects.emplace_back(shaders::Effect::PerceptualHdr).parameters = {375};
     snapshot.values.shaders.effects[0].enabled = true;
     snapshot.values.shaders.effects[0].parameters = {15, 120, 80, 150, 110, 95, 105};
     snapshot.values.shaders.effects[1].enabled = true;
@@ -862,6 +867,90 @@ static void pixels(const char* driver)
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
 }
+static void hdr_display_pixels()
+{
+    auto* window = SDL_CreateWindow("HDR output", 128, 128, SDL_WINDOW_VULKAN);
+    require(window, SDL_GetError());
+    {
+        VulkanVideo video;
+        auto* renderer = video.create_renderer(window, false, false, true);
+        GamePresentation view;
+        auto* input = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 1, 1);
+        const std::array<Uint8, 4> white{255, 255, 255, 255};
+        require(input && SDL_UpdateTexture(input, nullptr, white.data(), 4), SDL_GetError());
+        shaders::Stack settings;
+        GamePresentation::Image frame;
+        frame.texture = input;
+        frame.width = frame.height = 1;
+        frame.shaders = &settings;
+        for (auto effect : {shaders::Effect::AutoHdr, shaders::Effect::PerceptualHdr})
+        {
+            settings.effects = {shaders::Shader(effect), shaders::Shader(shaders::Effect::ColorCorrection)};
+            settings.effects[0].enabled = settings.effects[1].enabled = true;
+            view.draw(renderer, frame, {0, 0, 128, 128});
+            auto* surface = SDL_RenderReadPixels(renderer, nullptr);
+            require(surface && surface->format == SDL_PIXELFORMAT_RGBA64_FLOAT, "Test requires a linear HDR display");
+            float r, g, b, a;
+            require(SDL_ReadSurfacePixelFloat(surface, 64, 64, &r, &g, &b, &a), SDL_GetError());
+            SDL_DestroySurface(surface);
+            const float white_level = SDL_GetFloatProperty(SDL_GetRendererProperties(renderer),
+                                                          SDL_PROP_RENDERER_SDR_WHITE_POINT_FLOAT, 1.f);
+            const float expected = (effect == shaders::Effect::AutoHdr) ? std::max(5.f, white_level) : 2.5f * white_level;
+            require(std::abs(r - expected) < .02f && std::abs(g - expected) < .02f && std::abs(b - expected) < .02f,
+                    "Presented HDR highlight differs from reference luminance");
+            require(SDL_RenderPresent(renderer), SDL_GetError());
+        }
+        SDL_DestroyTexture(input);
+    }
+    SDL_DestroyWindow(window);
+}
+
+static void hdr_pixels()
+{
+    auto* window = SDL_CreateWindow("HDR pixels", 32, 32, 0);
+    require(window, SDL_GetError());
+    auto* renderer = SDL_CreateRenderer(window, "vulkan");
+    require(renderer, SDL_GetError());
+    {
+        auto* input = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 1, 1);
+        const std::array<Uint8, 4> white{255, 255, 255, 255};
+        require(input && SDL_UpdateTexture(input, nullptr, white.data(), 4), SDL_GetError());
+        ShaderChain expand, measure;
+        shaders::Stack reduction;
+        reduction.effects = {shaders::Shader(shaders::Effect::ColorCorrection)};
+        reduction.effects[0].enabled = true;
+        for (int channel = 4; channel < 7; ++channel)
+        {
+            reduction.effects[0].parameters[channel] = 25;
+        }
+        for (auto effect : {shaders::Effect::AutoHdr, shaders::Effect::PerceptualHdr})
+        {
+            shaders::Stack settings;
+            settings.effects = {shaders::Shader(effect)};
+            settings.effects[0].enabled = true;
+            require(expand.draw(renderer, input, 1, 1, settings) == input, "HDR effects must bypass SDR outputs");
+            auto* hdr = expand.draw(renderer, input, 1, 1, settings, nullptr, false, {}, 80.f);
+            require(SDL_GetNumberProperty(SDL_GetTextureProperties(hdr), SDL_PROP_TEXTURE_FORMAT_NUMBER, 0) ==
+                        SDL_PIXELFORMAT_RGBA64_FLOAT, "HDR highlights need a floating-point texture");
+            // Reduce encoded RGB to fit the SDR readback. A clipped highlight would read 64.
+            auto* result = measure.draw(renderer, hdr, 1, 1, reduction);
+            require(SDL_RenderTexture(renderer, result, nullptr, nullptr), SDL_GetError());
+            auto* surface = SDL_RenderReadPixels(renderer, nullptr);
+            require(surface, SDL_GetError());
+            Uint8 r, g, b, a;
+            require(SDL_ReadSurfacePixel(surface, 0, 0, &r, &g, &b, &a), SDL_GetError());
+            SDL_DestroySurface(surface);
+            const double peak = (effect == shaders::Effect::AutoHdr) ? 5.0 : 2.5;
+            const double expected = (1.055 * std::pow(peak, 1.0 / 2.4) - 0.055) * 255 / 4;
+            require(std::abs(r - expected) <= 2 && std::abs(g - expected) <= 2 && std::abs(b - expected) <= 2,
+                    "HDR white level differs from the reference");
+        }
+        SDL_DestroyTexture(input);
+    }
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+}
+
 static void film_pixels(const char* driver)
 {
     auto* window = SDL_CreateWindow("Film grain pixels", 64, 64, 0);
@@ -1759,10 +1848,18 @@ int main(int argc, char** argv)
         cas_controls();
         crt_controls();
         smaa_controls();
-        if (argc > 1)
+        if (argc > 1 && std::string_view(argv[1]) == "hdr-display")
+        {
+            hdr_display_pixels();
+        }
+        else if (argc > 1)
         {
             pixels(argv[1]);
             film_pixels(argv[1]);
+            if (std::string_view(argv[1]) == "vulkan")
+            {
+                hdr_pixels();
+            }
             viewport_pixels(argv[1]);
             cas_pixels(argv[1]);
             crt_pixels(argv[1]);

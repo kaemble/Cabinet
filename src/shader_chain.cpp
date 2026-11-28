@@ -1,4 +1,5 @@
 #include "shader_chain.h"
+#include "hdr_output.h"
 #include "shader_pass.h"
 #include "shader_programs.h"
 #include <cmath>
@@ -38,13 +39,27 @@ struct EffectPass : ShaderPass
         while (lookups.size() < program.textures.size())
         {
             const auto& data = program.textures[lookups.size()];
-            auto* texture =
-                SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, data.width, data.height);
+            // Lookup tables contain weights, so use a non-sRGB format on a linear renderer.
+            const auto format = hdr_renderer(renderer) ? SDL_PIXELFORMAT_ABGR2101010 : SDL_PIXELFORMAT_RGBA32;
+            auto* texture = SDL_CreateTexture(renderer, format, SDL_TEXTUREACCESS_STATIC, data.width, data.height);
             if (!texture)
             {
                 throw std::runtime_error(SDL_GetError());
             }
-            if (!SDL_UpdateTexture(texture, nullptr, data.pixels.data(), data.width * 4))
+            std::vector<Uint32> converted;
+            const void* pixels = data.pixels.data();
+            if (format == SDL_PIXELFORMAT_ABGR2101010)
+            {
+                converted.resize(data.width * data.height);
+                if (!SDL_ConvertPixels(data.width, data.height, SDL_PIXELFORMAT_RGBA32, pixels, data.width * 4,
+                                       format, converted.data(), data.width * 4))
+                {
+                    SDL_DestroyTexture(texture);
+                    throw std::runtime_error(SDL_GetError());
+                }
+                pixels = converted.data();
+            }
+            if (!SDL_UpdateTexture(texture, nullptr, pixels, data.width * 4))
             {
                 SDL_DestroyTexture(texture);
                 throw std::runtime_error(SDL_GetError());
@@ -52,6 +67,7 @@ struct EffectPass : ShaderPass
             SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
             lookups.push_back(texture);
         }
+        stages.front()->paper_white_nits = paper_white_nits;
         if (stages.size() == 1 && lookups.empty())
         {
             return stages.front()->draw(input, width, height, settings, frame_count, source, flipped);
@@ -108,9 +124,10 @@ bool ShaderChain::allocated() const
 }
 
 SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsigned width, unsigned height,
-                               const shaders::Stack& settings, const SDL_FRect* crop, bool flipped, SDL_Point output_size)
+                               const shaders::Stack& settings, const SDL_FRect* crop, bool flipped, SDL_Point output_size, float paper_white_nits)
 {
-    if (!settings.active())
+    const bool hdr = paper_white_nits > 0;
+    if (!settings.active(hdr))
     {
         reset();
         return input;
@@ -180,28 +197,33 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
     }
     std::size_t pass = 0;
     const unsigned frame_count = state.frame_count++;
-    for (const auto& shader : settings.effects)
+    // Expand highlights after all SDR effects, preserving the user's order within each group.
+    for (int hdr_stage = 0; hdr_stage <= int(hdr); ++hdr_stage)
     {
-        if (!shader.enabled)
+        for (const auto& shader : settings.effects)
         {
-            continue;
+            if (!shader.enabled || shaders::definition(shader.effect).hdr != hdr_stage)
+            {
+                continue;
+            }
+            if (pass == state.passes.size())
+            {
+                state.passes.push_back(nullptr);
+            }
+            if (!state.passes[pass] || state.passes[pass]->effect != shader.effect)
+            {
+                state.passes[pass] = std::make_unique<EffectPass>(renderer, shader.effect, vulkan);
+            }
+            if (shaders::definition(shader.effect).output_resolution && output_size.x > 0 && output_size.y > 0)
+            {
+                width = static_cast<unsigned>(output_size.x);
+                height = static_cast<unsigned>(output_size.y);
+            }
+            state.passes[pass]->paper_white_nits = paper_white_nits;
+            input = state.passes[pass++]->draw(input, width, height, shader, frame_count, source, flipped);
+            source = {0, 0, float(width), float(height)};
+            flipped = false;
         }
-        if (pass == state.passes.size())
-        {
-            state.passes.push_back(nullptr);
-        }
-        if (!state.passes[pass] || state.passes[pass]->effect != shader.effect)
-        {
-            state.passes[pass] = std::make_unique<EffectPass>(renderer, shader.effect, vulkan);
-        }
-        if (shaders::definition(shader.effect).output_resolution && output_size.x > 0 && output_size.y > 0)
-        {
-            width = static_cast<unsigned>(output_size.x);
-            height = static_cast<unsigned>(output_size.y);
-        }
-        input = state.passes[pass++]->draw(input, width, height, shader, frame_count, source, flipped);
-        source = {0, 0, float(width), float(height)};
-        flipped = false;
     }
     state.passes.resize(pass);
     return input;

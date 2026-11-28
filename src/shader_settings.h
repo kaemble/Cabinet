@@ -67,9 +67,10 @@ struct Stack
         return result;
     }();
     bool operator==(const Stack&) const = default;
-    bool active() const
+    bool active(bool hdr = true) const
     {
-        return std::any_of(effects.begin(), effects.end(), [](const Shader& shader) { return shader.enabled; });
+        return std::any_of(effects.begin(), effects.end(), [hdr](const Shader& shader)
+                           { return shader.enabled && (hdr || !definition(shader.effect).hdr); });
     }
     int toggle(int index)
     {

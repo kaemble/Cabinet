@@ -39,7 +39,7 @@ class ShaderMetadataTest(unittest.TestCase):
         self.assertIn(json.dumps(metadata["name"]), definition)
         self.assertIn('"Exposure", "Add or subtract brightness", -50, 50, 10, 20, 0.1f', definition)
         _, fragment, _, gl_fragment = build.sources(metadata, body)
-        self.assertIn("edited_color(texture(", fragment)
+        self.assertIn("edited_color(input_color_space(texture(", fragment)
         self.assertIn("edited_color(texture2D(", gl_fragment)
 
     def test_parameter_counts_pack_into_matching_backend_layouts(self):
@@ -86,7 +86,7 @@ class ShaderMetadataTest(unittest.TestCase):
         metadata = [entry for entry, _ in catalog]
         self.assertEqual(build.definition(metadata), (generated_dir / "shader_definitions.h").read_text())
         self.assertEqual(build.programs(metadata), (generated_dir / "shader_programs.h").read_text())
-        self.assertEqual([entry["id"] for entry in metadata], ["cas", "chromatic_aberration", "color_correction", "crt_geom", "film_noise", "smaa", "vignette"])
+        self.assertEqual([entry["id"] for entry in metadata], ["cas", "chromatic_aberration", "color_correction", "crt_geom", "film_noise", "smaa", "vignette", "auto_hdr", "perceptual_hdr"])
 
     def test_generated_gl_matches_shaders(self):
         for metadata, body in build.load_catalog(ROOT):

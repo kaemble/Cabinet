@@ -72,6 +72,8 @@ int main() {
             "Core logging cannot be disabled");
         rejects({"--rom", "game.cue", "--core", "flycast.so", "--core-log-level", "verbose"});
         require(defaults.rom == "game.gbc" && defaults.core == "core.so" && defaults.volume == 80 && defaults.fullscreen && !defaults.show_menu_hint, "Default runner settings changed");
+        require(!defaults.hdr && parse({"--core", "core.so", "--hdr"}).prefers_vulkan("Azahar"),
+                "HDR must be opt-in and prefer Vulkan");
         require(!defaults.dual_screen, "Dual-screen presentation became opt-out");
         require(parse({"--core", "core.so", "--rom", "game.nds", "--dual-screen"}).dual_screen, "Dual-screen flag lost");
         auto options = parse({"--core", "/cores/a core.so", "--rom", "/games/a game.gbc",

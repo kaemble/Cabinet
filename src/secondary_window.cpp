@@ -18,6 +18,7 @@ SecondaryWindow::~SecondaryWindow()
 {
     if (vulkan_)
     {
+        SDL_DestroyTexture(texture_);
         vulkan_->destroy_secondary_renderer();
     }
     else
@@ -98,7 +99,7 @@ void SecondaryWindow::create(SDL_Window* main_window, SDL_Renderer* main_rendere
 }
 void SecondaryWindow::upload(const void* pixels, unsigned width, unsigned height, int pitch, SDL_PixelFormat format)
 {
-    if (main_context_ || vulkan_)
+    if (main_context_)
     {
         return;
     }
@@ -121,7 +122,8 @@ SDL_Texture* SecondaryWindow::texture(SDL_Texture* primary)
 {
     if (vulkan_)
     {
-        return vulkan_->secondary_texture();
+        auto* snapshot = vulkan_->secondary_texture(primary);
+        return snapshot ? snapshot : texture_;
     }
     if (!main_context_)
     {

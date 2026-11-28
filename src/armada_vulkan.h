@@ -9,8 +9,9 @@ class ArmadaVulkan
 {
 public:
     static std::unique_ptr<ArmadaVulkan> create(SDL_Renderer* renderer, int lease_fd, std::uint32_t connector,
-                                                unsigned width, unsigned height);
+                                                unsigned width, unsigned height, bool hdr);
     ~ArmadaVulkan();
+    bool hdr_output() const;
     bool begin(); // Zero-time acquire and fence checks; false drops a bottom frame.
     void draw(SDL_Texture* texture, SDL_FRect source, SDL_FRect destination, SDL_FlipMode flip, int logical_width,
               int logical_height, int turns, int sharp_factor = 1);

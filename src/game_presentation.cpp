@@ -1,4 +1,5 @@
 #include "game_presentation.h"
+#include "hdr_output.h"
 #ifdef CABINET_ARMADA_DRM
 #include "armada_drm.h"
 #endif
@@ -90,12 +91,21 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
         crop ? *crop : SDL_FRect{0, 0, static_cast<float>(frame.width), static_cast<float>(frame.height)};
     SDL_FlipMode flip = frame.flipped ? SDL_FLIP_VERTICAL : SDL_FLIP_NONE;
     source = dual_screen::texture_source(source, frame.height, frame.flipped);
-    if (frame.shaders && frame.shaders->active())
+    float paper_white_nits = hdr_renderer(renderer)
+        ? 80.f * SDL_GetFloatProperty(SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_SDR_WHITE_POINT_FLOAT, 1.f)
+        : 0.f;
+#ifdef CABINET_ARMADA_DRM
+    if (scanout)
+    {
+        paper_white_nits = scanout->hdr_output() ? 80.f : 0.f;
+    }
+#endif
+    if (frame.shaders && frame.shaders->active(paper_white_nits > 0))
     {
         const SDL_Point output_size{static_cast<int>(std::lround(destination.w)),
                                     static_cast<int>(std::lround(destination.h))};
         texture = shader_chain.draw(renderer, texture, frame.width, frame.height, *frame.shaders, &source,
-                                    frame.flipped, output_size);
+                                    frame.flipped, output_size, paper_white_nits);
         source.x = source.y = 0;
         check(SDL_GetTextureSize(texture, &source.w, &source.h));
         flip = SDL_FLIP_NONE;
@@ -130,11 +140,14 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
     if (isolate_crop || factor > 1)
     {
         const int width = static_cast<int>(source.w) * factor, height = static_cast<int>(source.h) * factor;
-        if (!intermediate || intermediate_dimensions.x != width || intermediate_dimensions.y != height)
+        const bool floating = texture_pixel_format(texture) == SDL_PIXELFORMAT_RGBA64_FLOAT;
+        const auto format = floating ? SDL_PIXELFORMAT_RGBA64_FLOAT : SDL_PIXELFORMAT_RGBA8888;
+        if (!intermediate || texture_pixel_format(intermediate) != format ||
+            intermediate_dimensions.x != width || intermediate_dimensions.y != height)
         {
             reset_intermediate();
             intermediate =
-                SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, width, height);
+                SDL_CreateTexture(renderer, format, SDL_TEXTUREACCESS_TARGET, width, height);
             check(intermediate != nullptr);
             intermediate_dimensions = {width, height};
             check(SDL_SetTextureBlendMode(intermediate, SDL_BLENDMODE_NONE));

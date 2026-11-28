@@ -32,6 +32,10 @@ Effects follow system/game settings scope. Each dual-screen viewport filters its
 | Film grain | Gaussian grain with intensity, variance, mean, and signal-to-noise ratio controls. Defaults are 50%, 40%, 50%, and 6. Higher signal-to-noise ratios reduce grain in brighter pixels; zero disables this attenuation. Set intensity to zero to preserve the input. |
 | Chromatic aberration | Independent RGB offsets on both axes, from −1% to +1% of the viewport in 0.01% steps. |
 | Vignette | Centered falloff with strength from 0% (unchanged) to 100% (full darkening). |
+| Auto HDR | Expands bright pixels using a luminance shoulder. Set Display peak to the screen’s peak brightness in nits (default 400). Shoulder start and power control which highlights expand and how quickly. |
+| Perceptual HDR | Expands highlights in ICtCp perceptual color space. Amplification defaults to 2.5×. |
+
+Launch cabinet-runner with `--hdr`, then enable an HDR effect under **Configuration → Video → Shaders**. The runner requests a floating-point linear scRGB surface for each Vulkan window and a 10-bit HDR10 surface for the native Armada Vulkan lease. Each output falls back to SDR if its surface lacks the required format. OpenGL cores and the Armada GBM and CPU paths use SDR. HDR effects run after SDR effects and only on HDR outputs. If both HDR effects are enabled, they run in their relative stack order.
 
 Shader attribution and license notices are recorded in the [effect sources](../assets/shaders/effects/) and [third-party notices](../third_party/).
 

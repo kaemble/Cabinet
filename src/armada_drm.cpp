@@ -63,6 +63,7 @@ std::string os_id()
 
 struct ArmadaDrm::Impl
 {
+    bool request_hdr = false;
     struct Offer
     {
         wp_drm_lease_connector_v1* handle = nullptr;
@@ -576,7 +577,7 @@ struct ArmadaDrm::Impl
         {
             try
             {
-                vulkan = ArmadaVulkan::create(renderer, fd, connector, mode.hdisplay, mode.vdisplay);
+                vulkan = ArmadaVulkan::create(renderer, fd, connector, mode.hdisplay, mode.vdisplay, request_hdr);
             }
             catch (const std::exception& error)
             {
@@ -870,7 +871,7 @@ bool ArmadaDrm::configure_video()
     }
     return eligible;
 }
-std::unique_ptr<ArmadaDrm> ArmadaDrm::try_create(SDL_Renderer* renderer)
+std::unique_ptr<ArmadaDrm> ArmadaDrm::try_create(SDL_Renderer* renderer, bool hdr)
 {
     const char* socket = SDL_getenv("GAMESCOPE_WAYLAND_DISPLAY");
     if (!socket || !armada_drm::eligible(os_id(), socket))
@@ -879,6 +880,7 @@ std::unique_ptr<ArmadaDrm> ArmadaDrm::try_create(SDL_Renderer* renderer)
     }
     auto impl = std::make_unique<Impl>();
     impl->renderer = renderer;
+    impl->request_hdr = hdr;
     if (!impl->acquire(socket))
     {
         return nullptr;
@@ -1003,6 +1005,10 @@ void ArmadaDrm::render_texture(SDL_Texture* texture, const SDL_FRect& source, co
 bool ArmadaDrm::gpu_scanout() const
 {
     return impl_->gpu != nullptr || impl_->vulkan != nullptr;
+}
+bool ArmadaDrm::hdr_output() const
+{
+    return impl_->vulkan && impl_->vulkan->hdr_output();
 }
 bool ArmadaDrm::native_vulkan() const
 {

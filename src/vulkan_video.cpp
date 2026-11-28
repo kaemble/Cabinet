@@ -84,8 +84,32 @@ struct VulkanVideo::Impl
     std::mutex frame_mutex;
     std::mutex queue_mutex;
     bool negotiated = false, loader_loaded = false;
-    bool direct_display = false;
+    bool direct_display = false, request_hdr = false;
     std::string error;
+
+    void configure_colorspace(SDL_PropertiesID props, VkSurfaceKHR target)
+    {
+        if (!request_hdr)
+        {
+            return;
+        }
+        std::uint32_t count = 0;
+        vk_check(vkGetPhysicalDeviceSurfaceFormatsKHR(context.gpu, target, &count, nullptr));
+        std::vector<VkSurfaceFormatKHR> formats(count);
+        vk_check(vkGetPhysicalDeviceSurfaceFormatsKHR(context.gpu, target, &count, formats.data()));
+        for (const auto& format : formats)
+        {
+            if (format.format == VK_FORMAT_R16G16B16A16_SFLOAT &&
+                format.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
+            {
+                sdl_check(SDL_SetNumberProperty(props, SDL_PROP_RENDERER_CREATE_OUTPUT_COLORSPACE_NUMBER,
+                                                SDL_COLORSPACE_SRGB_LINEAR));
+                SDL_Log("HDR: using linear scRGB window output");
+                return;
+            }
+        }
+        SDL_Log("HDR: window surface has no linear scRGB format, using SDR");
+    }
 
     void wait_frame(Frame& frame)
     {
@@ -278,7 +302,7 @@ struct VulkanVideo::Impl
             append(names, extensions[i]);
         }
         append(names, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-        if (self.direct_display)
+        if (self.direct_display || self.request_hdr)
         {
             std::uint32_t count = 0;
             if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS)
@@ -292,17 +316,16 @@ struct VulkanVideo::Impl
             }
             const char* display_extensions[]{VK_KHR_DISPLAY_EXTENSION_NAME, VK_EXT_DIRECT_MODE_DISPLAY_EXTENSION_NAME,
                                              VK_EXT_ACQUIRE_DRM_DISPLAY_EXTENSION_NAME};
-            const bool supported =
-                std::all_of(std::begin(display_extensions), std::end(display_extensions),
-                            [&](const char* name)
-                            {
-                                return std::any_of(available.begin(), available.end(),
-                                                   [&](const auto& e)
-                                                   {
-                                                       return std::strcmp(e.extensionName, name) == 0;
-                                                   });
-                            });
-            if (supported)
+            const auto supported = [&](const char* name)
+            {
+                return std::any_of(available.begin(), available.end(),
+                                   [&](const auto& ext) { return std::strcmp(ext.extensionName, name) == 0; });
+            };
+            if (self.request_hdr && supported(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
+            {
+                append(names, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+            }
+            if (self.direct_display && std::all_of(std::begin(display_extensions), std::end(display_extensions), supported))
             {
                 for (const auto* extension : display_extensions)
                 {
@@ -361,6 +384,8 @@ struct VulkanVideo::Impl
         VkImageCreateInfo ci{};
         ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ci.imageType = VK_IMAGE_TYPE_2D;
+        // SDL samples this UNORM snapshot through an sRGB view on linear HDR renderers.
+        ci.flags = request_hdr ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
         ci.format = fmt;
         ci.extent = {w, h, 1};
         ci.mipLevels = 1;
@@ -419,10 +444,11 @@ void VulkanVideo::negotiate(const retro_hw_render_context_negotiation_interface_
                     ? sizeof(*n)
                     : offsetof(retro_hw_render_context_negotiation_interface_vulkan, create_instance));
 }
-SDL_Renderer* VulkanVideo::create_renderer(SDL_Window* window, bool fullscreen, bool direct_display)
+SDL_Renderer* VulkanVideo::create_renderer(SDL_Window* window, bool fullscreen, bool direct_display, bool hdr)
 {
     auto& s = *impl;
     s.direct_display = direct_display;
+    s.request_hdr = hdr;
     // Apply pending window state before negotiating the Vulkan device.
     sdl_check(SDL_SyncWindow(window));
     sdl_check(SDL_Vulkan_LoadLibrary(nullptr));
@@ -561,6 +587,7 @@ SDL_Renderer* VulkanVideo::create_renderer(SDL_Window* window, bool fullscreen, 
                           s.context.queue_family_index);
     SDL_SetNumberProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_PRESENT_QUEUE_FAMILY_INDEX_NUMBER,
                           s.context.presentation_queue_family_index);
+    s.configure_colorspace(p, s.surface);
     s.renderer = SDL_CreateRendererWithProperties(p);
     SDL_DestroyProperties(p);
     sdl_check(s.renderer != nullptr);
@@ -761,15 +788,16 @@ SDL_Renderer* VulkanVideo::create_secondary_renderer(SDL_Window* window)
                           s.context.queue_family_index);
     SDL_SetNumberProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_PRESENT_QUEUE_FAMILY_INDEX_NUMBER,
                           s.context.presentation_queue_family_index);
+    s.configure_colorspace(p, s.secondary_surface);
     s.secondary_renderer = SDL_CreateRendererWithProperties(p);
     SDL_DestroyProperties(p);
     sdl_check(s.secondary_renderer != nullptr);
     return s.secondary_renderer;
 }
-SDL_Texture* VulkanVideo::secondary_texture()
+SDL_Texture* VulkanVideo::secondary_texture(SDL_Texture* primary)
 {
     auto& s = *impl;
-    if (!s.secondary_renderer || !s.output)
+    if (!s.secondary_renderer || !s.output || primary != s.texture)
     {
         return nullptr;
     }

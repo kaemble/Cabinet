@@ -791,7 +791,7 @@ static bool execute_action(Session& session, Action action)
 static void run_core_frame(Session& session, bool core_has_run)
 {
     const bool compatible = session.frontend.runahead_option_key.empty() &&
-                            session.frontend.runahead_available && !session.hardware && !session.vulkan &&
+                            session.frontend.runahead_available && session.hw.context_type == RETRO_HW_CONTEXT_NONE &&
                             !session.async_audio.registered() &&
                             !(session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE);
     const unsigned ahead = compatible && !session.fast_forward && core_has_run
@@ -877,6 +877,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 #ifdef CABINET_ARMADA_DRM
     const bool armada_video = dual_screen && ArmadaDrm::configure_video();
+#else
+    const bool armada_video = false;
 #endif
     check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | (options.no_audio ? 0 : SDL_INIT_AUDIO)));
     Session session;
@@ -1005,18 +1007,21 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         }
     }
 #endif
+    if (options.hdr && session.hw.context_type == RETRO_HW_CONTEXT_NONE && !session.vulkan)
+    {
+        session.vulkan = std::make_unique<VulkanVideo>();
+    }
+    if (options.hdr && session.hardware)
+    {
+        SDL_Log("HDR: OpenGL core presentation uses SDR");
+    }
     session.window = SDL_CreateWindow(title.c_str(), options.width, options.height,
                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                           (session.vulkan ? SDL_WINDOW_VULKAN : 0) |
                                           (options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     check(session.window != nullptr);
     SDL_SetWindowMinimumSize(session.window, 480, 420);
-    session.renderer = session.vulkan ? session.vulkan->create_renderer(session.window, options.fullscreen
-#ifdef CABINET_ARMADA_DRM
-                                                                        ,
-                                                                        armada_video
-#endif
-                                                                        )
+    session.renderer = session.vulkan ? session.vulkan->create_renderer(session.window, options.fullscreen, armada_video, options.hdr)
                        : session.hardware ? session.hardware->create_renderer(session.window)
                                           : SDL_CreateRenderer(session.window, nullptr);
     check(session.renderer != nullptr);
@@ -1089,7 +1094,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             {
                 lock = std::unique_lock<VulkanVideo>(*session.vulkan);
             }
-            session.leased_bottom = ArmadaDrm::try_create(session.renderer);
+            session.leased_bottom = ArmadaDrm::try_create(session.renderer, options.hdr);
         }
         if (!session.leased_bottom)
 #endif
@@ -1132,7 +1137,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     bool menu_hint_pending = options.show_menu_hint && !options.home_shortcut && !options.stick_shortcut;
     bool load_pending = !options.load_state.empty();
     if (session.frontend.runahead_option_key.empty() &&
-        (session.hardware || session.vulkan || session.async_audio.registered() ||
+        (session.hw.context_type != RETRO_HW_CONTEXT_NONE || session.async_audio.registered() ||
          (session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE)))
     {
         session.frontend.runahead_available = false;
@@ -1459,7 +1464,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 // Refresh all physical input after the pacing wait. Menu and
                 // hotkey events remain queued for the next frontend update.
                 SDL_PumpEvents();
-                if (session.vulkan)
+                if (session.hw.context_type == RETRO_HW_CONTEXT_VULKAN)
                 {
                     session.vulkan->begin_frame();
                 }

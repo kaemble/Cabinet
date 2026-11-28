@@ -16,7 +16,7 @@ class ShaderChain
     // Crop is in input-texture pixels. Active chains return an upright texture at the last effect’s resolution.
     SDL_Texture* draw(SDL_Renderer* renderer, SDL_Texture* input, unsigned width, unsigned height,
                       const shaders::Stack& settings, const SDL_FRect* crop = nullptr, bool flipped = false,
-                      SDL_Point output_size = {});
+                      SDL_Point output_size = {}, float paper_white_nits = 0);
     void reset();
     bool allocated() const;
 

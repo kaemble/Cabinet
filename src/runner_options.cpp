@@ -28,7 +28,7 @@ bool RunnerOptions::prefers_vulkan(std::string_view core_name) const
     }
     // Use the core's reported identity so custom filenames and Wii launches
     // select the same default as Home's bundled cores.
-    return core_name == "dolphin-emu" || core_name == "Dolphin" || core_name == "dolphin" || core_name == "Flycast" ||
+    return hdr || core_name == "dolphin-emu" || core_name == "Dolphin" || core_name == "dolphin" || core_name == "Flycast" ||
            core_name == "PCEE2" || core_name == "ARMSX2";
 }
 
@@ -67,6 +67,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
         if (arg == "--keep-aspect")
         {
             result.aspect_mode = aspect_ratio::Auto;
+            continue;
+        }
+        if (arg == "--hdr")
+        {
+            result.hdr = true;
             continue;
         }
         if (arg == "--windowed")
@@ -369,6 +374,7 @@ Window, video, audio, and input:
   --aspect-ratio MODE    auto (default), 16:9, 4:3, 8:7, or stretch.
   --stretch              Stretch the game image to fill the window.
   --keep-aspect          Preserve the game aspect ratio (default); overrides saved aspect ratio.
+  --hdr                  Request HDR presentation on compatible Vulkan displays.
   --scale MODE           nearest, bilinear, sharp-bilinear (default), or integer.
                          Overrides this system's saved scaling mode.
   --volume PERCENT       Initial master volume, 0..100. Default: 80.
