@@ -2,6 +2,7 @@
 #include "home_window.h"
 #include "firmware.h"
 #include "save_storage.h"
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <sqlite3.h>
@@ -26,6 +27,98 @@ static int trace_sql(unsigned, void*, void* statement, void*) {
 static int trace_connection(sqlite3* db, char**, const sqlite3_api_routines*) {
     return sqlite3_trace_v2(db, SQLITE_TRACE_STMT, trace_sql, nullptr);
 }
+static int check_details_artwork(SDL_Renderer* renderer, float aspect_ratio)
+{
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
+    require(image != nullptr, SDL_GetError());
+    auto shade = [&](int x, int y)
+    {
+        SDL_Color color{};
+        require(SDL_ReadSurfacePixel(image.get(), x, y, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
+        return color.g;
+    };
+    const int x = image->w * 3 / 4;
+    auto find_row = [&](int y, Uint8 green)
+    {
+        while (y < image->h && shade(x, y) != green)
+        {
+            ++y;
+        }
+        require(y < image->h, "Details artwork or background did not render");
+        return y;
+    };
+    const int dialog_top = find_row(0, 32);
+    const int art_top = find_row(dialog_top, 220);
+    const int art_bottom = find_row(art_top, 32);
+    const int action_top = find_row(art_bottom, 38);
+    auto row_width = [&](int y, Uint8 green)
+    {
+        int left = x, right = x;
+        while (left > 0 && shade(left - 1, y) == green)
+        {
+            --left;
+        }
+        while (right < image->w && shade(right, y) == green)
+        {
+            ++right;
+        }
+        return std::pair{right - left, right};
+    };
+    const auto [dialog_width, dialog_right] = row_width(dialog_top, 32);
+    const auto [art_width, art_right] = row_width(art_top, 220);
+    const int padding = art_top - dialog_top;
+    require(std::abs(3 * art_width - dialog_width) <= 3, "Artwork must fill one third of the details dialog width");
+    require(std::abs((art_bottom - art_top) - aspect_ratio * art_width) <= 2, "Details artwork changed aspect ratio");
+    require(std::abs(dialog_right - art_right - padding) <= 2 && std::abs(action_top - art_bottom - padding) <= 2,
+            "Artwork padding must match above, to the right, and below");
+    int dialog_bottom = image->h - 1;
+    while (dialog_bottom > action_top && shade(x, dialog_bottom) != 32)
+    {
+        --dialog_bottom;
+    }
+    return dialog_bottom + 1 - dialog_top;
+}
+
+static void check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
+{
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
+    require(image != nullptr, SDL_GetError());
+    auto shade = [&](int x, int y)
+    {
+        SDL_Color color{};
+        require(SDL_ReadSurfacePixel(image.get(), x, y, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
+        return color.r == color.g && color.g == color.b ? color.g : -1;
+    };
+    const int x = image->w / 2;
+    int top = 0, bottom = image->h - 1;
+    while (top < bottom && shade(x, top) != 32)
+    {
+        ++top;
+    }
+    while (bottom > top && shade(x, bottom) != 32)
+    {
+        --bottom;
+    }
+    int right = x;
+    while (right < image->w && shade(right, top) == 32)
+    {
+        ++right;
+    }
+    require(std::abs(2 * (right - x) - image->w * 0.75f) <= 2, "Dialogs must use the shared width");
+    if (max_height == 0)
+    {
+        return;
+    }
+    int last_button = bottom;
+    while (last_button > top && shade(x, last_button) == 32)
+    {
+        --last_button;
+    }
+    require(shade(x, last_button) == 38 && bottom - last_button <= 28,
+            "The dialog must end just after its last button");
+    require(bottom - top + 1 <= max_height, "The dialog must fit vertically without excess space");
+}
+
 int main(int argc, char** argv) {
     try {
         require(argc == 3, "Expected scratch directory and test core");
@@ -57,7 +150,7 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_UP); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_A, SDL_KMOD_CTRL);
             type(home, "Renamed game"); key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 5; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             const char* flags = R"(--timing-stats --system-dir "/custom system")";
             type(home, R"(--system-dir "unclosed)"); key(home, SDL_SCANCODE_RETURN);
@@ -260,6 +353,19 @@ int main(int argc, char** argv) {
                 std::ofstream(path) << "layout test fixture";
                 seed.add({0, path.string(), title, "gb", "test-core"});
             }
+            BoxArt art(renderer, responsive_dir);
+            const auto fixture = responsive_dir / "details-cover.png";
+            const auto games = seed.games();
+            for (auto [index, height] : {std::pair{4, 24}, std::pair{5, 48}})
+            {
+                auto* cover = SDL_CreateSurface(32, height, SDL_PIXELFORMAT_RGBA32);
+                require(cover, SDL_GetError());
+                require(SDL_FillSurfaceRect(cover, nullptr, SDL_MapSurfaceRGBA(cover, 0, 220, 0, 255)), SDL_GetError());
+                require(SDL_SavePNG(cover, fixture.c_str()), SDL_GetError());
+                SDL_DestroySurface(cover);
+                art.select(fixture);
+                art.save(games[index].save_id);
+            }
             Home home(window, renderer, responsive_dir, "/unused");
             for (auto size : {std::pair{1920, 1080}, std::pair{1440, 900}, std::pair{600, 1000}, std::pair{560, 600}, std::pair{1000, 700}}) {
                 require(SDL_SetWindowSize(window, size.first, size.second), SDL_GetError());
@@ -286,15 +392,25 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_RIGHT); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(seed.games()[4].favorite, "Grid navigation must advance by the current column count");
+            require(SDL_SetWindowSize(window, 600, 1000), SDL_GetError());
+            home.draw();
+            const int landscape_height = check_details_artwork(renderer, .75f);
             key(home, SDL_SCANCODE_ESCAPE);
-            SDL_SetWindowSize(window, 600, 1000); home.draw();
+            home.draw();
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(seed.games()[5].favorite, "Portrait navigation must advance one game per row after resizing");
             home.draw();
+            require(check_details_artwork(renderer, 1.5f) > landscape_height, "Details must grow for taller artwork");
             auto* image = SDL_RenderReadPixels(renderer, nullptr);
             require(image != nullptr, SDL_GetError());
             SDL_SaveBMP(image, (dir / "portrait-details.bmp").string().c_str()); SDL_DestroySurface(image);
+            require(SDL_SetWindowSize(window, 560, 600), SDL_GetError());
+            home.draw();
+            check_dialog_size(renderer);
+            require(check_details_artwork(renderer, 1.5f) <= 600 - home.layout.bar_height,
+                    "Details must fit above the bottom bar after resizing");
+            require(SDL_SetWindowSize(window, 600, 1000), SDL_GetError());
             key(home, SDL_SCANCODE_ESCAPE); home.draw();
             SDL_Event click{}; click.type = SDL_EVENT_MOUSE_BUTTON_DOWN; click.button.button = SDL_BUTTON_LEFT;
             click.button.x = home.layout.left + home.layout.content - 30; click.button.y = home.layout.gap * 2 + home.layout.header_height + home.layout.toolbar_height / 2;
@@ -350,7 +466,7 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_A, SDL_KMOD_CTRL);
             type(home, "Zulu"); key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 7; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             require(seed.game(games[0].id)->title == "Zulu", "Editing must update the selected cached entry");
             key(home, SDL_SCANCODE_ESCAPE); home.draw();
@@ -516,24 +632,47 @@ int main(int argc, char** argv) {
             const auto game = *seed.game(id);
             const auto owned = profile / "boxart" / (game.save_id + ".png");
             save_storage::write(profile / "browser.conf", {{"boxart", images.string()}});
+            require(SDL_SetWindowSize(window, 560, 600), SDL_GetError());
             Home home(window, renderer, profile, "/unused");
+            key(home, SDL_SCANCODE_ESCAPE);
+            home.draw();
+            check_dialog_size(renderer, 385);
+            require(SDL_SetWindowSize(window, 1200, 800), SDL_GetError());
+            home.draw();
+            check_dialog_size(renderer, 385);
+            require(SDL_SetWindowSize(window, 560, 600), SDL_GetError());
+            key(home, SDL_SCANCODE_ESCAPE);
             home.select_system("gb");
             key(home, SDL_SCANCODE_RIGHT); key(home, SDL_SCANCODE_RETURN);
+            for (int i = 0; i < 3; ++i)
+            {
+                key(home, SDL_SCANCODE_DOWN);
+            }
+            key(home, SDL_SCANCODE_RETURN);
+            home.draw();
+            check_dialog_size(renderer, 285);
+            key(home, SDL_SCANCODE_ESCAPE);
             auto select_image = [&]
             {
                 key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
-                for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
+                for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
                 key(home, SDL_SCANCODE_RETURN);
+                home.draw();
+                check_dialog_size(renderer);
                 for (int i = 0; i < 100; ++i) { home.tick(); SDL_Delay(1); }
                 key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
                 home.draw();
             };
             select_image();
+            check_dialog_size(renderer);
             auto* preview = SDL_RenderReadPixels(renderer, nullptr);
             require(preview && SDL_SaveBMP(preview, (dir / "boxart-edit.bmp").c_str()), SDL_GetError());
             SDL_DestroySurface(preview);
             require(!fs::exists(owned), "Choosing box art saved an unconfirmed edit");
-            key(home, SDL_SCANCODE_ESCAPE); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_ESCAPE);
+            home.draw();
+            check_dialog_size(renderer, 245);
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(!fs::exists(owned) && fs::exists(source), "Discarding box art changed stored or original files");
             select_image();
             fs::remove(source);
@@ -571,7 +710,7 @@ int main(int argc, char** argv) {
             require(screen && SDL_SaveBMP(screen, (dir / "text-cursor-title.bmp").c_str()), SDL_GetError());
             SDL_DestroySurface(screen);
             key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 7; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             require(seed.game(id)->title == "New 世界", "Title cursor editing did not save the expected Unicode text");
             key(home, SDL_SCANCODE_ESCAPE);

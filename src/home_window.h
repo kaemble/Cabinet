@@ -64,6 +64,10 @@ public:
         float card_width = 224, card_height = 224, row_height = 49, system_height = 32, systems_top = 220;
         int body = 18, small = 16, heading = 32;
         int columns = 3, grid_rows = 2, list_rows = 8;
+        float grid_art_size() const
+        {
+            return card_width - gap * 2;
+        }
         void resize(int window_width, int window_height);
     } layout;
     void update_layout();
@@ -237,6 +241,6 @@ private:
         text.draw(x, y, value, size, color, max);
     }
     void button(SDL_FRect rect, const std::string& title, bool active, int kind, int index,
-                const std::string& icon = {});
+                const std::string& icon = {}, int text_size = 0);
     void draw_modal();
 };

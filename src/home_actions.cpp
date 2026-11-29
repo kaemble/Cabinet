@@ -10,9 +10,12 @@ std::vector<Home::EditRow> Home::edit_rows() const
     std::vector<EditRow> rows{
         {EditAction::Title, "Title: " + draft.title},
         {EditAction::System, "System: " + system},
-        {EditAction::Core, "Core: " + core},
-        {EditAction::Favorite, draft.favorite ? "Favorite: yes" : "Favorite: no"}
+        {EditAction::Core, "Core: " + core}
     };
+    if (!editing)
+    {
+        rows.push_back({EditAction::Favorite, draft.favorite ? "Favorite: yes" : "Favorite: no"});
+    }
     if (editing)
     {
         rows.push_back({EditAction::BoxArt, boxart.pending() ? "Box art: new image selected" : "Box art: choose image"});

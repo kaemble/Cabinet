@@ -3,6 +3,7 @@
 #include <iostream>
 #include "test_support.h"
 #include <atomic>
+#include <cmath>
 #include <fstream>
 
 static void require(bool condition, const char* message)
@@ -36,6 +37,69 @@ static void settle(Home& home)
         home.tick();
         SDL_Delay(1);
     }
+}
+
+static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
+{
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
+    require(image != nullptr, SDL_GetError());
+    auto shade = [&](int x, int y)
+    {
+        SDL_Color color{};
+        require(SDL_ReadSurfacePixel(image.get(), x, y, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
+        return color.g;
+    };
+    const int x = image->w * 5 / 6;
+    auto find_row = [&](int y, Uint8 green)
+    {
+        while (y < image->h && shade(x, y) != green)
+        {
+            ++y;
+        }
+        require(y < image->h, "Editor preview or background did not render");
+        return y;
+    };
+    auto right_edge = [&](int y, Uint8 green)
+    {
+        int right = x;
+        while (right < image->w && shade(right, y) == green)
+        {
+            ++right;
+        }
+        return right;
+    };
+    const int panel_top = find_row(0, 32);
+    const int preview_top = find_row(panel_top, 220);
+    const int preview_bottom = find_row(preview_top, 32);
+    int preview_left = x;
+    while (preview_left > 0 && shade(preview_left - 1, preview_top) == 220)
+    {
+        --preview_left;
+    }
+    const int preview_right = right_edge(preview_top, 220);
+    const int top_padding = preview_top - panel_top;
+    const int right_padding = right_edge(panel_top, 32) - preview_right;
+    int action_top = preview_bottom;
+    while (action_top < image->h && shade(x, action_top) == 32)
+    {
+        ++action_top;
+    }
+    require(action_top < image->h && (shade(x, action_top) == 38 || shade(x, action_top) == 147),
+            "The first editor button must follow the preview");
+    const int bottom_padding = action_top - preview_bottom;
+    require(top_padding > 0 && std::abs(top_padding - right_padding) <= 2 && std::abs(top_padding - bottom_padding) <= 2,
+            "Preview must have equal padding above, to the right, and before the first button");
+    const float preview_scale = (800.0f - 44 - 24) / 664;
+    const int preview_height = preview_bottom - preview_top;
+    require(preview_height >= 110 * preview_scale - 1 &&
+            std::abs(preview_right - preview_left - preview_height * .6f) <= 1,
+            "Growing the preview must preserve the portrait artwork's aspect ratio");
+    int panel_bottom = image->h - 1;
+    while (panel_bottom > preview_bottom && shade(x, panel_bottom) != 32)
+    {
+        --panel_bottom;
+    }
+    return {panel_bottom + 1 - panel_top, preview_height};
 }
 
 int main()
@@ -89,10 +153,12 @@ int main()
         require(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
         TestDirectory directory("cabinet-steamgriddb");
         const auto profile = directory.path / "profile";
-        const auto rom = directory.path / "Imported Title.gbc";
+        const auto rom = directory.path / std::string(120, 'a') / "Imported Title.gbc";
+        fs::create_directories(rom.parent_path());
         std::ofstream(rom) << "ROM fixture";
-        auto* surface = SDL_CreateSurface(16, 16, SDL_PIXELFORMAT_RGBA32);
+        auto* surface = SDL_CreateSurface(24, 40, SDL_PIXELFORMAT_RGBA32);
         require(surface, SDL_GetError());
+        require(SDL_FillSurfaceRect(surface, nullptr, SDL_MapSurfaceRGBA(surface, 0, 220, 0, 255)), SDL_GetError());
         const auto png = directory.path / "cover.png";
         require(SDL_SavePNG(surface, png.c_str()), SDL_GetError());
         SDL_DestroySurface(surface);
@@ -144,6 +210,7 @@ int main()
             settle(home);
             home.draw();
             require(searches == 1, "Import did not automatically fetch artwork");
+            const auto [add_height, add_preview_height] = check_editor_preview(renderer);
             Library library(profile / "library.sqlite3");
             require(library.games().empty(), "Artwork fetch saved the unconfirmed import");
             down(home, 5);
@@ -154,13 +221,17 @@ int main()
             // Reopen the picker and choose a game through the real UI handlers.
             down(home, 1);
             key(home, SDL_SCANCODE_RETURN);
-            down(home, 5);
+            home.draw();
+            const auto [details_height, details_preview_height] = check_editor_preview(renderer);
+            require(details_height > add_height && details_preview_height > add_preview_height,
+                    "The dialog and preview must grow to fit the wrapped path and action rows");
+            down(home, 4);
             key(home, SDL_SCANCODE_RETURN);
             settle(home);
             home.draw();
             key(home, SDL_SCANCODE_RETURN);
             settle(home);
-            down(home, 1);
+            down(home, 3);
             key(home, SDL_SCANCODE_RETURN);
             require(searches == 2 && fs::is_regular_file(owned), "Manual game picker did not save artwork");
             // A cancelled import must not apply its late download to another entry.

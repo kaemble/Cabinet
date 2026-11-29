@@ -86,7 +86,8 @@ void Home::box(SDL_FRect rect, SDL_Color color)
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderFillRect(renderer, &rect);
 }
-void Home::button(SDL_FRect rect, const std::string& title, bool active, int kind, int index, const std::string& icon)
+void Home::button(SDL_FRect rect, const std::string& title, bool active, int kind, int index, const std::string& icon,
+                  int text_size)
 {
     if (active)
     {
@@ -105,7 +106,7 @@ void Home::button(SDL_FRect rect, const std::string& title, bool active, int kin
         box(rect, {38, 38, 38, 255});
     }
     const SDL_Color color = active ? ink : muted;
-    const int size = layout.body;
+    const int size = text_size > 0 ? text_size : layout.body;
     const float icon_size = size * 1.3f;
     const float inset = icon.empty() ? 0 : icon_size + layout.gap;
     if (!icon.empty())
@@ -393,14 +394,13 @@ void Home::draw()
                 {
                     hits.push_back({rect, 1, i});
                 }
-                const float art = card_width - l.gap * 2;
+                const float art = l.grid_art_size();
                 const SDL_FRect image{x + l.gap, y + l.gap, art, art};
                 if (!boxart.draw(g.save_id, image))
                 {
                     text.icon(image.x, image.y, art, "placeholder");
                 }
-                grid_titles.draw(x + l.gap, y + l.card_height - l.gap - l.body - detail - 4, g.title, l.body, ink,
-                                 card_width - l.gap * 2);
+                grid_titles.draw(x + l.gap, y + l.card_height - l.gap - l.body - detail - 4, g.title, l.body, ink, art);
                 label(x + l.gap, y + l.card_height - l.gap - detail, status, detail, muted,
                       card_width - l.gap * 3 - l.body);
                 if (g.favorite)
@@ -555,79 +555,204 @@ void Home::draw_modal()
     hits.clear();
     const auto purpose = browser.purpose();
     const float available_height = layout.height - layout.bar_height - layout.gap * 2;
-    const bool editing_details = modal == Modal::Edit && (editing || draft.system == "generic" || !api_key.empty());
-    const float editor_height = (api_key.empty() ? 640.0f : 720.0f) + (editing ? 50.0f : 0.0f);
-    const float scale = std::min(layout.body / 16.0f, available_height / (editing_details ? editor_height : 540.0f));
-    const float dw = std::min(800.0f, (layout.width - layout.gap * 2) / scale);
-    const float modal_height = (modal == Modal::Menu) ? 380.0f
-                               : (modal == Modal::Settings) ? 280.0f
-                               : (modal == Modal::Details) ? 470.0f
-                               : editing_details ? editor_height : 590.0f;
-    const float dh = (modal == Modal::Browse) ? available_height / scale
-                                             : std::min(modal_height, available_height / scale);
-    const float left = (layout.width - dw * scale) / 2;
+    const bool details = modal == Modal::Details;
+    const bool editor = modal == Modal::Edit;
+    const Game* details_game = details ? game() : nullptr;
+    const std::string title = (modal == Modal::Menu) ? "Cabinet menu"
+                            : (modal == Modal::Settings) ? "Home settings"
+                            : (modal == Modal::ApiKey) ? "SteamGridDB API key"
+                            : (modal == Modal::SteamGrid) ? "Find SteamGridDB box art"
+                            : (modal == Modal::Bios) ? (bios_system == "psx" ? "PlayStation BIOS"
+                                                       : bios_system == "ps2" ? "PlayStation 2 BIOS" : "Sega Saturn BIOS")
+                            : (modal == Modal::Browse)
+                                ? ((purpose == BrowsePurpose::Archive) ? "Choose a ROM inside the ZIP"
+                                   : (purpose == BrowsePurpose::Bios)  ? "Choose a BIOS file"
+                                   : (purpose == BrowsePurpose::BoxArt) ? "Choose box art"
+                                   : (purpose == BrowsePurpose::Core || purpose == BrowsePurpose::Custom) ? "Choose a core"
+                                   : (purpose == BrowsePurpose::Content) ? "Choose a ROM"
+                                                                       : "Choose a file")
+                            : editor ? editing ? "Details" : "Add to library"
+                            : (modal == Modal::Remove) ? "Remove this game?"
+                            : (modal == Modal::Discard) ? "Discard changes?"
+                                                       : (details_game ? details_game->title : "Game details");
+    constexpr float spacing = 10;
+    constexpr float padding = 2 * spacing;
+    // Size controls for the tallest editor so spacing stays consistent between dialogs.
+    const float scale = std::min(layout.body / 16.0f, available_height / 664.0f);
+    const float dialog_width = layout.width * 0.75f;
+    const int title_size = 26;
+    constexpr float action_height = 38;
+    constexpr float action_stride = action_height + spacing;
+    const auto rows = modal_rows();
+    const float actions_height = action_height + (static_cast<float>(rows.size()) - 1) * action_stride;
+    auto font_size = [scale](int size)
+    {
+        return std::max(14, static_cast<int>(size * scale));
+    };
+    struct MessageLine
+    {
+        std::string text;
+        int size;
+        SDL_Color color = muted;
+    };
+    std::vector<MessageLine> message;
+    if (modal == Modal::Remove)
+    {
+        message = {{"This removes the library entry only.", 18, ink},
+                   {"Your game file and save states will not be deleted.", 15}};
+    }
+    else if (modal == Modal::Discard)
+    {
+        message = {{"Your changes to these details have not been saved.", 16}};
+    }
+    else if (modal == Modal::Bios)
+    {
+        message = {{bios_installed ? "A compatible BIOS is installed." : "This system requires a BIOS file to run games.", 16, ink},
+                   {bios_system == "psx" ? "Select an unmodified PlayStation BIOS (512 KiB)."
+                    : bios_system == "ps2" ? "Select a complete PS2 BIOS dump (4–8 MiB)."
+                                           : "Select sega_101.bin (Japan) or mpr-17933.bin (US/Europe).", 14},
+                   {"The BIOS is checked and copied to Cabinet's system folder.", 14},
+                   {"Other game regions may need another BIOS. Add more here later.", 13}};
+    }
+    else if (modal == Modal::ApiKey)
+    {
+        message = {{"Get a key at steamgriddb.com/profile/preferences/api", 14},
+                   {api_key.empty() ? "No key configured." : "A key is saved. Enter a new key to replace it.", 14},
+                   {"Stored locally with access restricted to your user account.", 14}};
+    }
+    else if (modal == Modal::SteamGrid)
+    {
+        message = {{"Choose a game. Alternate square covers are preferred.", 14},
+                   {artwork_task.valid() ? "Loading from SteamGridDB..." : "Search by title, then choose a matching game.", 14}};
+    }
+    const float body_top = padding + font_size(title_size) / scale + padding;
+    float actions_after_message = body_top;
+    for (const auto& line : message)
+    {
+        actions_after_message += font_size(line.size) / scale + spacing;
+    }
+    const float dw = dialog_width / scale;
+    const float inner = dw - 2 * padding;
+    float cover_width = details ? dw / 3 : 88.0f;
+    float cover_height = 110;
+    if (details)
+    {
+        const float aspect_height = details_game ? boxart.height_for_width(details_game->save_id, 1) : 1;
+        const float available_cover_height = available_height / scale - 3 * padding - actions_height;
+        cover_height = std::min(cover_width * aspect_height, available_cover_height);
+        cover_width = cover_height / aspect_height;
+    }
+    float cover_text_width = std::max(1.0f, inner - cover_width - padding);
+    const float path_top = body_top;
+    float guidance_y = path_top + 2 * spacing;
+    float editor_line_step = 0;
+    std::vector<std::string> editor_path_lines;
+    if (editor)
+    {
+        const std::string path = (editing && draft.path.empty()) ? "No ROM (runs without content)"
+                               : draft.path + (draft.archive_member.empty() ? "" : " / " + draft.archive_member);
+        const float aspect_height = boxart.height_for_width(draft.save_id, 1, true);
+        const float editor_max_cover_width = std::max(cover_width, dw / 3);
+        const int path_size = std::max(14, static_cast<int>(12 * scale));
+        editor_line_step = std::max(2 * spacing, path_size / scale + spacing);
+        if (editing)
+        {
+            const float header_bottom = std::min(available_height / scale - 2 * padding - actions_height,
+                                                 padding + editor_max_cover_width * aspect_height);
+            const float last_path_y = header_bottom - 3 * editor_line_step;
+            float y = path_top;
+            const char* start = path.c_str();
+            const char* next = start;
+            // Reserve space for the preview before wrapping the path that determines its height.
+            const float path_width = std::max(1.0f, inner - editor_max_cover_width - padding);
+            while (*next && y + editor_line_step <= last_path_y)
+            {
+                const char* end = next;
+                SDL_StepUTF8(&next, nullptr);
+                if (end > start && text.width(std::string(start, next), path_size) > path_width * scale)
+                {
+                    editor_path_lines.emplace_back(start, end);
+                    y += editor_line_step;
+                    start = end;
+                }
+            }
+            editor_path_lines.emplace_back(start);
+            guidance_y = y + 2 * editor_line_step;
+        }
+        else
+        {
+            editor_path_lines.push_back(path);
+        }
+        cover_height = std::max(std::min(cover_height, cover_width * aspect_height),
+                                guidance_y + editor_line_step - padding);
+        cover_width = std::min(cover_height / aspect_height, editor_max_cover_width);
+        cover_text_width = std::max(1.0f, inner - cover_width - padding);
+    }
+    const bool missing_file = details_game && game_file_missing(*details_game);
+    const float details_stride = font_size(14) / scale + spacing;
+    const float details_text_bottom = body_top + (missing_file ? 3 : 2) * details_stride - spacing;
+    const float cover_action_top = padding + (details ? std::max(padding + cover_height, details_text_bottom)
+                                                      : padding + cover_height);
+    const float body_stride = font_size(16) / scale + spacing;
+    const float action_top = (details || editor) ? cover_action_top : actions_after_message;
+    const float dh = (modal == Modal::Browse) ? available_height / scale : action_top + actions_height + padding;
+    const float left = (layout.width - dialog_width) / 2;
     const float top = (layout.height - layout.bar_height - dh * scale) / 2;
-    const float x = 24, inner = dw - 48;
-    const float action_top = (modal == Modal::Details) ? 158.0f
-                             : (modal == Modal::Menu || modal == Modal::Settings) ? 100.0f : 200.0f;
     auto line = [&](float y, const std::string& value, int size, SDL_Color color = ink, float max_width = 0)
     {
-        label(left + x * scale, top + y * scale, value, std::max(14, static_cast<int>(size * scale)), color,
+        label(left + padding * scale, top + y * scale, value, font_size(size), color,
               (max_width > 0 ? max_width : inner) * scale);
     };
+    const int action_text_size = details ? std::max(12, static_cast<int>(16 * scale)) : 0;
     auto button =
         [&](SDL_FRect rect, const std::string& value, bool active, int kind, int index, const std::string& icon = {})
     {
         Home::button({left + rect.x * scale, top + rect.y * scale, rect.w * scale, rect.h * scale}, value, active, kind,
-                     index, icon);
+                     index, icon, action_text_size);
     };
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     box({0, 0, layout.width, layout.height}, {0, 0, 0, 180});
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-    box({left, top, dw * scale, dh * scale}, {32, 32, 32, 255});
-    const Game* details_game = (modal == Modal::Details) ? game() : nullptr;
-    std::string title = (modal == Modal::Menu) ? "Cabinet menu"
-                        : (modal == Modal::Settings) ? "Home settings"
-                        : (modal == Modal::ApiKey) ? "SteamGridDB API key"
-                        : (modal == Modal::SteamGrid) ? "Find SteamGridDB box art"
-                        : (modal == Modal::Bios) ? (bios_system == "psx" ? "PlayStation BIOS"
-                                                   : bios_system == "ps2" ? "PlayStation 2 BIOS" : "Sega Saturn BIOS")
-                        : (modal == Modal::Browse)
-                            ? ((purpose == BrowsePurpose::Archive) ? "Choose a ROM inside the ZIP"
-                               : (purpose == BrowsePurpose::Bios)  ? "Choose a BIOS file"
-                               : (purpose == BrowsePurpose::BoxArt) ? "Choose box art"
-                               : (purpose == BrowsePurpose::Core || purpose == BrowsePurpose::Custom) ? "Choose a core"
-                               : (purpose == BrowsePurpose::Content) ? "Choose a ROM"
-                                                                   : "Choose a file")
-                        : (modal == Modal::Edit)    ? editing ? "Details" : "Add to library"
-                        : (modal == Modal::Remove)  ? "Remove this game?"
-                        : (modal == Modal::Discard) ? "Discard changes?"
-                                                    : (details_game ? details_game->title : "Game details");
-    line(26, title, 26);
+    box({left, top, dialog_width, dh * scale}, {32, 32, 32, 255});
+    line(padding, title, title_size, ink, (details_game || editor) ? cover_text_width : inner);
+    float message_y = body_top;
+    for (const auto& [value, size, color] : message)
+    {
+        line(message_y, value, size, color);
+        message_y += font_size(size) / scale + spacing;
+    }
+
+    if (details_game || editor)
+    {
+        const SDL_FRect cover{left + (dw - padding - cover_width) * scale, top + padding * scale,
+                              cover_width * scale, cover_height * scale};
+        if (!boxart.draw_cropped(editor ? draft.save_id : details_game->save_id, cover, editor))
+        {
+            const float size = std::min(cover.w, cover.h);
+            text.icon(cover.x + cover.w - size, cover.y, size, "placeholder");
+        }
+    }
 
     if (modal == Modal::Browse)
     {
         const auto& folder = browser.current_folder();
         const auto& entries = browser.items();
-        const float rows_top = (purpose == BrowsePurpose::BoxArt) ? 140.0f : 114.0f;
-        line(78, folder.string(), 13, muted);
+        const float rows_top = body_top + ((purpose == BrowsePurpose::BoxArt) ? 2 : 1) * body_stride;
+        line(body_top, folder.string(), 13, muted);
         if (purpose == BrowsePurpose::BoxArt)
         {
-            line(104, "PNG, JPEG, or BMP. The image is copied when you save changes.", 13, muted);
+            line(body_top + body_stride, "PNG, JPEG, or BMP. The image is copied when you save changes.", 13, muted);
         }
         if (browser.loading())
         {
-            line(rows_top + 14, (purpose == BrowsePurpose::Archive) ? "Reading ZIP..." : "Reading folder...", 16, muted);
+            line(rows_top + spacing, (purpose == BrowsePurpose::Archive) ? "Reading ZIP..." : "Reading folder...", 16, muted);
         }
         else if (entries.empty())
         {
-            line(rows_top + 14, (purpose == BrowsePurpose::Archive) ? "No compatible ROM files found." : "This folder is empty.",
+            line(rows_top + spacing, (purpose == BrowsePurpose::Archive) ? "No compatible ROM files found." : "This folder is empty.",
                  16, muted);
         }
-        const float row_height = 38;
-        const float row_gap = Layout::compact_row_gap / scale;
-        const float row_stride = row_height + row_gap;
-        const int browser_rows = std::max(1, static_cast<int>((dh - rows_top - 24 + row_gap) / row_stride));
+        const int browser_rows = std::max(1, static_cast<int>((dh - rows_top - padding + spacing) / action_stride));
         browser.scroll_into_view(browser_rows);
         for (int i = browser.top(); i < static_cast<int>(entries.size()) && i < browser.top() + browser_rows; ++i)
         {
@@ -636,7 +761,7 @@ void Home::draw_modal()
             auto name = (purpose == BrowsePurpose::Archive) ? entry.path.generic_string()
                         : parent                            ? ".. (parent folder)"
                                                             : entry.path.filename().string();
-            button({x, rows_top + (i - browser.top()) * row_stride, inner, row_height}, name, i == browser.selected(), 4, i,
+            button({padding, rows_top + (i - browser.top()) * action_stride, inner, action_height}, name, i == browser.selected(), 4, i,
                    entry.directory ? (parent ? "folder_open" : "folder") : "");
         }
         return;
@@ -644,99 +769,37 @@ void Home::draw_modal()
     if (details_game)
     {
         int sys = system_index(details_game->system);
-        line(78,
+        line(body_top,
              ((sys < 0) ? "Unknown system" : systems()[sys].name) + "  /  " +
                  fs::path(details_game->core).filename().string(),
-             12, muted);
-        line(105, "Playtime: " + format_playtime(details_game->playtime), 14, ink);
-        if (game_file_missing(*details_game))
+             12, muted, cover_text_width);
+        line(body_top + details_stride, "Playtime: " + format_playtime(details_game->playtime), 14, ink, cover_text_width);
+        if (missing_file)
         {
-            line(128, "File missing. Choose Locate file below.", 14, muted);
+            line(body_top + 2 * details_stride, "File missing. Choose Locate file below.", 14, muted, cover_text_width);
         }
     }
-    if (modal == Modal::Bios)
+    if (editor)
     {
-        line(78, bios_installed ? "A compatible BIOS is installed." : "This system requires a BIOS file to run games.",
-             16);
-        line(107,
-             bios_system == "psx" ? "Select an unmodified PlayStation BIOS (512 KiB)."
-             : bios_system == "ps2" ? "Select a complete PS2 BIOS dump (4–8 MiB)."
-                                  : "Select sega_101.bin (Japan) or mpr-17933.bin (US/Europe).",
-             14, muted);
-        line(136, "The BIOS is checked and copied to Cabinet's system folder.", 14, muted);
-        line(165, "Other game regions may need another BIOS. Add more here later.", 13, muted);
-    }
-    if (modal == Modal::Edit)
-    {
-        const float width = inner - 112;
-        const auto path = (editing && draft.path.empty()) ? "No ROM (runs without content)"
-                         : draft.path + (draft.archive_member.empty() ? "" : " / " + draft.archive_member);
-        float guidance_y = 107;
+        float y = path_top;
+        for (const auto& path_line : editor_path_lines)
+        {
+            line(y, path_line, 12, muted, cover_text_width);
+            y += editor_line_step;
+        }
         if (editing)
         {
-            const int path_size = std::max(14, static_cast<int>(12 * scale));
-            const float line_step = std::max(24.0f, (path_size + 3) / scale);
-            const float last_path_y = action_top - 3 * line_step;
-            float y = 78;
-            const char* start = path.c_str();
-            const char* next = start;
-            while (*next && y + line_step <= last_path_y)
-            {
-                const char* end = next;
-                SDL_StepUTF8(&next, nullptr);
-                if (end > start && text.width(std::string(start, next), path_size) > width * scale)
-                {
-                    line(y, std::string(start, end), 12, muted, width);
-                    y += line_step;
-                    start = end;
-                }
-            }
-            line(y, start, 12, muted, width);
-            line(y + line_step, "Save folder: " + draft.save_name, 12, muted, width);
-            guidance_y = y + 2 * line_step;
-        }
-        else
-        {
-            line(78, path, 12, muted, width);
+            line(y, "Save folder: " + draft.save_name, 12, muted, cover_text_width);
         }
         line(guidance_y, text_field == TextField::RunnerFlags ? "Quote values that contain spaces."
                           : editing ? "Changes are applied when you save."
                           : (draft.system == "generic") ? "ROM can be skipped for cores that support running without content."
                                                         : "Choose a system and core, then confirm to save.",
-             14, muted, width);
-        {
-            const SDL_FRect preview{left + (dw - 112) * scale, top + 74 * scale, 88 * scale, 110 * scale};
-            if (!boxart.draw(draft.save_id, preview, true))
-            {
-                text.icon(preview.x, preview.y + 11 * scale, 88 * scale, "placeholder");
-            }
-        }
+             14, muted, cover_text_width);
     }
-    if (modal == Modal::ApiKey)
-    {
-        line(80, "Get a key at steamgriddb.com/profile/preferences/api", 14, muted);
-        line(115, api_key.empty() ? "No key configured." : "A key is saved. Enter a new key to replace it.", 14, muted);
-        line(145, "Stored locally with access restricted to your user account.", 14, muted);
-    }
-    if (modal == Modal::SteamGrid)
-    {
-        line(80, "Choose a game. Alternate square covers are preferred.", 14, muted);
-        line(115, artwork_task.valid() ? "Loading from SteamGridDB..." : "Search by title, then choose a matching game.", 14, muted);
-    }
-    if (modal == Modal::Remove)
-    {
-        line(90, "This removes the library entry only.", 18);
-        line(125, "Your game file and save states will not be deleted.", 15, muted);
-    }
-    if (modal == Modal::Discard)
-    {
-        line(90, "Your changes to these details have not been saved.", 16, muted);
-    }
-    auto rows = modal_rows();
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
-        std::string value = rows[i];
-        button({x, action_top + static_cast<float>(i) * 50, inner, 38}, value, choice == static_cast<int>(i), 3,
-               static_cast<int>(i));
+        button({padding, action_top + static_cast<float>(i) * action_stride, inner, action_height}, rows[i],
+               choice == static_cast<int>(i), 3, static_cast<int>(i));
     }
 }
