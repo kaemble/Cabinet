@@ -2,6 +2,10 @@
 
 `cabinet-runner` runs independently of Home, SQLite, and the library database. It embeds SDL and font/icon assets, and requires FreeType, the Vulkan loader, and the selected core's runtime libraries. See [building](building.md) for a runner-only build.
 
+On x86-64 and ARM64 Linux, the runner installs a seccomp filter before starting SDL or loading the core. It permits UNIX and netlink sockets for local services and device discovery, blocks creation of other socket families, and disables io_uring. Startup fails if the filter cannot be installed. Inherited sockets and filesystem access remain available.
+
+If a core requires network sockets to initialize, launch it with `cabinet-runner --allow-network --core PATH [--rom PATH]` to skip the filter for that run.
+
 ## Launch content
 
 ```sh

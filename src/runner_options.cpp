@@ -54,6 +54,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             result.show_menu_hint = true;
             continue;
         }
+        if (arg == "--allow-network")
+        {
+            result.allow_network = true;
+            continue;
+        }
         if (arg == "--paused")
         {
             result.paused = true;
@@ -334,6 +339,7 @@ Usage:
   cabinet-runner --core PATH [--rom PATH] [OPTIONS]
 
 Core and content:
+  --allow-network        Skip the Linux network filter for this launch.
   --rom PATH             Optional game file. If omitted, the core must support
                          running without content (retro_load_game(nullptr)).
   --core PATH            Libretro shared library. No core is chosen implicitly.
