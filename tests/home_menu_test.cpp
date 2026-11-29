@@ -30,7 +30,7 @@ static void settle(Home& home)
     }
 }
 
-static bool rejects_custom_at_last_tab(Home& home, const fs::path& file)
+static bool rejects_drop_at_last_tab(Home& home, const fs::path& file)
 {
     for (std::size_t i = 0; i < systems().size() + 3; ++i)
     {
@@ -38,7 +38,10 @@ static bool rejects_custom_at_last_tab(Home& home, const fs::path& file)
     }
     try
     {
-        home.import_file(file);
+        SDL_Event event{};
+        event.type = SDL_EVENT_DROP_FILE;
+        event.drop.data = file.c_str();
+        home.event(event);
     }
     catch (const std::exception&)
     {
@@ -69,7 +72,7 @@ int main(int argc, char** argv)
         {
             std::ostringstream diagnostics;
             Home home(window, renderer, profile, "/bin/echo", {HomeLogLevel::Info, &diagnostics});
-            require(rejects_custom_at_last_tab(home, file), "Others must be hidden before custom import");
+            require(rejects_drop_at_last_tab(home, file), "Others must be hidden before custom import");
             SDL_VirtualJoystickDesc desc{};
             SDL_INIT_INTERFACE(&desc);
             identify_virtual_gamepad(desc);
@@ -119,8 +122,25 @@ int main(int argc, char** argv)
                     "Custom chooser did not persist content, generic system and core");
             key(home, SDL_SCANCODE_ESCAPE);
             key(home, SDL_SCANCODE_LEFT);
-            require(!rejects_custom_at_last_tab(home, file), "Others must appear after custom import");
-            key(home, SDL_SCANCODE_ESCAPE);
+            require(rejects_drop_at_last_tab(home, file), "Others must reject drag-and-drop imports");
+            auto header_pixel = [&]
+            {
+                home.draw();
+                auto* image = SDL_RenderReadPixels(renderer, nullptr);
+                require(image, SDL_GetError());
+                const int x = static_cast<int>(home.layout.width - home.layout.gap * 1.5f);
+                const int y = static_cast<int>(home.layout.gap + home.layout.header_height / 2);
+                Uint8 red = 0;
+                const bool read = SDL_ReadSurfacePixel(image, x, y, &red, nullptr, nullptr, nullptr);
+                SDL_DestroySurface(image);
+                require(read, SDL_GetError());
+                return red;
+            };
+            require(header_pixel() == 24, "Others must hide the Add game button");
+            home.select_system("gb");
+            require(header_pixel() == 38, "Standard systems must show the Add game button");
+            home.select_system("generic");
+            key(home, SDL_SCANCODE_I);
             press(SDL_GAMEPAD_BUTTON_START);
             press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
             press(SDL_GAMEPAD_BUTTON_SOUTH);
@@ -189,7 +209,7 @@ int main(int argc, char** argv)
             key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_LEFT);
-            require(rejects_custom_at_last_tab(home, file), "Others must disappear after removing the last custom entry");
+            require(rejects_drop_at_last_tab(home, file), "Others must disappear after removing the last custom entry");
             require(fs::exists(file) && fs::exists(core), "Removing custom entry changed original files");
         }
         {

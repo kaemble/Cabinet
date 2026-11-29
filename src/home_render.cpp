@@ -263,10 +263,11 @@ void Home::draw()
         }
     };
     const std::string title = (sidebar >= 3) ? systems()[sidebar - 3].name : filters[sidebar];
-    const float add_width = text.width("+ Add game", l.body) + l.gap * 2;
+    const bool show_add = can_add_game();
+    const float add_width = show_add ? text.width("+ Add game", l.body) + l.gap * 2 : 0;
     label(l.left + l.gap, l.gap, title, l.heading, ink,
-          (sidebar >= 3) ? l.content - add_width - l.gap * 2 : l.content - l.gap);
-    if (sidebar >= 3)
+          show_add ? l.content - add_width - l.gap * 2 : l.content - l.gap);
+    if (show_add)
     {
         button({right - add_width, l.gap, add_width, l.header_height}, "+ Add game", focus == 2 && toolbar == 0, 2, 0);
     }

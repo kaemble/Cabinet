@@ -8,9 +8,10 @@ void Home::start_browse(BrowsePurpose intent)
     {
         return;
     }
-    if (intent == BrowsePurpose::Import && sidebar < 3)
+    if (intent == BrowsePurpose::Import && !can_add_game())
     {
-        notify("Select a system before adding a game.");
+        notify(sidebar >= 3 ? "Use Add custom entry in the menu to add to Others."
+                            : "Select a system before adding a game.");
         return;
     }
     stop_text();
@@ -29,9 +30,10 @@ void Home::select_system(const std::string& id)
 }
 void Home::import_file(const fs::path& path, bool custom)
 {
-    if (!custom && sidebar < 3)
+    if (!custom && !can_add_game())
     {
-        throw std::runtime_error("Select a system before adding a game.");
+        throw std::runtime_error(sidebar >= 3 ? "Use Add custom entry in the menu to add to Others."
+                                              : "Select a system before adding a game.");
     }
     if (!fs::is_regular_file(path))
     {

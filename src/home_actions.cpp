@@ -166,7 +166,7 @@ void Home::navigate(int dx, int dy)
         }
         if (dy < 0)
         {
-            if (toolbar >= 2 && sidebar >= 3)
+            if (toolbar >= 2 && can_add_game())
             {
                 toolbar = 0;
             }

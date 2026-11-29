@@ -90,7 +90,7 @@ void Home::refilter(std::int64_t preserve)
 {
     needs_redraw = true;
     sidebar = std::clamp(sidebar, 0, system_count() + 2);
-    if (sidebar < 3 && toolbar == 0)
+    if (toolbar == 0 && !can_add_game())
     {
         toolbar = 1;
     }

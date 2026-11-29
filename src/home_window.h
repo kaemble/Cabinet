@@ -174,6 +174,10 @@ private:
     {
         return static_cast<int>(systems().size()) - (system_counts.contains("generic") ? 0 : 1);
     }
+    bool can_add_game() const
+    {
+        return sidebar >= 3 && systems()[sidebar - 3].id != "generic";
+    }
     void start_browse(BrowsePurpose intent);
     void choose_file(const fs::path& path);
     void browse_archive(const fs::path& path, BrowsePurpose intent);

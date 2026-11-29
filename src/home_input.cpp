@@ -320,6 +320,10 @@ void Home::event(SDL_Event event)
                 }
                 if (kind == 2)
                 {
+                    if (index == 0 && !can_add_game())
+                    {
+                        break;
+                    }
                     toolbar = index;
                     focus = 2;
                     if (index == 1)
