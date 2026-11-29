@@ -207,7 +207,12 @@ void Home::tick()
         }
         if (exit)
         {
-            notify((*exit == 0) ? "Game closed. Welcome back." : process.error(*exit));
+            if (modal == Modal::Stop)
+            {
+                back();
+            }
+            notify(process.stopping() ? "Game stopped."
+                   : (*exit == 0) ? "Game closed. Welcome back." : process.error(*exit));
             SDL_RaiseWindow(window);
         }
     }

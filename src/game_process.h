@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include "library.h"
 #include "home_log.h"
+#include <chrono>
 #include <optional>
 #include <future>
 #include <string_view>
@@ -19,6 +20,7 @@ public:
     GameProcess(const GameProcess&) = delete;
     GameProcess& operator=(const GameProcess&) = delete;
     void start(const std::string& executable, const Game& game, const std::vector<std::string>& extra = {});
+    void stop();
     std::optional<int> poll();
     bool active() const
     {
@@ -27,6 +29,10 @@ public:
     bool ready() const
     {
         return started;
+    }
+    bool stopping() const
+    {
+        return stop_deadline.has_value();
     }
     const std::string& output() const
     {
@@ -45,5 +51,6 @@ private:
     HomeLogger logger;
     SDL_Process* process = nullptr;
     bool started = false;
+    std::optional<std::chrono::steady_clock::time_point> stop_deadline;
     std::string log;
 };

@@ -32,6 +32,7 @@ class Home
         Browse,
         Bios,
         Remove,
+        Stop,
         Discard
     };
     struct Hit

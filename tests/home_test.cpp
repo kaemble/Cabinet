@@ -5,6 +5,7 @@
 #include <cmath>
 #include <iostream>
 #include <fstream>
+#include <sstream>
 #include <sqlite3.h>
 #include "archive_fixture.h"
 #include "firmware_fixture.h"
@@ -121,7 +122,7 @@ static void check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
 
 int main(int argc, char** argv) {
     try {
-        require(argc == 3, "Expected scratch directory and test core");
+        require(argc == 4, "Expected scratch directory, test core, and runner");
         fs::path dir = fs::path(argv[1]) / ("home-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir);
         auto rom = dir / "A test game.gbc";
@@ -273,6 +274,48 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_RETURN);
             require(inspect.games().size() == 1 && inspect.games()[0].title == "Beta",
                     "File browser must jump past all titles with the same letter");
+        }
+        {
+            const auto profile = dir / "launch";
+            fs::create_directories(profile);
+            Library seed(profile / "library.sqlite3");
+            Game fixture{0, rom.string(), "Launch fixture", "gb", argv[2]};
+            fixture.runner_flags = "--windowed --no-audio --paused";
+            seed.add(fixture);
+            std::ostringstream log;
+            Home home(window, renderer, profile, argv[3], {HomeLogLevel::Debug, &log});
+            home.select_system("gb");
+            key(home, SDL_SCANCODE_RIGHT);
+            key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_RETURN);
+            home.draw();
+            check_dialog_size(renderer);
+            auto wait_for_log = [&](std::string_view message, Uint64 timeout)
+            {
+                const auto deadline = SDL_GetTicks() + timeout;
+                do
+                {
+                    home.tick();
+                    if (log.str().find(message) != std::string::npos)
+                    {
+                        return true;
+                    }
+                    SDL_Delay(1);
+                } while (SDL_GetTicks() < deadline);
+                return false;
+            };
+            require(wait_for_log("reported the game ready", 5000), "The runner did not start");
+            key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_RETURN);
+            require(!wait_for_log("exited with status", 100), "Cancelling Stop must leave the runner active");
+            key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_DOWN);
+            key(home, SDL_SCANCODE_RETURN);
+            require(wait_for_log("exited with status", 5000), "Confirming Stop must terminate the runner");
+            require(log.str().find("exited with status 0\n") != std::string::npos,
+                    "Confirming Stop must let the runner shut down cleanly");
+            home.draw();
+            check_dialog_size(renderer);
         }
         {
             const auto profile = dir / "relocation", content = profile / "content";

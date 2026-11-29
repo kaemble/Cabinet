@@ -32,8 +32,33 @@
 #include <sstream>
 #include <iomanip>
 #include <mutex>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
+
+static bool home_requested_stop()
+{
+    // Home has already confirmed the stop and sends it on the runner's private stdin pipe.
+    char command;
+#ifdef _WIN32
+    const auto input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD available = 0, received = 0;
+    return PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr) && available > 0 &&
+           ReadFile(input, &command, 1, &received, nullptr) && received == 1 && command == 'q';
+#else
+    pollfd input{STDIN_FILENO, POLLIN, 0};
+    return poll(&input, 1, 0) > 0 && (input.revents & POLLIN) &&
+           read(STDIN_FILENO, &command, 1) == 1 && command == 'q';
+#endif
+}
 
 static void check(bool success)
 {
@@ -1149,8 +1174,15 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     // Establish the startup controller state silently. SDL also queues ADDED
     // events for existing devices; discover() then treats those as unchanged.
     session.frontend.discover();
+    const char* home_control = SDL_getenv("CABINET_HOME_CONTROL");
+    bool stop_requested = false;
     while (running && (!frame_limit || ticks < frame_limit))
     {
+        if (home_control && home_requested_stop())
+        {
+            stop_requested = true;
+            break;
+        }
 #ifdef CABINET_ARMADA_DRM
         if (session.dual_screen && session.leased_bottom)
         {
@@ -1699,11 +1731,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         }
     }
     diagnostics.report(true);
-    if (load_pending)
+    if (load_pending && !stop_requested)
     {
         throw std::runtime_error("Game ended before the startup state could be loaded");
     }
-    if (frame_limit && !session.frames)
+    if (frame_limit && !session.frames && !stop_requested)
     {
         throw std::runtime_error("Core produced no video frames");
     }

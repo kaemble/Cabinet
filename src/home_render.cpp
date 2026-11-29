@@ -400,14 +400,13 @@ void Home::draw()
                 {
                     text.icon(image.x, image.y, art, "placeholder");
                 }
-                grid_titles.draw(x + l.gap, y + l.card_height - l.gap - l.body - detail - 4, g.title, l.body, ink, art);
-                label(x + l.gap, y + l.card_height - l.gap - detail, status, detail, muted,
-                      card_width - l.gap * 3 - l.body);
                 if (g.favorite)
                 {
-                    text.icon(x + card_width - l.gap - l.body * 1.3f, y + l.card_height - l.gap - l.body * 1.3f,
-                              l.body * 1.3f, "star");
+                    const float star_size = l.body * 1.3f;
+                    text.icon(rect.x + rect.w - l.gap - star_size, rect.y + l.gap, star_size, "star");
                 }
+                grid_titles.draw(x + l.gap, y + l.card_height - l.gap - l.body - detail - 4, g.title, l.body, ink, art);
+                label(x + l.gap, y + l.card_height - l.gap - detail, status, detail, muted, art);
             }
         }
         SDL_SetRenderClipRect(renderer, nullptr);
@@ -472,7 +471,7 @@ void Home::draw()
     }
     const float prompt_y = (compact ? l.height - l.small - 14 : bottom + (l.bar_height - l.small) / 2 - 2) - lift;
     label(margin, bottom + (compact ? 6 : (l.bar_height - l.small) / 2 - 2) - lift,
-          process.active() ? (process.ready() ? "Game running" : "Preparing game...")
+          process.active() ? (process.stopping() ? "Stopping game..." : process.ready() ? "Game running" : "Preparing game...")
           : game()         ? game()->title
                            : "",
           l.small, ink, compact ? l.width - margin * 2 : x - margin - between);
@@ -573,10 +572,12 @@ void Home::draw_modal()
                                                                        : "Choose a file")
                             : editor ? editing ? "Details" : "Add to library"
                             : (modal == Modal::Remove) ? "Remove this game?"
+                            : (modal == Modal::Stop) ? "Stop this game?"
                             : (modal == Modal::Discard) ? "Discard changes?"
                                                        : (details_game ? details_game->title : "Game details");
-    constexpr float spacing = 10;
-    constexpr float padding = 2 * spacing;
+    constexpr float units = 5;
+    constexpr float spacing = 2 * units;
+    constexpr float padding = 3 * units;
     // Size controls for the tallest editor so spacing stays consistent between dialogs.
     const float scale = std::min(layout.body / 16.0f, available_height / 664.0f);
     const float dialog_width = layout.width * 0.75f;
@@ -600,6 +601,10 @@ void Home::draw_modal()
     {
         message = {{"This removes the library entry only.", 18, ink},
                    {"Your game file and save states will not be deleted.", 15}};
+    }
+    else if (modal == Modal::Stop)
+    {
+        message = {{"Any unsaved progress may be lost.", 16}};
     }
     else if (modal == Modal::Discard)
     {

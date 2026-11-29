@@ -52,7 +52,7 @@ std::vector<std::string> Home::modal_rows()
 {
     if (modal == Modal::Menu)
     {
-        return {"Add custom entry", "Settings", "Close Cabinet", "SteamGridDB API key", "Back"};
+        return {"Settings", "Add custom entry", "SteamGridDB", "Close Cabinet", "Back"};
     }
     if (modal == Modal::ApiKey)
     {
@@ -81,9 +81,10 @@ std::vector<std::string> Home::modal_rows()
     if (modal == Modal::Details)
     {
         const auto* selected_game = game();
-        const char* primary = (selected_game && game_file_missing(*selected_game)) ? "Locate file"
-                              : process.active() ? "Game running in another window" : "Play";
-        std::vector<std::string> result{primary, "Details",
+        const bool running_game = selected_game && selected_game->id == launched_id && process.active();
+        const char* primary = running_game ? (process.stopping() ? "Stopping..." : "Stop")
+                              : (selected_game && game_file_missing(*selected_game)) ? "Locate file" : "Play";
+        std::vector<std::string> result{primary, "Details...",
                                         (selected_game && selected_game->favorite) ? "Remove from favorites" : "Add to favorites",
                                         "Remove from library"};
         if (selected_game && requires_bios(selected_game->system))
@@ -105,6 +106,10 @@ std::vector<std::string> Home::modal_rows()
     if (modal == Modal::Remove)
     {
         return {"Cancel", "Remove from library"};
+    }
+    if (modal == Modal::Stop)
+    {
+        return {"Cancel", "Stop"};
     }
     if (modal == Modal::Discard)
     {
@@ -227,14 +232,15 @@ void Home::back()
                 : (intent == BrowsePurpose::Custom) ? Modal::Menu
                                                      : Modal::None;
         choice = intent == BrowsePurpose::BoxArt ? edit_index(EditAction::BoxArt)
-                 : intent == BrowsePurpose::Content ? edit_index(EditAction::Content) : 0;
+                 : intent == BrowsePurpose::Content ? edit_index(EditAction::Content)
+                 : intent == BrowsePurpose::Custom ? 1 : 0;
         return;
     }
     if (modal == Modal::ApiKey)
     {
         key_draft.clear();
         modal = Modal::Menu;
-        choice = 3;
+        choice = 2;
     }
     else if (modal == Modal::SteamGrid)
     {
@@ -246,7 +252,7 @@ void Home::back()
     else if (modal == Modal::Settings)
     {
         modal = Modal::Menu;
-        choice = 1;
+        choice = 0;
     }
     else if (modal == Modal::Menu)
     {
@@ -270,7 +276,7 @@ void Home::back()
         choice = 0;
         exit_after_discard = false;
     }
-    else if (modal == Modal::Remove)
+    else if (modal == Modal::Remove || modal == Modal::Stop)
     {
         modal = Modal::Details;
         choice = 0;
@@ -328,22 +334,22 @@ void Home::activate(bool with_controller)
     {
         if (choice == 0)
         {
-            start_browse(BrowsePurpose::Custom);
-        }
-        else if (choice == 1)
-        {
             modal = Modal::Settings;
             choice = 0;
         }
-        else if (choice == 2)
+        else if (choice == 1)
         {
-            request_close();
+            start_browse(BrowsePurpose::Custom);
         }
-        else if (choice == 3)
+        else if (choice == 2)
         {
             key_draft.clear();
             modal = Modal::ApiKey;
             choice = 0;
+        }
+        else if (choice == 3)
+        {
+            request_close();
         }
         else
         {
@@ -461,6 +467,15 @@ void Home::activate(bool with_controller)
         }
         return;
     }
+    if (modal == Modal::Stop)
+    {
+        if (choice == 1)
+        {
+            process.stop();
+        }
+        back();
+        return;
+    }
     if (modal == Modal::Remove)
     {
         if (choice == 1 && game())
@@ -575,6 +590,15 @@ void Home::activate(bool with_controller)
     {
         if (choice == 0)
         {
+            if (process.active() && game()->id == launched_id)
+            {
+                if (!process.stopping())
+                {
+                    modal = Modal::Stop;
+                    choice = 0;
+                }
+                return;
+            }
             if (game_file_missing(*game()))
             {
                 start_browse(BrowsePurpose::Locate);
@@ -597,7 +621,6 @@ void Home::activate(bool with_controller)
             launched_id = game()->id;
             launched_with_controller = with_controller;
             played_recorded = false;
-            modal = Modal::None;
             notify(game()->archive_member.empty() ? "Opening " + game()->title
                                                   : "Preparing game...");
         }

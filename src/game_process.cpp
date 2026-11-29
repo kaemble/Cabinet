@@ -96,6 +96,7 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
     {
         throw std::runtime_error("A game is already running. Close its window before launching another.");
     }
+    stop_deadline.reset();
     auto arguments = extra;
     const auto flags = parse_runner_flags(game.runner_flags);
     arguments.insert(arguments.end(), flags.begin(), flags.end());
@@ -164,19 +165,45 @@ void GameProcess::launch(const std::string& executable, const Game& game, const 
         pointers.push_back(arg.c_str());
     }
     pointers.push_back(nullptr);
+    auto* environment = SDL_CreateEnvironment(true);
+    if (!environment || !SDL_SetEnvironmentVariable(environment, "CABINET_HOME_CONTROL", "1", true))
+    {
+        const std::string error = SDL_GetError();
+        SDL_DestroyEnvironment(environment);
+        throw std::runtime_error(error);
+    }
     auto props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, pointers.data());
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, environment);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
     logger.write(HomeLogLevel::Info, "Launching cabinet-runner: " + shell_command(args));
     process = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
+    SDL_DestroyEnvironment(environment);
     if (!process)
     {
         throw std::runtime_error(SDL_GetError());
     }
     log.clear();
     started = false;
+}
+void GameProcess::stop()
+{
+    if (!active() || stopping())
+    {
+        return;
+    }
+    if (process)
+    {
+        auto* input = SDL_GetProcessInput(process);
+        if (!input || SDL_WriteIO(input, "q", 1) != 1)
+        {
+            logger.write(HomeLogLevel::Warn, "Could not send stop to cabinet-runner: " + std::string(SDL_GetError()));
+        }
+    }
+    stop_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
 }
 std::optional<int> GameProcess::poll()
 {
@@ -189,6 +216,11 @@ std::optional<int> GameProcess::poll()
         try
         {
             extracted = preparation.get();
+            if (stopping())
+            {
+                cleanup();
+                return 0;
+            }
             auto game = pending_game;
             game.path = (extracted / std::filesystem::path(game.archive_member).filename()).string();
             launch(pending_executable, game, pending_extra);
@@ -196,6 +228,10 @@ std::optional<int> GameProcess::poll()
         catch (const std::exception& error)
         {
             cleanup();
+            if (stopping())
+            {
+                return 0;
+            }
             log = std::string("Cabinet: ") + error.what() + "\n";
             logger.write(HomeLogLevel::Error, error.what());
             return 1;
@@ -233,6 +269,15 @@ std::optional<int> GameProcess::poll()
     int code = 0;
     if (!SDL_WaitProcess(process, false, &code))
     {
+        if (stop_deadline && std::chrono::steady_clock::now() >= *stop_deadline)
+        {
+            if (!SDL_KillProcess(process, true))
+            {
+                stop_deadline.reset();
+                throw std::runtime_error(std::string("Could not stop the game: ") + SDL_GetError());
+            }
+            stop_deadline = std::chrono::steady_clock::time_point::max();
+        }
         return {};
     }
     drain();
@@ -240,6 +285,10 @@ std::optional<int> GameProcess::poll()
     process = nullptr;
     cleanup();
     logger.write(HomeLogLevel::Info, "cabinet-runner exited with status " + std::to_string(code));
+    if (stopping())
+    {
+        return code;
+    }
     if (code != 0)
     {
         logger.write(HomeLogLevel::Error, error(code));
