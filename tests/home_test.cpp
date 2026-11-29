@@ -61,13 +61,13 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_RETURN);
             const char* flags = R"(--timing-stats --system-dir "/custom system")";
             type(home, R"(--system-dir "unclosed)"); key(home, SDL_SCANCODE_RETURN);
-            key(home, SDL_SCANCODE_DOWN);
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN);
             rejected = false;
             try { key(home, SDL_SCANCODE_RETURN); } catch (const std::exception&) { rejected = true; }
             require(rejected && inspect.games()[0].runner_flags.empty(), "An incomplete quote must keep edits unsaved");
-            key(home, SDL_SCANCODE_UP); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_UP); key(home, SDL_SCANCODE_UP); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_A, SDL_KMOD_CTRL); type(home, flags); key(home, SDL_SCANCODE_RETURN);
-            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(inspect.games()[0].title == "Renamed game", "Edit details must save new title");
             require(inspect.games()[0].runner_flags == flags, "Edit details must save the game's extra runner flags");
             home.draw();
@@ -161,10 +161,10 @@ int main(int argc, char** argv) {
             SDL_Event removed{}; removed.type = SDL_EVENT_GAMEPAD_REMOVED; removed.gdevice.which = id; home.event(removed);
             SDL_CloseJoystick(joystick);
             key(home, SDL_SCANCODE_RETURN); // Reopen details, initial choice is Play.
-            for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_RETURN);
             require(inspect.games().size() == 1, "Cancel must keep library entry");
-            for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(inspect.games().empty() && fs::exists(rom), "Confirmed remove must keep original file");
             home.draw();
@@ -185,13 +185,16 @@ int main(int argc, char** argv) {
             const auto profile = dir / "relocation", content = profile / "content";
             fs::create_directories(content);
             const auto extracted = content / "A.gbc", multiple = content / "B.zip", single = content / "C.zip";
+            const auto missing = content / "Missing.gbc";
             std::ofstream(extracted) << "ROM fixture";
+            std::ofstream(missing) << "Original ROM fixture";
             write_zip(multiple, {{"nested/First.gbc", "first"}, {"Other.gba", "other system"}, {"Second.gbc", "second"}});
             write_zip(single, {{"renamed/Only.gbc", "only"}});
             Library inspect(profile / "library.sqlite3");
-            Game original{0, extracted.string(), "Original title", "gb", argv[2], true};
+            Game original{0, missing.string(), "Original title", "gb", argv[2], true};
             const auto id = inspect.add(original);
             original = *inspect.game(id);
+            fs::remove(missing);
             save_storage::write(profile / "browser.conf", {{"rom", content.string()}});
             Home home(window, renderer, profile, "/unused");
             home.select_system("gb");
@@ -207,15 +210,19 @@ int main(int argc, char** argv) {
             };
             auto locate = [&](int index)
             {
-                for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
                 key(home, SDL_SCANCODE_RETURN);
                 settle();
                 for (int i = 0; i < index; ++i) key(home, SDL_SCANCODE_DOWN);
                 key(home, SDL_SCANCODE_RETURN);
                 settle();
             };
+            auto edit_locate = [&]
+            {
+                key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+                for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_UP);
+            };
             locate(2);
-            require(inspect.game(id)->path == extracted, "Opening a ZIP picker changed the library");
+            require(inspect.game(id)->path == missing, "Opening a ZIP picker changed the library");
             key(home, SDL_SCANCODE_ESCAPE);
             require(inspect.game(id)->archive_member.empty(), "Cancelling relocation changed the selected ROM");
             locate(2);
@@ -223,12 +230,19 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_RETURN);
             auto saved = *inspect.game(id);
             require(saved.path == multiple && saved.archive_member == "Second.gbc",
-                    "Relocating an extracted ROM into a ZIP did not select the matching member");
+                    "The primary action for a missing game did not save the replacement ZIP member");
+            edit_locate();
             locate(3);
+            require(inspect.game(id)->path == multiple, "Locating a ROM in Edit details saved an unconfirmed edit");
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             saved = *inspect.game(id);
             require(saved.path == single && saved.archive_member == "renamed/Only.gbc",
                     "Relocating to a single-member ZIP did not select its renamed ROM automatically");
+            edit_locate();
             locate(1);
+            locate(2);
+            key(home, SDL_SCANCODE_ESCAPE);
+            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             saved = *inspect.game(id);
             require(saved.path == extracted && saved.archive_member.empty(), "Relocating to an extracted ROM retained the ZIP member");
             require(saved.id == original.id && saved.save_id == original.save_id && saved.save_name == original.save_name &&
@@ -336,7 +350,7 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_A, SDL_KMOD_CTRL);
             type(home, "Zulu"); key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 7; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             require(seed.game(games[0].id)->title == "Zulu", "Editing must update the selected cached entry");
             key(home, SDL_SCANCODE_ESCAPE); home.draw();
@@ -358,7 +372,7 @@ int main(int argc, char** argv) {
             home.import_file(added_path);
             for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(seed.games().size() == 2 && fs::exists(added_path), "Removing a newly cached game must preserve its file");
             require(full_library_reads == initial_library_reads,
@@ -382,7 +396,7 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(inspect.games().size() == 1 && inspect.games()[0].system == system, "Skipping BIOS setup did not finish import");
             home.draw();
-            for (int i = 0; i < 5; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN); home.draw();
             key(home, SDL_SCANCODE_ESCAPE);
             const auto invalid = profile / "fake-bios.bin";
@@ -417,7 +431,7 @@ int main(int argc, char** argv) {
                     "Selecting a PS2 BIOS did not install it before continuing import");
             key(home, SDL_SCANCODE_RETURN);
             require(inspect.games().size() == 1, "Continuing after PS2 BIOS setup did not import the game");
-            for (int i = 0; i < 5; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             choose_bios();
             key(home, SDL_SCANCODE_RETURN);
@@ -523,7 +537,8 @@ int main(int argc, char** argv) {
             require(!fs::exists(owned) && fs::exists(source), "Discarding box art changed stored or original files");
             select_image();
             fs::remove(source);
-            key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+            for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
+            key(home, SDL_SCANCODE_RETURN);
             require(fs::is_regular_file(owned), "Saving Edit Details did not copy box art into Cabinet data");
             require(seed.game(id)->save_id == game.save_id && seed.game(id)->title == game.title,
                     "Choosing box art changed the game's identity or metadata");
@@ -556,7 +571,7 @@ int main(int argc, char** argv) {
             require(screen && SDL_SaveBMP(screen, (dir / "text-cursor-title.bmp").c_str()), SDL_GetError());
             SDL_DestroySurface(screen);
             key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
+            for (int i = 0; i < 7; ++i) key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
             require(seed.game(id)->title == "New 世界", "Title cursor editing did not save the expected Unicode text");
             key(home, SDL_SCANCODE_ESCAPE);

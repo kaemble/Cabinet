@@ -311,7 +311,7 @@ void validate_core(const fs::path& core, const fs::path& cache, std::string_view
             }
         }
         throw std::runtime_error(
-            "This core requires unpacked content for this system. Extract the ZIP and locate the ROM file in game details.");
+            "This core requires unpacked content for this system. Extract the ZIP and use Locate file in Details.");
     }
 }
 }

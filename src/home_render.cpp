@@ -142,7 +142,7 @@ void Home::Layout::resize(int window_width, int window_height)
     grid_top = gap * 3 + header_height + toolbar_height;
     row_height = std::max(49.0f, body * 2.8f);
     system_height = body * 1.9f;
-    systems_top = gap * 4 + body * 2 + 3 * (system_height + 4);
+    systems_top = gap * 4 + body * 2 + 3 * (system_height + compact_row_gap);
     columns =
         std::max(1, static_cast<int>((content + gap) / (std::max(240.0f, 190 * scale) + gap)));
     const float available = height - bar_height - grid_top - gap;
@@ -170,11 +170,12 @@ void Home::update_layout()
     // Layout uses window points; SDL maps these to all available output pixels.
     SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_STRETCH);
     const float view_height = layout.height - layout.bar_height;
-    const float total_height = layout.systems_top + system_count() * (layout.system_height + 4) + layout.gap;
+    const float system_stride = layout.system_height + Layout::compact_row_gap;
+    const float total_height = layout.systems_top + system_count() * system_stride + layout.gap;
     if (sidebar_tracked != sidebar || sidebar_view_height != view_height)
     {
-        const float selected_y = (sidebar < 3) ? layout.gap * 2 + layout.body + sidebar * (layout.system_height + 4)
-                                               : layout.systems_top + (sidebar - 3) * (layout.system_height + 4);
+        const float selected_y = (sidebar < 3) ? layout.gap * 2 + layout.body + sidebar * system_stride
+                                               : layout.systems_top + (sidebar - 3) * system_stride;
         if (selected_y < sidebar_scroll + layout.gap)
         {
             sidebar_scroll = selected_y - layout.gap;
@@ -207,9 +208,10 @@ void Home::draw()
     SDL_SetRenderClipRect(renderer, &sidebar_clip);
     label(l.gap * 2, l.gap - sidebar_scroll, "LIBRARY", std::max(11, l.body * 2 / 3), muted, side_width);
     const std::array<std::string, 3> filters{"All games", "Favorites", "Recently played"};
+    const float system_stride = l.system_height + Layout::compact_row_gap;
     for (int i = 0; i < 3; ++i)
     {
-        button({l.gap, l.gap * 2 + l.body + i * (l.system_height + 4) - sidebar_scroll, side_width, l.system_height},
+        button({l.gap, l.gap * 2 + l.body + i * system_stride - sidebar_scroll, side_width, l.system_height},
                filters[i], sidebar == i, 0, i);
     }
     label(l.gap * 2, l.systems_top - l.body - l.gap - sidebar_scroll, "SYSTEMS", std::max(11, l.body * 2 / 3), muted,
@@ -227,7 +229,7 @@ void Home::draw()
                    : system.short_name == "MD"     ? "Genesis/Mega Drive"
                                                    : "TurboGrafx/PC Engine";
         }
-        const float y = l.systems_top + i * (l.system_height + 4) - sidebar_scroll;
+        const float y = l.systems_top + i * system_stride - sidebar_scroll;
         button({l.gap, y, side_width, l.system_height}, name, sidebar == i + 3, 0, i + 3);
         label(l.gap + side_width - l.gap * 1.6f, y + (l.system_height - l.body) / 2, std::to_string(count),
               std::max(11, l.body * 2 / 3), muted, l.gap * 1.5f);
@@ -240,7 +242,7 @@ void Home::draw()
         hit.rect.y = std::clamp(hit.rect.y, 0.0f, bottom);
         hit.rect.h = std::max(0.0f, end - hit.rect.y);
     }
-    const float sidebar_total = l.systems_top + system_count() * (l.system_height + 4) + l.gap;
+    const float sidebar_total = l.systems_top + system_count() * system_stride + l.gap;
     if (sidebar_total > bottom)
     {
         const float track_height = bottom - 8;
@@ -359,7 +361,7 @@ void Home::draw()
             }
             const auto& g = visible[i];
             int sys = system_index(g.system);
-            const bool missing = !fs::is_regular_file(g.path), active = i == selected && focus == 1;
+            const bool missing = game_file_missing(g), active = i == selected && focus == 1;
             const std::string status = missing     ? "File missing"
                                        : (sys < 0) ? "Unknown system"
                                                    : systems()[sys].short_name;
@@ -559,12 +561,15 @@ void Home::draw_modal()
     const float dw = std::min(800.0f, (layout.width - layout.gap * 2) / scale);
     const float modal_height = (modal == Modal::Menu) ? 380.0f
                                : (modal == Modal::Settings) ? 280.0f
+                               : (modal == Modal::Details) ? 470.0f
                                : editing_details ? editor_height : 590.0f;
     const float dh = (modal == Modal::Browse) ? available_height / scale
                                              : std::min(modal_height, available_height / scale);
     const float left = (layout.width - dw * scale) / 2;
     const float top = (layout.height - layout.bar_height - dh * scale) / 2;
     const float x = 24, inner = dw - 48;
+    const float action_top = (modal == Modal::Details) ? 158.0f
+                             : (modal == Modal::Menu || modal == Modal::Settings) ? 100.0f : 200.0f;
     auto line = [&](float y, const std::string& value, int size, SDL_Color color = ink, float max_width = 0)
     {
         label(left + x * scale, top + y * scale, value, std::max(14, static_cast<int>(size * scale)), color,
@@ -580,6 +585,7 @@ void Home::draw_modal()
     box({0, 0, layout.width, layout.height}, {0, 0, 0, 180});
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     box({left, top, dw * scale, dh * scale}, {32, 32, 32, 255});
+    const Game* details_game = (modal == Modal::Details) ? game() : nullptr;
     std::string title = (modal == Modal::Menu) ? "Cabinet menu"
                         : (modal == Modal::Settings) ? "Home settings"
                         : (modal == Modal::ApiKey) ? "SteamGridDB API key"
@@ -593,10 +599,10 @@ void Home::draw_modal()
                                : (purpose == BrowsePurpose::Core || purpose == BrowsePurpose::Custom) ? "Choose a core"
                                : (purpose == BrowsePurpose::Content) ? "Choose a ROM"
                                                                    : "Choose a file")
-                        : (modal == Modal::Edit)    ? editing ? "Edit game details" : "Add to library"
+                        : (modal == Modal::Edit)    ? editing ? "Details" : "Add to library"
                         : (modal == Modal::Remove)  ? "Remove this game?"
                         : (modal == Modal::Discard) ? "Discard changes?"
-                                                    : "Game details";
+                                                    : (details_game ? details_game->title : "Game details");
     line(26, title, 26);
 
     if (modal == Modal::Browse)
@@ -618,7 +624,10 @@ void Home::draw_modal()
             line(rows_top + 14, (purpose == BrowsePurpose::Archive) ? "No compatible ROM files found." : "This folder is empty.",
                  16, muted);
         }
-        const int browser_rows = std::max(1, static_cast<int>((dh - rows_top - 24) / 50));
+        const float row_height = 38;
+        const float row_gap = Layout::compact_row_gap / scale;
+        const float row_stride = row_height + row_gap;
+        const int browser_rows = std::max(1, static_cast<int>((dh - rows_top - 24 + row_gap) / row_stride));
         browser.scroll_into_view(browser_rows);
         for (int i = browser.top(); i < static_cast<int>(entries.size()) && i < browser.top() + browser_rows; ++i)
         {
@@ -627,29 +636,22 @@ void Home::draw_modal()
             auto name = (purpose == BrowsePurpose::Archive) ? entry.path.generic_string()
                         : parent                            ? ".. (parent folder)"
                                                             : entry.path.filename().string();
-            button({x, rows_top + (i - browser.top()) * 50, inner, 38}, name, i == browser.selected(), 4, i,
+            button({x, rows_top + (i - browser.top()) * row_stride, inner, row_height}, name, i == browser.selected(), 4, i,
                    entry.directory ? (parent ? "folder_open" : "folder") : "");
         }
         return;
     }
-    if (modal == Modal::Details && game())
+    if (details_game)
     {
-        line(77, game()->title, 20, ink);
-        int sys = system_index(game()->system);
-        line(110,
+        int sys = system_index(details_game->system);
+        line(78,
              ((sys < 0) ? "Unknown system" : systems()[sys].name) + "  /  " +
-                 fs::path(game()->core).filename().string(),
+                 fs::path(details_game->core).filename().string(),
              12, muted);
-        line(137, game()->path.empty() ? "No ROM (runs without content)" : game()->path, 12, muted);
-        if (!game()->archive_member.empty())
+        line(105, "Playtime: " + format_playtime(details_game->playtime), 14, ink);
+        if (game_file_missing(*details_game))
         {
-            line(160, "ROM: " + game()->archive_member, 12, muted);
-        }
-        line(184, "Save folder: " + game()->save_name, 12, muted);
-        line(208, "Playtime: " + format_playtime(game()->playtime), 14, ink);
-        if (!game()->path.empty() && !fs::is_regular_file(game()->path))
-        {
-            line(163, "File missing. Choose Locate file below.", 14, muted);
+            line(128, "File missing. Choose Locate file below.", 14, muted);
         }
     }
     if (modal == Modal::Bios)
@@ -667,8 +669,37 @@ void Home::draw_modal()
     if (modal == Modal::Edit)
     {
         const float width = inner - 112;
-        line(78, draft.path + (draft.archive_member.empty() ? "" : " / " + draft.archive_member), 12, muted, width);
-        line(107, text_field == TextField::RunnerFlags ? "Quote values that contain spaces."
+        const auto path = (editing && draft.path.empty()) ? "No ROM (runs without content)"
+                         : draft.path + (draft.archive_member.empty() ? "" : " / " + draft.archive_member);
+        float guidance_y = 107;
+        if (editing)
+        {
+            const int path_size = std::max(14, static_cast<int>(12 * scale));
+            const float line_step = std::max(24.0f, (path_size + 3) / scale);
+            const float last_path_y = action_top - 3 * line_step;
+            float y = 78;
+            const char* start = path.c_str();
+            const char* next = start;
+            while (*next && y + line_step <= last_path_y)
+            {
+                const char* end = next;
+                SDL_StepUTF8(&next, nullptr);
+                if (end > start && text.width(std::string(start, next), path_size) > width * scale)
+                {
+                    line(y, std::string(start, end), 12, muted, width);
+                    y += line_step;
+                    start = end;
+                }
+            }
+            line(y, start, 12, muted, width);
+            line(y + line_step, "Save folder: " + draft.save_name, 12, muted, width);
+            guidance_y = y + 2 * line_step;
+        }
+        else
+        {
+            line(78, path, 12, muted, width);
+        }
+        line(guidance_y, text_field == TextField::RunnerFlags ? "Quote values that contain spaces."
                           : editing ? "Changes are applied when you save."
                           : (draft.system == "generic") ? "ROM can be skipped for cores that support running without content."
                                                         : "Choose a system and core, then confirm to save.",
@@ -705,9 +736,7 @@ void Home::draw_modal()
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
         std::string value = rows[i];
-        const float rows_top = (modal == Modal::Details) ? 236.0f
-                               : (modal == Modal::Menu || modal == Modal::Settings) ? 100.0f : 200.0f;
-        button({x, rows_top + static_cast<float>(i) * 50, inner, 38}, value, choice == static_cast<int>(i), 3,
+        button({x, action_top + static_cast<float>(i) * 50, inner, 38}, value, choice == static_cast<int>(i), 3,
                static_cast<int>(i));
     }
 }

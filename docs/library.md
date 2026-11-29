@@ -10,15 +10,15 @@ Press **Start** on a controller, **Esc** on the keyboard, or click **Menu** in t
 
 Select a system in the sidebar, then choose **Add game** or press **I**. Dragging files onto Home also opens import review and requires a selected system. Review the title, system, and core before choosing **Add to library**; the selected system's bundled core is the default, and a custom core can be selected.
 
-Open a game's details to play, edit its title or core, mark it as a favorite, locate a moved file, or remove it. Removal leaves ROMs and saves untouched. Locate file preserves the game's identity and metadata. Importing an existing canonical path selects its entry; same-named files in different folders remain separate games.
+Select a game to play it, mark it as a favorite, or remove it. Open **Details** to view the full game path and save folder or edit the title or core. When the game file is missing, **Locate file** takes the place of **Play**. **Locate file** is also available under **Details**, where the replacement path is applied when you choose **Save changes**. Relocation preserves the game's identity and metadata. Removal leaves ROMs and saves untouched. Importing an existing canonical path selects its entry; same-named files in different folders remain separate games.
 
-In **Edit details**, use **Box art: choose image** to preview a PNG, JPEG, or BMP cover, then select **Save changes**. Cabinet stores a PNG copy with a maximum side of 1024 pixels. The copy stays with the entry when you rename the game or move its ROM.
+In **Details**, use **Box art: choose image** to preview a PNG, JPEG, or BMP cover, then select **Save changes**. Cabinet stores a PNG copy with a maximum side of 1024 pixels. The copy stays with the entry when you rename the game or move its ROM.
 
 Choose **Menu → SteamGridDB API key** to save, replace, or remove your [SteamGridDB API key](https://www.steamgriddb.com/profile/preferences/api). Cabinet stores it locally in `steamgriddb/key.conf` under the data directory, inside a directory accessible only to your user account. The key is masked in the menu and is sent only to the API, never to artwork downloads.
 
 With a key configured, Home searches during import using the game title or selected ZIP member. It prefers an exact title match and square artwork, with Alternate square grids first. Save the preview with **Add to library**. Select the loading SteamGridDB row to cancel a lookup. Failed or cancelled lookups leave the import available, and duplicate imports keep their artwork.
 
-The **SteamGridDB: find box art** row in import review and Edit details searches with the current title. You can edit the search query and choose a matching game. The preferred cover is staged until you save; cancelling the editor discards it. Existing games can still use the local image chooser.
+The **SteamGridDB: find box art** row in import review and **Details** searches with the current title. You can edit the search query and choose a matching game. The preferred cover is staged until you save; cancelling the editor discards it. Existing games can still use the local image chooser.
 
 The sidebar shows system counts and filters for All games, Favorites, and Recently played. Use **F** or the search box to search, and the view button to switch between grid and list. View and search choices last for the session.
 
@@ -52,6 +52,6 @@ See [core builds](cores.md#playstation-2) for PlayStation 2 formats, architectur
 ./build/cabinet --log-level info
 ```
 
-Home finds `cabinet-runner` beside its executable; `--runner PATH` overrides it. Bundled cores resolve against the current installation, so moving an installation or AppImage preserves selections. Custom cores retain their paths and must be located in Edit details if moved.
+Home finds `cabinet-runner` beside its executable; `--runner PATH` overrides it. Bundled cores resolve against the current installation, so moving an installation or AppImage preserves selections. Custom cores retain their paths and must be located in **Details** if moved.
 
 `--log-level` accepts `off`, `error`, `warn` (default), `info`, and `debug`. Info prints a shell-quoted runner command and its exit status; debug adds paths, entry counts, and readiness. Core verbosity is controlled separately by the runner's `--core-log-level`.

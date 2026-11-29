@@ -132,7 +132,7 @@ void GameProcess::launch(const std::string& executable, const Game& game, const 
     }
     if (game.core.empty() || !std::filesystem::is_regular_file(game.core))
     {
-        throw std::runtime_error("Core file is missing. Choose a core in Edit details.");
+        throw std::runtime_error("Core file is missing. Choose a core in Details.");
     }
     std::vector<std::string> args{executable, "--core", game.core, "--system", game.system};
     if (!game.path.empty())

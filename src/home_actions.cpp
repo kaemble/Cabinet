@@ -31,6 +31,7 @@ std::vector<Home::EditRow> Home::edit_rows() const
     {
         rows.push_back({EditAction::RunnerFlags, draft.runner_flags.empty() ? "Extra runner flags"
                                                                             : "Extra runner flags: " + draft.runner_flags});
+        rows.push_back({EditAction::Locate, "Locate file"});
     }
     rows.push_back({EditAction::Save, editing ? "Save changes" : "Add to library"});
     rows.push_back({EditAction::Cancel, "Cancel"});
@@ -76,10 +77,13 @@ std::vector<std::string> Home::modal_rows()
     }
     if (modal == Modal::Details)
     {
-        std::vector<std::string> result{process.active() ? "Game running in another window" : "Play", "Edit details",
-                                        (game() && game()->favorite) ? "Remove from favorites" : "Add to favorites",
-                                        "Locate file", "Remove from library"};
-        if (game() && requires_bios(game()->system))
+        const auto* selected_game = game();
+        const char* primary = (selected_game && game_file_missing(*selected_game)) ? "Locate file"
+                              : process.active() ? "Game running in another window" : "Play";
+        std::vector<std::string> result{primary, "Details",
+                                        (selected_game && selected_game->favorite) ? "Remove from favorites" : "Add to favorites",
+                                        "Remove from library"};
+        if (selected_game && requires_bios(selected_game->system))
         {
             result.push_back("BIOS files");
         }
@@ -209,9 +213,14 @@ void Home::back()
     if (modal == Modal::Browse)
     {
         const auto intent = browser.intent();
+        if (intent == BrowsePurpose::Locate)
+        {
+            modal = locate_from_editor ? Modal::Edit : Modal::Details;
+            choice = locate_from_editor ? edit_index(EditAction::Locate) : 0;
+            return;
+        }
         modal = (intent == BrowsePurpose::Bios) ? Modal::Bios
                 : (intent == BrowsePurpose::Core || intent == BrowsePurpose::Content || intent == BrowsePurpose::BoxArt) ? Modal::Edit
-                : (intent == BrowsePurpose::Locate) ? Modal::Details
                 : (intent == BrowsePurpose::Custom) ? Modal::Menu
                                                      : Modal::None;
         choice = intent == BrowsePurpose::BoxArt ? edit_index(EditAction::BoxArt)
@@ -297,7 +306,8 @@ void Home::request_close()
     {
         notify("Quit the game from its menu before closing the library.");
     }
-    else if (dirty && (modal == Modal::Edit || modal == Modal::Discard || modal == Modal::SteamGrid))
+    else if (dirty && (modal == Modal::Edit || modal == Modal::Discard || modal == Modal::SteamGrid ||
+                       (modal == Modal::Browse && browser.intent() == BrowsePurpose::Locate && locate_from_editor)))
     {
         stop_text();
         modal = Modal::Discard;
@@ -515,6 +525,9 @@ void Home::activate(bool with_controller)
         case EditAction::Content:
             start_browse(BrowsePurpose::Content);
             break;
+        case EditAction::Locate:
+            start_browse(BrowsePurpose::Locate);
+            break;
         case EditAction::Artwork:
         {
             if (artwork_loading())
@@ -559,6 +572,11 @@ void Home::activate(bool with_controller)
     {
         if (choice == 0)
         {
+            if (game_file_missing(*game()))
+            {
+                start_browse(BrowsePurpose::Locate);
+                return;
+            }
             std::vector<std::string> arguments{"--data-dir", data_dir, "--title", game()->title};
             if (swap_confirm_cancel)
             {
@@ -597,15 +615,10 @@ void Home::activate(bool with_controller)
         }
         else if (choice == 3)
         {
-            browser.set_folder(fs::path(game()->path).parent_path());
-            start_browse(BrowsePurpose::Locate);
-        }
-        else if (choice == 4)
-        {
             modal = Modal::Remove;
             choice = 0;
         }
-        else if (choice == 5 && requires_bios(game()->system))
+        else if (choice == 4 && requires_bios(game()->system))
         {
             bios_system = game()->system;
             bios_for_import = false;

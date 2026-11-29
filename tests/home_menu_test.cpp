@@ -201,7 +201,7 @@ int main(int argc, char** argv)
                     "Disabled Home settings must not add runner flags");
             settle(home);
             key(home, SDL_SCANCODE_RETURN);
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 3; ++i)
             {
                 key(home, SDL_SCANCODE_DOWN);
             }

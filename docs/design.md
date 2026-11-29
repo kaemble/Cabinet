@@ -30,7 +30,7 @@ The frontend loads libretro cores as shared libraries and supplies their video, 
 
 ### Library
 
-The home screen opens to a list of game systems on the left pane and their corresponding libraries on the main view, the main view shows all the games imported for that system with a grid view, optional list view, and simple filters for system, favorites, and recently played. Selecting a game shows its title, system, assigned core, and available actions: **Play**, **Edit Details**, and **Remove from Library**.
+The home screen opens to a list of game systems on the left pane and their corresponding libraries on the main view, the main view shows all the games imported for that system with a grid view, optional list view, and simple filters for system, favorites, and recently played. Selecting a game shows its title, system, assigned core, and available actions: **Play**, **Details**, and **Remove from Library**.
 
 Upon launching a game a new fullscreen window is created where the game is rendered on, it is also where the In-game menu should be displayed.
 

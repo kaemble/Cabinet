@@ -384,7 +384,8 @@ void Home::event(SDL_Event event)
                 {
                     focus = 0;
                     const float view = layout.height - layout.bar_height;
-                    const float total = layout.systems_top + system_count() * (layout.system_height + 4) + layout.gap;
+                    const float system_stride = layout.system_height + Layout::compact_row_gap;
+                    const float total = layout.systems_top + system_count() * system_stride + layout.gap;
                     const float track = view - 8, thumb = track * view / total;
                     sidebar_scroll =
                         std::clamp((point.y - 4 - thumb / 2) / (track - thumb), 0.0f, 1.0f) * (total - view);

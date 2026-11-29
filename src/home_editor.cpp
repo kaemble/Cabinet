@@ -14,6 +14,12 @@ void Home::start_browse(BrowsePurpose intent)
                             : "Select a system before adding a game.");
         return;
     }
+    if (intent == BrowsePurpose::Locate)
+    {
+        locate_from_editor = modal == Modal::Edit;
+        const auto& source = locate_from_editor ? draft : *game();
+        browser.set_folder(fs::path(source.path).parent_path());
+    }
     stop_text();
     modal = Modal::Browse;
     browser.start(intent, draft.core);
@@ -82,8 +88,25 @@ void Home::browse_archive(const fs::path& path, BrowsePurpose intent)
     modal = Modal::Browse;
     browser.browse_archive(path, intent, draft.system);
 }
-void Home::finish_locate(const Game& changed)
+void Home::finish_locate(const fs::path& path, const fs::path& member)
 {
+    const auto file = path.string(), archive_member = member.generic_string();
+    if (locate_from_editor)
+    {
+        dirty = dirty || draft.path != file || draft.archive_member != archive_member;
+        draft.path = file;
+        draft.archive_member = archive_member;
+        modal = Modal::Edit;
+        choice = edit_index(EditAction::Locate);
+        return;
+    }
+    if (!game())
+    {
+        return;
+    }
+    Game changed = *game();
+    changed.path = file;
+    changed.archive_member = archive_member;
     library.update(changed);
     refresh(changed.id);
     modal = Modal::Details;
@@ -94,12 +117,12 @@ void Home::choose_file(const fs::path& path)
 {
     if (browser.purpose() == BrowsePurpose::Archive)
     {
-        draft.archive_member = path.generic_string();
         if (browser.intent() == BrowsePurpose::Locate)
         {
-            finish_locate(draft);
+            finish_locate(browser.current_folder(), path);
             return;
         }
+        draft.archive_member = path.generic_string();
         draft.title = path.stem().string();
         editing = false;
         dirty = false;
@@ -162,20 +185,18 @@ void Home::choose_file(const fs::path& path)
     }
     else
     {
-        if (!game())
+        if (!locate_from_editor && !game())
         {
             return;
         }
-        Game changed = *game();
-        changed.path = fs::canonical(path).string();
-        if (changed.system != "generic" && rom_archive::is_zip(path))
+        const auto& source = locate_from_editor ? draft : *game();
+        const auto resolved = fs::canonical(path);
+        if (source.system != "generic" && rom_archive::is_zip(path))
         {
-            draft = changed;
-            browse_archive(path, BrowsePurpose::Locate);
+            browser.browse_archive(resolved, BrowsePurpose::Locate, source.system);
             return;
         }
-        changed.archive_member.clear();
-        finish_locate(changed);
+        finish_locate(resolved);
     }
 }
 void Home::finish_import()

@@ -58,6 +58,7 @@ public:
     void draw();
     struct Layout
     {
+        static constexpr float compact_row_gap = 4;
         float width = 1200, height = 800, side = 248, left = 280, content = 888;
         float gap = 18, bar_height = 44, header_height = 60, toolbar_height = 44, grid_top = 140;
         float card_width = 224, card_height = 224, row_height = 49, system_height = 32, systems_top = 220;
@@ -133,6 +134,7 @@ private:
     bool bios_for_import = false, bios_installed = false;
     std::string bios_system;
     bool editing = false, dirty = false, exit_after_discard = false;
+    bool locate_from_editor = false;
     FileBrowser browser;
     float sidebar_scroll = 0;
     int sidebar_tracked = -1;
@@ -181,7 +183,7 @@ private:
     void start_browse(BrowsePurpose intent);
     void choose_file(const fs::path& path);
     void browse_archive(const fs::path& path, BrowsePurpose intent);
-    void finish_locate(const Game& changed);
+    void finish_locate(const fs::path& path, const fs::path& member = {});
     void edit_game();
     void finish_import();
     void set_system(int direction);
@@ -212,9 +214,14 @@ private:
     {
         return visible.empty() ? nullptr : &visible[static_cast<std::size_t>(selected)];
     }
+    static bool game_file_missing(const Game& game)
+    {
+        std::error_code error;
+        return !game.path.empty() && !fs::is_regular_file(game.path, error);
+    }
     enum class EditAction
     {
-        Title, System, Core, Favorite, BoxArt, Content, Artwork, RunnerFlags, Save, Cancel
+        Title, System, Core, Favorite, BoxArt, Content, Artwork, RunnerFlags, Locate, Save, Cancel
     };
     struct EditRow
     {
