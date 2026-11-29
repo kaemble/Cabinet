@@ -89,7 +89,7 @@ static void child(const std::string& phase, const fs::path& directory)
     {
         const auto rom = directory / "game.gbc";
         require(fs::is_regular_file(default_core), "Installed core discovery failed");
-        const auto id = library.add({0, rom.string(), "Default", "gb", default_core.string()});
+        const auto id = library.add({0, rom.string(), "Default", "gb", default_core.string()}).id;
         require(database.core(id) == "bundled:gambatte", "New import persisted an installation path");
         require(library.game(id)->core == default_core.string(), "Home did not receive a usable core path");
         auto game = *library.game(id);
@@ -102,17 +102,17 @@ static void child(const std::string& phase, const fs::path& directory)
         // manually selected bundled core that differs from the system default.
         game.path = (directory / "legacy.gbc").string();
         game.title = "Legacy";
-        const auto legacy = library.add(game);
+        const auto legacy = library.add(game).id;
         database.core(legacy, default_core.string());
         game.path = (directory / "alternative.gbc").string();
         game.title = "Alternative";
         game.core = alternative.string();
-        const auto alternate_id = library.add(game);
+        const auto alternate_id = library.add(game).id;
         database.core(alternate_id, alternative.string());
         game.path = (directory / "external.gbc").string();
         game.title = "External";
         game.core = external.string();
-        const auto external_id = library.add(game);
+        const auto external_id = library.add(game).id;
         require(database.core(external_id) == external.string(), "External core was converted by filename");
         game.path = (directory / "missing.gbc").string();
         game.title = "Missing external";
@@ -206,7 +206,7 @@ int main(int argc, char** argv)
             {
                 Library library(database_path);
                 const auto core = bundled_core(system).string();
-                const auto id = library.add({0, rom.string(), "Development", "gb", core});
+                const auto id = library.add({0, rom.string(), "Development", "gb", core}).id;
                 CoreDatabase database(database_path);
                 require(database.core(id) == "bundled:gambatte", "Development import did not use a stable core reference");
                 require(library.game(id)->core == core, "Development core path changed");

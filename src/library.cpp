@@ -491,7 +491,7 @@ std::optional<Game> Library::game(std::int64_t id) const
     }
     return read_game(q.stmt);
 }
-std::int64_t Library::add(Game game)
+Library::AddResult Library::add(Game game)
 {
     validate(game);
     if (rom_archive::is_zip(game.path) && game.system != "generic")
@@ -524,17 +524,27 @@ std::int64_t Library::add(Game game)
     {
         game.path = fs::canonical(game.path).string();
     }
-    Statement find(db, "SELECT id FROM games WHERE path=? AND archive_member=? AND (path<>'' OR core=?)");
-    find.text(1, game.path);
-    find.text(2, game.archive_member);
-    find.text(3, core_reference(game.core));
-    if (sqlite3_step(find.stmt) == SQLITE_ROW)
-    {
-        return sqlite3_column_int64(find.stmt, 0);
-    }
+    const auto core = core_reference(game.core);
     sql(db, "BEGIN IMMEDIATE");
     try
     {
+        {
+            Statement find(db, "SELECT id FROM games WHERE path=? AND archive_member=? AND (path<>'' OR core=?)");
+            find.text(1, game.path);
+            find.text(2, game.archive_member);
+            find.text(3, core);
+            const int result = sqlite3_step(find.stmt);
+            if (result == SQLITE_ROW)
+            {
+                const auto id = sqlite3_column_int64(find.stmt, 0);
+                sql(db, "COMMIT");
+                return {id, false};
+            }
+            if (result != SQLITE_DONE)
+            {
+                throw std::runtime_error(sqlite3_errmsg(db));
+            }
+        }
         const auto save_id = reserve_game_id(db);
         game.save_id = save_id;
         const auto save_name = reserve_save_name(db, game);
@@ -544,7 +554,7 @@ std::int64_t Library::add(Game game)
         q.text(1, game.path);
         q.text(2, game.title);
         q.text(3, game.system);
-        q.text(4, core_reference(game.core));
+        q.text(4, core);
         q.number(5, game.favorite);
         q.text(6, save_id);
         q.text(7, save_name);
@@ -556,7 +566,7 @@ std::int64_t Library::add(Game game)
             save_runner_flags(db, id, game.runner_flags);
         }
         sql(db, "COMMIT");
-        return id;
+        return {id, true};
     }
     catch (...)
     {
@@ -657,16 +667,39 @@ void Library::remove(std::int64_t id)
     q.number(1, id);
     q.finish();
 }
+static Game read_playtime_game(sqlite3_stmt* row)
+{
+    Game game;
+    game.id = sqlite3_column_int64(row, 0);
+    game.system = reinterpret_cast<const char*>(sqlite3_column_text(row, 1));
+    game.save_name = reinterpret_cast<const char*>(sqlite3_column_text(row, 2));
+    game.save_id = reinterpret_cast<const char*>(sqlite3_column_text(row, 3));
+    game.playtime = sqlite3_column_int64(row, 4);
+    return game;
+}
 void Library::sync_playtime()
 {
-    for (const auto& game : games())
+    std::vector<Game> pending;
+    {
+        Statement query(db, "SELECT id,system,save_name,save_id,playtime FROM games");
+        int result;
+        while ((result = sqlite3_step(query.stmt)) == SQLITE_ROW)
+        {
+            pending.push_back(read_playtime_game(query.stmt));
+        }
+        if (result != SQLITE_DONE)
+        {
+            throw std::runtime_error(sqlite3_errmsg(db));
+        }
+    }
+    for (const auto& game : pending)
     {
         sync_playtime(game);
     }
 }
 void Library::sync_playtime(std::int64_t id)
 {
-    Statement query(db, "SELECT system,save_name,save_id,playtime FROM games WHERE id=?");
+    Statement query(db, "SELECT id,system,save_name,save_id,playtime FROM games WHERE id=?");
     query.number(1, id);
     const int result = sqlite3_step(query.stmt);
     if (result == SQLITE_DONE)
@@ -677,13 +710,7 @@ void Library::sync_playtime(std::int64_t id)
     {
         throw std::runtime_error(sqlite3_errmsg(db));
     }
-    Game game;
-    game.id = id;
-    game.system = reinterpret_cast<const char*>(sqlite3_column_text(query.stmt, 0));
-    game.save_name = reinterpret_cast<const char*>(sqlite3_column_text(query.stmt, 1));
-    game.save_id = reinterpret_cast<const char*>(sqlite3_column_text(query.stmt, 2));
-    game.playtime = sqlite3_column_int64(query.stmt, 3);
-    sync_playtime(game);
+    sync_playtime(read_playtime_game(query.stmt));
 }
 void Library::sync_playtime(const Game& game)
 {

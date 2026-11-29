@@ -37,10 +37,10 @@ int main(int argc, char** argv) {
     rejects([&]{auto temporary = rom_archive::extract(dir / "checksum.zip", "Bad.gbc"); fs::remove_all(temporary);});
     Library library(dir / "library.sqlite3");
     Game game{0, zip.string(), "First", "gb", argv[2]};
-    game.archive_member = "folder/First.gbc"; const auto first = library.add(game);
-    require(library.add(game) == first, "Repeated member import duplicated game");
+    game.archive_member = "folder/First.gbc"; const auto first = library.add(game).id;
+    require(library.add(game).id == first, "Repeated member import duplicated game");
     game.archive_member = "Second.gba"; game.title = "Second"; game.system = "gba";
-    require(library.add(game) != first, "Two members share library identity");
+    require(library.add(game).id != first, "Two members share library identity");
     auto saved = library.games().front(); require(saved.save_name == "First", "Save folder used archive name");
     const auto identity = saved.save_id;
     fs::rename(zip, dir / "moved.zip"); saved.path = (dir / "moved.zip").string(); library.update(saved);
@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
     for (const auto& [system, member] : {std::pair{"md", "Genesis.md"}, {"sms", "Master.sms"}, {"gg", "Gear.gg"}}) {
         Game sega{0, sega_zip.string(), member, system, argv[2]};
         sega.archive_member = member;
-        sega.id = library.add(sega);
+        sega.id = library.add(sega).id;
         require(sega.id > 0, "Sega ZIP cartridge was not imported");
         library.update(sega);
     }

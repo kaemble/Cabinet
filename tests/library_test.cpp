@@ -47,15 +47,19 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 3; ++i) library.record_session();
             require(library.session_count() == 3, "Session count did not reach hint limit");
             Game first{0, rom.string(), "Zelda", "gb", bundled_core(systems()[system_index("gb")]).string()};
-            first_id = library.add(first);
+            const auto added = library.add(first);
+            require(added.inserted, "First import must report a new entry");
+            first_id = added.id;
             const auto stored = library.game(first_id);
             require(stored && stored->id == first_id && stored->title == first.title && stored->path == first.path &&
                     stored->system == first.system && stored->core == first.core && !stored->save_id.empty() && !stored->save_name.empty(),
                     "Single-game lookup must include persisted metadata");
             require(!library.game(-1), "Single-game lookup must report a missing ID");
-            require(library.add(first) == first_id && library.games().size() == 1, "Repeated imports must not duplicate paths");
+            const auto duplicate = library.add(first);
+            require(!duplicate.inserted && duplicate.id == first_id && library.games().size() == 1,
+                    "Repeated imports must return the existing entry");
             first.path = second.string(); first.title = "Another game";
-            auto second_id = library.add(first);
+            auto second_id = library.add(first).id;
             require(second_id != first_id && library.games().size() == 2, "Same filename in different folders must remain distinct");
             auto games = library.games();
             auto edited = games.back();
@@ -129,7 +133,7 @@ int main(int argc, char** argv) {
             Library collisions(dir / "collisions.sqlite3");
             const auto a = dir / "Name*.gba", b = dir / "Name?.gba";
             std::ofstream(a) << "a"; std::ofstream(b) << "b";
-            const auto id = collisions.add({0,a.string(),"A","gba","core.so"});
+            const auto id = collisions.add({0,a.string(),"A","gba","core.so"}).id;
             collisions.add({0,b.string(),"B","gba","core.so"});
             auto games = collisions.games();
             require(games[0].save_id.size() == 32 && games[0].save_id != games[1].save_id, "Game identities are not independent");
@@ -145,11 +149,11 @@ int main(int argc, char** argv) {
             int64_t identity;
             {
                 Library library(database);
-                identity = library.add({0, second.string(), "Timed game", "gb", "core.so"});
+                identity = library.add({0, second.string(), "Timed game", "gb", "core.so"}).id;
                 const auto game = library.games().front();
                 const auto manifest = profile / "saves" / "gb" / game.save_name / "cabinet-game.txt";
                 save_storage::write(manifest, {{"game_id", game.save_id}, {"playtime", "90"}});
-                const auto other_id = library.add({0, (dir / "renamed.gbc").string(), "Unplayed game", "gb", "core.so"});
+                const auto other_id = library.add({0, (dir / "renamed.gbc").string(), "Unplayed game", "gb", "core.so"}).id;
                 const auto other = library.games().back();
                 save_storage::write(profile / "saves" / "gb" / other.save_name / "cabinet-game.txt",
                                     {{"game_id", other.save_id}, {"playtime", "75"}});
@@ -165,14 +169,16 @@ int main(int argc, char** argv) {
                 save_storage::write(manifest, {{"game_id", game.save_id}, {"playtime", "100"}});
             }
             Library reopened(database);
-            require(reopened.games().front().id == identity && reopened.games().front().playtime == 100, "Startup did not recover manifest playtime");
+            const auto games = reopened.games();
+            require(games.front().id == identity && games.front().playtime == 100 && games.back().playtime == 75,
+                    "Startup did not recover playtime from both manifests");
         }
         {
             const auto database = dir / "contentless.sqlite3";
             Game original;
             {
                 Library library(database);
-                const auto id = library.add({0, second.string(), "Existing game", "gb", "core.so"});
+                const auto id = library.add({0, second.string(), "Existing game", "gb", "core.so"}).id;
                 original = *library.game(id);
             }
             sqlite3* old = nullptr;
@@ -190,9 +196,9 @@ int main(int argc, char** argv) {
                 require(migrated && migrated->path == original.path && migrated->save_id == original.save_id &&
                         migrated->save_name == original.save_name, "Migration changed existing game identity or saves");
                 Game first{0, "", "First core", "generic", "first_libretro.so"};
-                first_id = library.add(first);
-                second_id = library.add({0, "", "Second core", "generic", "second_libretro.so"});
-                require(first_id != second_id && library.add(first) == first_id && library.games().size() == 3,
+                first_id = library.add(first).id;
+                second_id = library.add({0, "", "Second core", "generic", "second_libretro.so"}).id;
+                require(first_id != second_id && library.add(first).id == first_id && library.games().size() == 3,
                         "Contentless entries must deduplicate by core and coexist with ROM entries");
                 auto edited = *library.game(first_id);
                 edited.title = "Renamed core";

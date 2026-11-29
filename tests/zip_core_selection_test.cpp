@@ -31,7 +31,7 @@ int main(int argc, char** argv)
         Library library(directory.path / "library.sqlite3");
         Game imported{0, zip.string(), "Game", "snes", argv[2]};
         imported.archive_member = "nested/Game.sfc";
-        const auto id = library.add(imported);
+        const auto id = library.add(imported).id;
         auto selected = *library.game(id);
         const auto original = selected;
         selected.core = argv[3];
@@ -87,7 +87,7 @@ int main(int argc, char** argv)
         require(library.game(id)->runner_flags.empty(), "Clearing extra runner flags did not persist");
         const auto custom_zip = directory.path / "custom.zip";
         std::ofstream(custom_zip) << "Core-managed archive fixture";
-        const auto custom_id = library.add({0, custom_zip.string(), "Custom archive", "generic", argv[2]});
+        const auto custom_id = library.add({0, custom_zip.string(), "Custom archive", "generic", argv[2]}).id;
         auto custom = *library.game(custom_id);
         require(custom.runner_flags.empty(), "Extra runner flags leaked to another game");
         custom.title = "Renamed custom archive";

@@ -188,7 +188,7 @@ int main()
         {
             Home home(window, renderer, profile, "/unused", {}, request);
             key(home, SDL_SCANCODE_ESCAPE);
-            down(home, 3);
+            down(home, 2);
             key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_RETURN);
             SDL_Event event{};
@@ -256,7 +256,7 @@ int main()
                     "Cancelled artwork leaked into another import");
             key(home, SDL_SCANCODE_ESCAPE);
             key(home, SDL_SCANCODE_ESCAPE);
-            down(home, 3);
+            down(home, 2);
             key(home, SDL_SCANCODE_RETURN);
             down(home, 2);
             key(home, SDL_SCANCODE_RETURN);

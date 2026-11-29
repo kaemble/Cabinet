@@ -34,13 +34,19 @@ bool game_title_less(const Game& a, const Game& b);
 class Library
 {
 public:
+    struct AddResult
+    {
+        std::int64_t id;
+        bool inserted;
+    };
+
     explicit Library(const std::filesystem::path& path);
     ~Library();
     Library(const Library&) = delete;
     Library& operator=(const Library&) = delete;
     std::vector<Game> games() const;
     std::optional<Game> game(std::int64_t id) const;
-    std::int64_t add(Game game);
+    AddResult add(Game game);
     void update(const Game& game);
     void remove(std::int64_t id);
     void set_favorite(std::int64_t id, bool favorite);

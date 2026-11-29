@@ -206,11 +206,7 @@ void Home::finish_import()
         notify("Artwork is loading. Select the SteamGridDB row to cancel, or wait before saving.");
         return;
     }
-    const bool duplicate = !editing && std::any_of(all.begin(), all.end(), [&](const Game& game)
-    {
-        return game.path == draft.path && game.archive_member == draft.archive_member &&
-               (!draft.path.empty() || game.core == draft.core);
-    });
+    bool save_artwork = true;
     if (editing)
     {
         parse_runner_flags(draft.runner_flags);
@@ -218,7 +214,9 @@ void Home::finish_import()
     }
     else
     {
-        draft.id = library.add(draft);
+        const auto [id, inserted] = library.add(draft);
+        draft.id = id;
+        save_artwork = inserted;
     }
     // A duplicate import selects the existing entry without overwriting it.
     const auto saved = library.game(draft.id);
@@ -227,7 +225,7 @@ void Home::finish_import()
         throw std::runtime_error("Saved game was not found in the library");
     }
     draft = *saved;
-    if (!duplicate)
+    if (save_artwork)
     {
         boxart.save(draft.save_id);
     }

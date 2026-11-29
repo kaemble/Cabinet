@@ -328,7 +328,7 @@ int main(int argc, char** argv) {
             write_zip(single, {{"renamed/Only.gbc", "only"}});
             Library inspect(profile / "library.sqlite3");
             Game original{0, missing.string(), "Original title", "gb", argv[2], true};
-            const auto id = inspect.add(original);
+            const auto id = inspect.add(original).id;
             original = *inspect.game(id);
             fs::remove(missing);
             save_storage::write(profile / "browser.conf", {{"rom", content.string()}});
@@ -479,6 +479,7 @@ int main(int argc, char** argv) {
             const int initial_statements = sql_statements;
             const int initial_library_reads = full_library_reads;
             require(initial_statements > 0, "SQL tracing must observe the initial library load");
+            require(initial_library_reads == 1, "Home startup must load the full library only once");
             key(home, SDL_SCANCODE_F);
             type(home, "b"); type(home, "e");
             key(home, SDL_SCANCODE_BACKSPACE);
@@ -671,7 +672,7 @@ int main(int argc, char** argv) {
             SDL_DestroySurface(image);
             std::ofstream(images / "not-an-image.txt") << "Ignore this file";
             Library seed(profile / "library.sqlite3");
-            const auto id = seed.add({0, rom.string(), "Box-art fixture", "gb", bundled_core(systems()[system_index("gb")]).string()});
+            const auto id = seed.add({0, rom.string(), "Box-art fixture", "gb", bundled_core(systems()[system_index("gb")]).string()}).id;
             const auto game = *seed.game(id);
             const auto owned = profile / "boxart" / (game.save_id + ".png");
             save_storage::write(profile / "browser.conf", {{"boxart", images.string()}});
@@ -737,7 +738,7 @@ int main(int argc, char** argv) {
             SDL_SetWindowSize(window, 1200, 800);
             const auto profile = dir / "text-edit-profile";
             Library seed(profile / "library.sqlite3");
-            const auto id = seed.add({0, rom.string(), "Alpha βeta", "gb", bundled_core(systems()[system_index("gb")]).string()});
+            const auto id = seed.add({0, rom.string(), "Alpha βeta", "gb", bundled_core(systems()[system_index("gb")]).string()}).id;
             Home home(window, renderer, profile, "/unused");
             home.select_system("gb");
             key(home, SDL_SCANCODE_RIGHT); key(home, SDL_SCANCODE_RETURN);
