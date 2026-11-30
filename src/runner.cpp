@@ -446,6 +446,20 @@ static bool environment(unsigned command, void* data)
 
 static void video(const void* pixels, unsigned width, unsigned height, std::size_t pitch)
 {
+    if (current->runahead.state_operation && current->vulkan && current->hw_ready &&
+        (pixels == RETRO_HW_FRAME_BUFFER_VALID || !pixels))
+    {
+        // A core may submit GPU work while loading. Honor its handoff and preserve the predicted image.
+        try
+        {
+            current->vulkan->frame(pixels ? width : 0, pixels ? height : 0, false);
+        }
+        catch (const std::exception& error)
+        {
+            current->callback_error = error.what();
+        }
+        return;
+    }
     if (!current->callback_error.empty() || current->runahead.state_operation)
     {
         return;
@@ -510,23 +524,28 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
                 s.texture_is_hardware = true;
                 s.width = width;
                 s.height = height;
-                ++s.frames;
+                s.frames += s.output_enabled;
                 return;
             }
             s.hardware->validate_frame(width, height);
+            if (s.runahead_active)
+            {
+                s.hardware->snapshot_frame(width, height);
+            }
             s.hardware->finish_frame();
-            if (!s.texture || !s.texture_is_hardware)
+            if (!s.texture || !s.texture_is_hardware || s.texture_is_snapshot != s.runahead_active)
             {
                 if (s.texture)
                 {
                     SDL_DestroyTexture(s.texture);
                 }
-                s.texture = s.hardware->wrap_texture();
+                s.texture = s.hardware->wrap_texture(s.runahead_active);
+                s.texture_is_snapshot = s.runahead_active;
             }
             s.texture_is_hardware = true;
             s.width = width;
             s.height = height;
-            ++s.frames;
+            s.frames += s.output_enabled;
         }
         catch (const std::exception& error)
         {
@@ -835,12 +854,15 @@ static bool execute_action(Session& session, Action action)
 static void run_core_frame(Session& session, bool core_has_run)
 {
     const bool compatible = session.frontend.runahead_option_key.empty() &&
-                            session.frontend.runahead_available && session.hw.context_type == RETRO_HW_CONTEXT_NONE &&
-                            !session.async_audio.registered() &&
-                            !(session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE);
+                            session.frontend.runahead_available &&
+                            (session.force_runahead || !(session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE));
     const unsigned ahead = compatible && !session.fast_forward && core_has_run
                                ? session.frontend.runahead_frames : 0;
     session.runahead_active = ahead != 0;
+    if (ahead && session.async_audio.registered())
+    {
+        session.async_audio.set_enabled(false);
+    }
     ++session.runahead_input_frame;
     struct RestoreExecution
     {
@@ -860,12 +882,21 @@ static void run_core_frame(Session& session, bool core_has_run)
         {
             session.output_enabled = output;
             session.speculative = speculative;
+            if (speculative && session.hw.context_type == RETRO_HW_CONTEXT_VULKAN)
+            {
+                session.vulkan->begin_frame();
+            }
             if (speculative && session.frame_time.callback)
             {
                 const auto duration = static_cast<retro_usec_t>(std::llround(1000000.0 / session.frame_rate));
                 session.frame_time.callback(session.frame_time.reference > 0 ? session.frame_time.reference : duration);
             }
             session.audio.collect_samples(session.core.api.run);
+            // Complete submitted GPU work before the core saves or restores its state.
+            if (ahead && session.vulkan && (!speculative || output))
+            {
+                session.vulkan->idle();
+            }
             if (!speculative)
             {
                 restore_execution.retained_format = session.format;
@@ -935,6 +966,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     session.core.open(core_path.c_str());
     retro_system_info info{};
     session.core.api.get_system_info(&info);
+    session.force_runahead = options.force_runahead;
     session.frontend.runahead_available = options.force_runahead || deterministic_core(core_path);
     if (!contentless && !info.need_fullpath)
     {
@@ -1180,9 +1212,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     std::uint64_t cursor_visible_until = SDL_GetTicks() + 5000;
     bool menu_hint_pending = options.show_menu_hint && !options.home_shortcut && !options.stick_shortcut;
     bool load_pending = !options.load_state.empty();
-    if (session.frontend.runahead_option_key.empty() &&
-        (session.hw.context_type != RETRO_HW_CONTEXT_NONE || session.async_audio.registered() ||
-         (session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE)))
+    if (!session.force_runahead && session.frontend.runahead_option_key.empty() &&
+        (session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE))
     {
         session.frontend.runahead_available = false;
     }

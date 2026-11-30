@@ -18,7 +18,8 @@ public:
     SDL_Renderer* create_renderer(SDL_Window* window);
     void attach_renderer(SDL_Window* window, SDL_Renderer* renderer, SDL_GLContext context);
     SDL_GLContext renderer_context() const;
-    SDL_Texture* wrap_texture();
+    void snapshot_frame(unsigned width, unsigned height);
+    SDL_Texture* wrap_texture(bool snapshot = false);
     void finish_frame();
     bool flipped() const;
     void create_framebuffer(unsigned width, unsigned height);

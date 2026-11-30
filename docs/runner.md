@@ -42,7 +42,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 
 Explicit command-line settings override saved preferences. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
 
-With `--force-runahead`, the frame count still comes from your saved settings and defaults to Off. Frontend run-ahead requires software rendering, synchronous audio, and complete save states. Results depend on the core's save-state accuracy.
+With `--force-runahead`, the frame count still comes from your saved settings and defaults to Off. The runner can use software, OpenGL, or Vulkan rendering and requires working save and restore callbacks. Results depend on the core's save-state accuracy.
 
 ## Audio callbacks
 

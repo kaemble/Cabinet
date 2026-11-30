@@ -138,6 +138,11 @@ int main()
             const auto before_quirk = runs;
             run_core_frame(session, true);
             require(runs == before_quirk + 1, "Incomplete states allowed run-ahead");
+            session.force_runahead = true;
+            const auto before_override = loads;
+            run_core_frame(session, true);
+            require(loads == before_override + 1, "Override did not attempt rollback with incomplete states");
+            session.force_runahead = false;
             session.serialization_quirks = 0;
             session.frontend.runahead_option_key = "bsnes_run_ahead_frames";
             const auto before_alias = runs;

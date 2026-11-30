@@ -261,6 +261,35 @@ int main(int argc, char** argv) {
                     require(s.callback_error.empty(), "PPSSPP resized frame rejected");
                     verify_pixels(s, flip);
                 }
+                s.frontend.runahead_available = true;
+                s.frontend.runahead_frames = 2;
+                s.core.api.run = []
+                {
+                    ++state_value;
+                    pattern(64, 64);
+                    video(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
+                };
+                s.core.api.unserialize = [](const void* data, size_t size)
+                {
+                    proc<decltype(&glClearColor)>("glClearColor")(0, 1, 0, 1);
+                    proc<decltype(&glClear)>("glClear")(GL_COLOR_BUFFER_BIT);
+                    return unserialize(data, size);
+                };
+                s.hardware->make_current();
+                expected_context = SDL_GL_GetCurrentContext();
+                state_value = 10;
+                const auto before = s.frames;
+                run_core_frame(s, true);
+                require(state_value == 11 && s.frames == before + 1 && s.texture_is_snapshot,
+                        "Hardware run-ahead did not retain one frame and capture its prediction");
+                require(s.callback_error.empty(), s.callback_error.c_str());
+                verify_pixels(s, flip);
+                s.frontend.runahead_frames = 0;
+                s.core.api.unserialize = unserialize;
+                s.hardware->make_current();
+                run_core_frame(s, true);
+                require(!s.texture_is_snapshot, "Turning off run-ahead did not resume direct presentation");
+                verify_pixels(s, flip);
                 video(RETRO_HW_FRAME_BUFFER_VALID, 257, 64, 0);
                 require(!s.callback_error.empty(), "Oversized frame was accepted");
             }

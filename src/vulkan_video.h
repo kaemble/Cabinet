@@ -17,7 +17,7 @@ public:
     const retro_hw_render_interface* interface() const;
     // Prepare a stable libretro synchronization slot before each core run.
     void begin_frame();
-    SDL_Texture* frame(unsigned width, unsigned height);
+    SDL_Texture* frame(unsigned width, unsigned height, bool capture = true);
     void idle();
     // Exclude core submissions around SDL calls which may use the shared queue.
     // This lock is non-recursive: do not call other locking VulkanVideo methods

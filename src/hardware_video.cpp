@@ -32,6 +32,8 @@ struct HardwareVideo::Impl
     SDL_Window* ui_window = nullptr;
     SDL_Renderer* renderer = nullptr;
     GLuint fbo = 0, color = 0, depth = 0;
+    GLuint snapshot = 0, snapshot_read_fbo = 0;
+    unsigned snapshot_width = 0, snapshot_height = 0;
     unsigned width = 0, height = 0;
     bool flip = false, modern = false;
     bool sync_capable = false;
@@ -46,6 +48,8 @@ struct HardwareVideo::Impl
     FUNCTION(GenTextures, gen_textures);
     FUNCTION(BindTexture, bind_texture);
     FUNCTION(TexImage2D, tex_image_2d);
+    FUNCTION(CopyTexImage2D, copy_tex_image_2d);
+    FUNCTION(CopyTexSubImage2D, copy_tex_sub_image_2d);
     FUNCTION(TexParameteri, tex_parameteri);
     FUNCTION(DeleteTextures, delete_textures);
     FUNCTION(GenRenderbuffers, gen_renderbuffers);
@@ -73,6 +77,11 @@ struct HardwareVideo::Impl
             if (depth)
             {
                 delete_renderbuffers(1, &depth);
+            }
+            if (snapshot_read_fbo)
+            {
+                delete_framebuffers(1, &snapshot_read_fbo);
+                delete_textures(1, &snapshot);
             }
             if (color)
             {
@@ -150,6 +159,8 @@ void HardwareVideo::create_context(const retro_hw_render_callback& cb, SDL_Windo
     LOAD(GenTextures, gen_textures);
     LOAD(BindTexture, bind_texture);
     LOAD(TexImage2D, tex_image_2d);
+    LOAD(CopyTexImage2D, copy_tex_image_2d);
+    LOAD(CopyTexSubImage2D, copy_tex_sub_image_2d);
     LOAD(TexParameteri, tex_parameteri);
     LOAD(DeleteTextures, delete_textures);
     LOAD(GenRenderbuffers, gen_renderbuffers);
@@ -340,7 +351,45 @@ void HardwareVideo::finish_frame()
         g.delete_sync(fence);
     }
 }
-SDL_Texture* HardwareVideo::wrap_texture()
+void HardwareVideo::snapshot_frame(unsigned width, unsigned height)
+{
+    // Rollback can redraw the core framebuffer before SDL presents the predicted image.
+    auto& g = *impl;
+    const GLenum target = g.modern ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
+    GLint framebuffer = 0, texture = 0;
+    g.get_integerv(g.modern ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING, &framebuffer);
+    g.get_integerv(GL_TEXTURE_BINDING_2D, &texture);
+    if (!g.snapshot)
+    {
+        g.gen_framebuffers(1, &g.snapshot_read_fbo);
+        g.gen_textures(1, &g.snapshot);
+        g.bind_framebuffer(target, g.snapshot_read_fbo);
+        g.framebuffer_texture_2d(target, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g.color, 0);
+        g.bind_texture(GL_TEXTURE_2D, g.snapshot);
+        g.tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        g.tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        g.tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        g.tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    else
+    {
+        g.bind_framebuffer(target, g.snapshot_read_fbo);
+        g.bind_texture(GL_TEXTURE_2D, g.snapshot);
+    }
+    if (g.snapshot_width != g.width || g.snapshot_height != g.height)
+    {
+        g.copy_tex_image_2d(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, g.width, g.height, 0);
+        g.snapshot_width = g.width;
+        g.snapshot_height = g.height;
+    }
+    else
+    {
+        g.copy_tex_sub_image_2d(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    }
+    g.bind_texture(GL_TEXTURE_2D, texture);
+    g.bind_framebuffer(target, framebuffer);
+}
+SDL_Texture* HardwareVideo::wrap_texture(bool snapshot)
 {
     auto& g = *impl;
     if (SDL_GL_GetCurrentContext() != g.ui_context || SDL_GL_GetCurrentWindow() != g.ui_window)
@@ -354,7 +403,7 @@ SDL_Texture* HardwareVideo::wrap_texture()
     SDL_SetNumberProperty(properties,
                           g.es ? SDL_PROP_TEXTURE_CREATE_OPENGLES2_TEXTURE_NUMBER
                                : SDL_PROP_TEXTURE_CREATE_OPENGL_TEXTURE_NUMBER,
-                          g.color);
+                          snapshot ? g.snapshot : g.color);
     auto* texture = SDL_CreateTextureWithProperties(g.renderer, properties);
     SDL_DestroyProperties(properties);
     require(texture != nullptr, "Wrap core framebuffer texture");

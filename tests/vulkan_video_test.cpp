@@ -143,7 +143,8 @@ int main(int argc, char**) {
                 barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
                 barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED; barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
                 vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
-                VkClearColorValue red{{1, 0, 0, 1}};
+                const bool rollback = frame_index == 1 || frame_index == 5;
+                VkClearColorValue red{{1, rollback ? 1.f : 0.f, 0, 1}};
                 vkCmdClearColorImage(cmd, image, barrier.newLayout, &red, 1, &barrier.subresourceRange);
                 barrier.oldLayout = barrier.newLayout; barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL; barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
                 vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
@@ -168,7 +169,8 @@ int main(int argc, char**) {
                     api.set_command_buffers(api.handle, 1, &cmd);
                 }
                 api.set_signal_semaphore(api.handle, released);
-                auto texture = video.frame(size, size);
+                // A state load can submit a different image while the predicted red frame is on screen.
+                auto texture = video.frame(size, size, !rollback);
                 VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
                 VkSubmitInfo wait{}; wait.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
                 wait.waitSemaphoreCount = 1; wait.pWaitSemaphores = &released; wait.pWaitDstStageMask = &wait_stage;

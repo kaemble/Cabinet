@@ -60,7 +60,8 @@ struct Session
     unsigned width = 0, height = 0;
     SDL_PixelFormat format = SDL_PIXELFORMAT_XRGB1555;
     float aspect = 160.0f / 144.0f;
-    bool texture_is_hardware = false;
+    bool texture_is_hardware = false, texture_is_snapshot = false;
+    bool force_runahead = false;
     unsigned frames = 0;
     std::string callback_error, hardware_error, system_dir;
     CoreOptions core_options;

@@ -254,7 +254,8 @@ static void async_audio_callbacks(const fs::path& root, const std::string& core)
     {
         require(core_read().async_audio_accepted && core_read().async_audio_active,
                 "Callback audio registration did not activate");
-        require(core_read().saves == original_saves, "Frontend run-ahead ran with callback audio");
+        wait_for([&] { return core_read().saves > original_saves && core_read().async_audio_active; },
+                 "Callback audio did not resume after run-ahead");
         frames(1);
         const auto before = core_read();
         SDL_Delay(50);

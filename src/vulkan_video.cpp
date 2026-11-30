@@ -871,7 +871,7 @@ void VulkanVideo::unlock()
 {
     impl->queue_mutex.unlock();
 }
-SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height)
+SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height, bool capture)
 {
     auto& s = *impl;
     std::lock_guard frame_lock(s.frame_mutex);
@@ -920,31 +920,37 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height)
     {
         s.idle();
     }
-    s.allocate(width, height, VK_FORMAT_R8G8B8A8_UNORM);
+    if (capture)
+    {
+        s.allocate(width, height, VK_FORMAT_R8G8B8A8_UNORM);
+    }
     auto& frame = s.current_frame();
     s.wait_frame(frame);
     const auto command = frame.command;
-    auto source_view = image.image_view;
-    if (!source_view)
+    if (capture)
     {
-        auto view = image.create_info;
-        view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        vk_check(vkCreateImageView(s.context.device, &view, nullptr, &frame.source_view));
-        source_view = frame.source_view;
+        auto source_view = image.image_view;
+        if (!source_view)
+        {
+            auto view = image.create_info;
+            view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            vk_check(vkCreateImageView(s.context.device, &view, nullptr, &frame.source_view));
+            source_view = frame.source_view;
+        }
+        VkDescriptorImageInfo inputs[]{{s.sampler, source_view, image.image_layout},
+                                       {VK_NULL_HANDLE, s.output_view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet writes[2]{};
+        for (std::uint32_t i = 0; i < 2; ++i)
+        {
+            writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstSet = frame.descriptors;
+            writes[i].dstBinding = i;
+            writes[i].descriptorCount = 1;
+            writes[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[i].pImageInfo = &inputs[i];
+        }
+        vkUpdateDescriptorSets(s.context.device, 2, writes, 0, nullptr);
     }
-    VkDescriptorImageInfo inputs[]{{s.sampler, source_view, image.image_layout},
-                                   {VK_NULL_HANDLE, s.output_view, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet writes[2]{};
-    for (std::uint32_t i = 0; i < 2; ++i)
-    {
-        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[i].dstSet = frame.descriptors;
-        writes[i].dstBinding = i;
-        writes[i].descriptorCount = 1;
-        writes[i].descriptorType = i ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[i].pImageInfo = &inputs[i];
-    }
-    vkUpdateDescriptorSets(s.context.device, 2, writes, 0, nullptr);
     vk_check(vkResetCommandBuffer(command, 0));
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -978,11 +984,14 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height)
     dst.srcAccessMask = s.output_initialized ? VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT : 0;
     dst.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
-                         nullptr, 0, nullptr, 2, barriers);
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline);
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline_layout, 0, 1, &frame.descriptors, 0,
-                            nullptr);
-    vkCmdDispatch(command, (width + 15) / 16, (height + 15) / 16, 1);
+                         nullptr, 0, nullptr, capture ? 2 : 1, barriers);
+    if (capture)
+    {
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline_layout, 0, 1, &frame.descriptors, 0,
+                                nullptr);
+        vkCmdDispatch(command, (width + 15) / 16, (height + 15) / 16, 1);
+    }
     src.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
     src.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     if (transfer)
@@ -1002,7 +1011,7 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height)
     handoff.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
     handoff.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1,
-                         &handoff, 0, nullptr, 2, barriers);
+                         &handoff, 0, nullptr, capture ? 2 : 1, barriers);
     vk_check(vkEndCommandBuffer(command));
     const auto core_commands = static_cast<std::uint32_t>(s.commands.size());
     s.commands.push_back(command);
@@ -1023,7 +1032,7 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height)
         submit.pSignalSemaphores = &s.signal;
     }
     s.submit_frame(frame, submit);
-    s.output_initialized = true;
+    s.output_initialized |= capture;
     if (!s.shared_queue)
     {
         s.idle();
@@ -1032,6 +1041,10 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height)
     s.waits.clear();
     s.signal = VK_NULL_HANDLE;
     s.image = nullptr;
+    if (!capture)
+    {
+        return s.texture;
+    }
     if (!s.texture)
     {
         // External texture creation stays guarded as an SDL renderer operation;

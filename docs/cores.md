@@ -83,7 +83,7 @@ Configuration → Advanced → Run-ahead offers off (the default), 1, 2, or 3 fr
 
 bsnes and SwanStation use the same menu entry as an alias for `bsnes_run_ahead_frames` and `swanstation_Main_RunaheadFrameCount`. Changes through More Core options stay synchronized; Cabinet does not add frontend run-ahead to either core.
 
-Frontend run-ahead retains one frame of progress, executes the requested extra frames with repeated input, presents only the final frame's output, and restores the retained state in memory. It is suspended during fast-forward. Ordinary startup frames are allowed before serialization becomes available. Hardware rendering and incomplete serialization disable frontend run-ahead. A failed snapshot disables the setting; an unrecoverable rollback stops the session without writing speculative battery RAM.
+Frontend run-ahead retains one frame of progress, executes the requested extra frames with repeated input, presents only the final frame's output, and restores the retained state in memory. It is suspended during fast-forward. Ordinary startup frames are allowed before serialization becomes available. OpenGL and Vulkan cores can use frontend run-ahead. For an unlisted core or one reporting incomplete serialization, pass `--force-runahead` to expose the setting. The accuracy of rollback depends on the core’s save states. A failed snapshot disables the setting; an unrecoverable rollback stops the session without writing speculative battery RAM.
 
 Higher values require more CPU time and may cause stuttering when execution exceeds the frame budget. Run-ahead reduces emulated input delay; display and audio buffering still contribute latency.
 
