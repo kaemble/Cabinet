@@ -15,7 +15,7 @@ bool deterministic_core(const std::filesystem::path& core)
     return false;
 }
 
-void RunAhead::run(const SaveCore& core, unsigned frames,
+void RunAhead::run(const SaveCore& core, unsigned frames, bool variable_size,
                   const std::function<void(bool, bool)>& execute)
 {
     if (frames != requested_frames)
@@ -64,14 +64,17 @@ void RunAhead::run(const SaveCore& core, unsigned frames,
     execute(false, false);
     {
         StateContext context(state_operation);
-        size = core.serialize_size();
-        if (!size || size > SaveManager::max_state_size)
+        if (variable_size)
         {
-            failed = true;
-            error = "Run-ahead disabled: core changed its save-state size";
-            return;
+            size = core.serialize_size();
+            if (!size || size > SaveManager::max_state_size)
+            {
+                failed = true;
+                error = "Run-ahead disabled: core changed its save-state size";
+                return;
+            }
+            state.resize(size);
         }
-        state.resize(size);
         if (!core.serialize(state.data(), state.size()))
         {
             failed = true;

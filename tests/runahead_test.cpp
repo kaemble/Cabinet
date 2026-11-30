@@ -2,7 +2,7 @@
 #include <cstring>
 
 static std::uint64_t value = 0;
-static unsigned runs = 0, saves = 0, loads = 0, displayed = 0;
+static unsigned runs = 0, saves = 0, loads = 0, size_queries = 0, displayed = 0;
 static bool unavailable = false, fail_save = false, fail_load = false, duplicate = false;
 
 static void require(bool condition, const char* message)
@@ -43,6 +43,7 @@ int main()
             session.core.api.serialize_size = []() -> std::size_t
             {
                 require(current->runahead.state_operation, "State sizing lost run-ahead context");
+                ++size_queries;
                 return unavailable ? 0 : sizeof(value);
             };
             session.core.api.serialize = [](void* data, std::size_t size)
@@ -70,6 +71,10 @@ int main()
             };
             session.core.api.run = []
             {
+                int av = -1;
+                require(environment(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av), "Missing output flags");
+                require(av == (current->output_enabled ? RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO : 0),
+                        "Hidden frame requested audio or video");
                 ++runs;
                 ++value;
                 input_poll();
@@ -129,6 +134,11 @@ int main()
                 require(!session.speculative && session.output_enabled && !session.runahead.state_operation,
                         "Execution flags escaped the frame");
             }
+            require(size_queries == 1, "Fixed-size run-ahead repeatedly queried the core");
+            session.serialization_quirks = RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE;
+            run_core_frame(session, true);
+            require(size_queries == 2, "Variable-size snapshot reused a cached size");
+            session.serialization_quirks = 0;
             session.frontend.runahead_available = false;
             const auto before_unsupported = runs;
             run_core_frame(session, true);
@@ -151,9 +161,10 @@ int main()
             session.frontend.runahead_option_key.clear();
             duplicate = true;
             const auto before = value;
+            const auto previous_pixel = blue_pixel();
             run_core_frame(session, true);
-            require(value == before + 1 && blue_pixel() == before + 1,
-                    "Duplicate prediction lost the retained image");
+            require(value == before + 1 && blue_pixel() == previous_pixel,
+                    "Duplicate prediction lost the previous visible image");
             duplicate = false;
             session.fast_forward = true;
             const auto before_fast = runs;

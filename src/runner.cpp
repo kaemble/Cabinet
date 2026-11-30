@@ -153,11 +153,14 @@ static bool environment(unsigned command, void* data)
         {
             return false;
         }
-        // Keep video callbacks for duplicate-frame fallback, without presenting
-        // intermediate images. Muted audio must still advance the core's DSP.
-        *static_cast<int*>(data) = RETRO_AV_ENABLE_VIDEO |
-                                  (current->output_enabled ? RETRO_AV_ENABLE_AUDIO : 0) |
-                                  (current->runahead.state_operation ? RETRO_AV_ENABLE_FAST_SAVESTATES : 0);
+        if (current->runahead.state_operation)
+        {
+            *static_cast<int*>(data) = RETRO_AV_ENABLE_FAST_SAVESTATES;
+        }
+        else
+        {
+            *static_cast<int*>(data) = current->output_enabled ? RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO : 0;
+        }
         return true;
     case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
         if (!data)
@@ -446,10 +449,11 @@ static bool environment(unsigned command, void* data)
 
 static void video(const void* pixels, unsigned width, unsigned height, std::size_t pitch)
 {
-    if (current->runahead.state_operation && current->vulkan && current->hw_ready &&
+    const bool hidden = !current->output_enabled || current->runahead.state_operation;
+    if (hidden && current->vulkan && current->hw_ready &&
         (pixels == RETRO_HW_FRAME_BUFFER_VALID || !pixels))
     {
-        // A core may submit GPU work while loading. Honor its handoff and preserve the predicted image.
+        // A hidden Vulkan frame can still hand off commands and semaphores.
         try
         {
             current->vulkan->frame(pixels ? width : 0, pixels ? height : 0, false);
@@ -460,7 +464,7 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         }
         return;
     }
-    if (!current->callback_error.empty() || current->runahead.state_operation)
+    if (!current->callback_error.empty() || hidden)
     {
         return;
     }
@@ -878,7 +882,8 @@ static void run_core_frame(Session& session, bool core_has_run)
     } restore_execution{session, session.format};
     try
     {
-        session.runahead.run(session.save_core(), ahead, [&](bool output, bool speculative)
+        const bool variable_size = session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE;
+        session.runahead.run(session.save_core(), ahead, variable_size, [&](bool output, bool speculative)
         {
             session.output_enabled = output;
             session.speculative = speculative;
@@ -892,11 +897,6 @@ static void run_core_frame(Session& session, bool core_has_run)
                 session.frame_time.callback(session.frame_time.reference > 0 ? session.frame_time.reference : duration);
             }
             session.audio.collect_samples(session.core.api.run);
-            // Complete submitted GPU work before the core saves or restores its state.
-            if (ahead && session.vulkan && (!speculative || output))
-            {
-                session.vulkan->idle();
-            }
             if (!speculative)
             {
                 restore_execution.retained_format = session.format;

@@ -208,10 +208,12 @@ int main(int argc, char**) {
                         vk_ok(vkEndCommandBuffer(producer));
                         api.set_image(api.handle, &frame, 0, nullptr, api.queue_index);
                         api.set_command_buffers(api.handle, 1, &producer);
-                        texture = video.frame(size, size);
+                        // The hidden red frame after each blue prediction still submits its producer commands.
+                        const bool capture = n == 0 || n % 2 != 0;
+                        texture = video.frame(size, size, capture);
                         require(SDL_RenderClear(renderer), SDL_GetError());
                         require(SDL_RenderTexture(renderer, shader_chain.draw(renderer, texture, size, size, shader_settings), nullptr, nullptr), SDL_GetError());
-                        if (n == 47) {
+                        if (n == 46 || n == 47) {
                             auto pixels = SDL_RenderReadPixels(renderer, nullptr); require(pixels, SDL_GetError());
                             Uint8 r, g, b, a;
                             require(SDL_ReadSurfacePixel(pixels, 100, 100, &r, &g, &b, &a), SDL_GetError());
@@ -221,7 +223,7 @@ int main(int argc, char**) {
                         require(SDL_RenderPresent(renderer), SDL_GetError());
                         api.lock_queue(api.handle);
                         require(SDL_RenderTexture(bottom.renderer, bottom.texture(texture), nullptr, nullptr), SDL_GetError());
-                        if (n == 47) {
+                        if (n == 46 || n == 47) {
                             auto pixels = SDL_RenderReadPixels(bottom.renderer, nullptr); require(pixels, SDL_GetError());
                             Uint8 r, g, b, a;
                             require(SDL_ReadSurfacePixel(pixels, 100, 100, &r, &g, &b, &a), SDL_GetError());
