@@ -40,6 +40,15 @@ int main(int argc, char** argv) {
         }
         auto rom = dir / "Same name.gbc", second = dir / "other" / "Same name.gbc";
         std::ofstream(rom) << "test fixture"; std::ofstream(second) << "different fixture";
+        {
+            const auto megadrive = dir / "Cartridge.md";
+            std::ofstream(megadrive) << "test fixture";
+            Library library(dir / "sega.sqlite3");
+            const auto id = library.add({0, megadrive.string(), "Cartridge", "md", "bundled:blastem"}).id;
+            const auto game = library.game(id);
+            require(game && game->core == bundled_core(systems()[system_index("md")]).string(),
+                    "Existing bundled Sega entries must resolve to PicoDrive");
+        }
         int64_t first_id;
         {
             Library library(dir / "library.sqlite3");
@@ -100,7 +109,7 @@ int main(int argc, char** argv) {
             }
             for (const auto system : {"md", "sms", "gg"})
             {
-                require(systems()[system_index(system)].core == "blastem", "Sega cartridges must default to BlastEm");
+                require(systems()[system_index(system)].core == "picodrive", "Sega cartridges must default to PicoDrive");
             }
             const auto& ps2 = systems()[system_index("ps2")];
 #if defined(__aarch64__)

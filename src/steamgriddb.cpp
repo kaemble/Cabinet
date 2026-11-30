@@ -139,17 +139,19 @@ std::vector<SteamGridGame> SteamGridDB::search(const std::string& title) const
 
 std::string SteamGridDB::image(std::int64_t game_id) const
 {
-    const auto endpoint = api_url + "/grids/game/" + std::to_string(game_id) + "?types=static&mimes=image/png,image/jpeg";
-    for (const auto& filter : {"&dimensions=512x512,1024x1024&styles=alternate",
-                               "&dimensions=512x512,1024x1024", ""})
+    const auto game = "/game/" + std::to_string(game_id);
+    const auto grids = api_url + "/grids" + game + "?types=static&mimes=image/png,image/jpeg";
+    const auto icons = api_url + "/icons" + game + "?types=static&mimes=image/png";
+    for (const auto& endpoint : {grids + "&dimensions=512x512,1024x1024&styles=alternate",
+                                 grids + "&dimensions=512x512,1024x1024", icons, grids})
     {
-        for (const auto& grid : data(request(endpoint + filter, api_key)))
+        for (const auto& artwork : data(request(endpoint, api_key)))
         {
-            if (!grid.is_object() || !grid.contains("url") || !grid["url"].is_string())
+            if (!artwork.is_object() || !artwork.contains("url") || !artwork["url"].is_string())
             {
                 continue;
             }
-            const auto url = grid["url"].get<std::string>();
+            const auto url = artwork["url"].get<std::string>();
             if (!url.starts_with("https://"))
             {
                 continue;

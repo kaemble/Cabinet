@@ -16,7 +16,7 @@ In **Details**, use **Box art: choose image** to preview a PNG, JPEG, or BMP cov
 
 Choose **Menu → SteamGridDB API key** to save, replace, or remove your [SteamGridDB API key](https://www.steamgriddb.com/profile/preferences/api). Cabinet stores it locally in `steamgriddb/key.conf` under the data directory, inside a directory accessible only to your user account. The key is masked in the menu and is sent only to the API, never to artwork downloads.
 
-With a key configured, Home searches during import using the game title or selected ZIP member. It prefers an exact title match and square artwork, with Alternate square grids first. Save the preview with **Add to library**. Select the loading SteamGridDB row to cancel a lookup. Failed or cancelled lookups leave the import available, and duplicate imports keep their artwork.
+With a key configured, Home searches during import using the game title or selected ZIP member. It prefers an exact title match and tries Alternate square grids, other square grids, PNG icons, then non-square grids. Save the preview with **Add to library**. Select the loading SteamGridDB row to cancel a lookup. Failed or cancelled lookups leave the import available, and duplicate imports keep their artwork.
 
 The **SteamGridDB: find box art** row in import review and **Details** searches with the current title. You can edit the search query and choose a matching game. The preferred cover is staged until you save; cancelling the editor discards it. Existing games can still use the local image chooser.
 

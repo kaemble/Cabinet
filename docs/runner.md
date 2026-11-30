@@ -38,8 +38,11 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--swap-confirm-cancel` | Swap menu confirm/back buttons. |
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
 | `--fast-forward` | Run uncapped with muted audio; disables VSync and pacing waits. |
+| `--force-runahead` | Offer Run-ahead in **Configuration → Advanced** for cores outside the supported list. |
 
 Explicit command-line settings override saved preferences. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
+
+With `--force-runahead`, the frame count still comes from your saved settings and defaults to Off. Frontend run-ahead requires software rendering, synchronous audio, and complete save states. Results depend on the core's save-state accuracy.
 
 ## Audio callbacks
 

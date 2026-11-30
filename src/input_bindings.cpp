@@ -106,9 +106,9 @@ std::string InputBindings::identify(const std::string& rom, const std::string& c
     auto name = lower(std::filesystem::path(core).stem().string());
     const std::vector<std::pair<std::string, std::string>> cores{
         {"flycast", "dc"},    {"gambatte", "gb"},            {"mgba", "gba"},   {"dolphin", "gc"},
-        {"blastem", "md"},    {"fceumm", "nes"},             {"azahar", "3ds"}, {"mupen64plus_next", "n64"},
+        {"picodrive", "md"},  {"fceumm", "nes"},             {"azahar", "3ds"}, {"mupen64plus_next", "n64"},
         {"melondsds", "nds"}, {"mednafen_saturn", "saturn"}, {"ppsspp", "psp"}, {"swanstation", "psx"},
-        {"bsnes", "snes"},    {"mednafen_pce", "pce"}};
+        {"bsnes", "snes"},    {"mednafen_pce", "pce"},       {"blastem", "md"}};
     for (const auto& [prefix, id] : cores)
     {
         if (name == prefix + "_libretro")

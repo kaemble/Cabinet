@@ -35,8 +35,8 @@ Normal frontend compilation does not download or build cores. After configuring 
 `--core NAME` is repeatable and updates only selected cores, preserving the rest of the bundle:
 
 ```sh
-python3 tools/build_cores.py --arch x86_64 --core blastem --jobs 4
-python3 tools/build_cores.py --arch x86_64 --core blastem --verify
+python3 tools/build_cores.py --arch x86_64 --core picodrive --jobs 4
+python3 tools/build_cores.py --arch x86_64 --core picodrive --verify
 ```
 
 The builder publishes each successful core immediately. Rerunning skips verified cores and resumes compilation under `build/core-work/builds/ARCH/NAME/INPUT-HASH/`.
@@ -49,7 +49,9 @@ Verification with `--core` checks selected recipes. Full verification and instal
 
 ### Sega cartridges
 
-BlastEm is the default for Mega Drive, Master System, and Game Gear cartridges. Home extracts ZIP imports before launch. The pinned libretro branch uses the x86 JIT on x86-64 and generated CPU cores on ARM64. Its ROM database is embedded in the core. Mega Drive defaults to a six-button pad.
+PicoDrive is the default for Mega Drive, Master System, and Game Gear cartridges. Home extracts ZIP imports before launch. Mega Drive defaults to a six-button pad. Library entries using the previously bundled BlastEm core open in PicoDrive. Save states remain tied to the core that created them.
+
+PicoDrive's license restricts commercial use and sets source distribution requirements for modified builds. [PicoDrive license](https://github.com/libretro/picodrive/blob/1890c2932234c9d30f4cd3851d02228baae8f09e/COPYING)
 
 ### Super Nintendo and Sega Saturn
 
@@ -77,7 +79,7 @@ The recipes build pinned static SDL3, plutovg, plutosvg, and shaderc dependencie
 
 ## Run-ahead
 
-Configuration → Advanced → Run-ahead offers off (the default), 1, 2, or 3 frames. The setting follows the current system or game configuration. Frontend run-ahead is available for Gambatte, mGBA, FCEUmm, Beetle PCE, and Beetle Saturn, which report `savestate_features = "deterministic"` in the pinned [Libretro core metadata](../third_party/core-info.json). Updating that snapshot changes eligibility without changing core build recipes.
+Configuration → Advanced → Run-ahead offers off (the default), 1, 2, or 3 frames. The setting follows the current system or game configuration. Frontend run-ahead is available for Mega Drive, Master System, and Game Gear through PicoDrive, as well as for Gambatte, mGBA, FCEUmm, Beetle PCE, and Beetle Saturn. These cores report `savestate_features = "deterministic"` in the pinned [Libretro core metadata](../third_party/core-info.json). Updating that snapshot changes eligibility without changing core build recipes.
 
 bsnes and SwanStation use the same menu entry as an alias for `bsnes_run_ahead_frames` and `swanstation_Main_RunaheadFrameCount`. Changes through More Core options stay synchronized; Cabinet does not add frontend run-ahead to either core.
 

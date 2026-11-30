@@ -15,8 +15,6 @@ public:
     void reset();
     bool pending() const;
     bool draw(const std::string& game_id, const SDL_FRect& area, bool preview = false);
-    float height_for_width(const std::string& game_id, float width, bool preview = false);
-    bool draw_cropped(const std::string& game_id, const SDL_FRect& area, bool preview = false);
     std::filesystem::path file(const std::string& game_id) const;
 
 private:

@@ -67,11 +67,15 @@ static int check_details_artwork(SDL_Renderer* renderer, float aspect_ratio)
     };
     const auto [dialog_width, dialog_right] = row_width(dialog_top, 32);
     const auto [art_width, art_right] = row_width(art_top, 220);
-    const int padding = art_top - dialog_top;
-    require(std::abs(3 * art_width - dialog_width) <= 3, "Artwork must fill one third of the details dialog width");
-    require(std::abs((art_bottom - art_top) - aspect_ratio * art_width) <= 2, "Details artwork changed aspect ratio");
-    require(std::abs(dialog_right - art_right - padding) <= 2 && std::abs(action_top - art_bottom - padding) <= 2,
-            "Artwork padding must match above, to the right, and below");
+    const int art_height = art_bottom - art_top;
+    const float slot_size = dialog_width / 3.0f;
+    const float padding = (action_top - dialog_top - slot_size) / 2;
+    require(std::abs(std::max(art_width, art_height) - slot_size) <= 2,
+            "Artwork must fit the square slot occupying one third of the details dialog width");
+    require(std::abs(art_height - aspect_ratio * art_width) <= 2, "Details artwork changed aspect ratio");
+    require(std::abs(art_top - dialog_top - padding - (slot_size - art_height) / 2) <= 2 &&
+                std::abs(dialog_right - art_right - padding - (slot_size - art_width) / 2) <= 2,
+            "Artwork must be centered in its square slot");
     int dialog_bottom = image->h - 1;
     while (dialog_bottom > action_top && shade(x, dialog_bottom) != 32)
     {
@@ -80,7 +84,7 @@ static int check_details_artwork(SDL_Renderer* renderer, float aspect_ratio)
     return dialog_bottom + 1 - dialog_top;
 }
 
-static void check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
+static int check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
 {
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> image(SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface);
     require(image != nullptr, SDL_GetError());
@@ -108,7 +112,7 @@ static void check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
     require(std::abs(2 * (right - x) - image->w * 0.75f) <= 2, "Dialogs must use the shared width");
     if (max_height == 0)
     {
-        return;
+        return bottom - top + 1;
     }
     int last_button = bottom;
     while (last_button > top && shade(x, last_button) == 32)
@@ -118,6 +122,7 @@ static void check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
     require(shade(x, last_button) == 38 && bottom - last_button <= 28,
             "The dialog must end just after its last button");
     require(bottom - top + 1 <= max_height, "The dialog must fit vertically without excess space");
+    return bottom - top + 1;
 }
 
 int main(int argc, char** argv) {
@@ -444,7 +449,8 @@ int main(int argc, char** argv) {
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(seed.games()[5].favorite, "Portrait navigation must advance one game per row after resizing");
             home.draw();
-            require(check_details_artwork(renderer, 1.5f) > landscape_height, "Details must grow for taller artwork");
+            require(check_details_artwork(renderer, 1.5f) == landscape_height,
+                    "The game dialog must have the same height for portrait and landscape artwork");
             auto* image = SDL_RenderReadPixels(renderer, nullptr);
             require(image != nullptr, SDL_GetError());
             SDL_SaveBMP(image, (dir / "portrait-details.bmp").string().c_str()); SDL_DestroySurface(image);
@@ -699,6 +705,8 @@ int main(int argc, char** argv) {
             auto select_image = [&]
             {
                 key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+                home.draw();
+                const int editor_height = check_dialog_size(renderer);
                 for (int i = 0; i < 3; ++i) key(home, SDL_SCANCODE_DOWN);
                 key(home, SDL_SCANCODE_RETURN);
                 home.draw();
@@ -706,6 +714,8 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < 100; ++i) { home.tick(); SDL_Delay(1); }
                 key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
                 home.draw();
+                require(check_dialog_size(renderer) == editor_height,
+                        "Details must keep the same height when previewing portrait artwork");
             };
             select_image();
             check_dialog_size(renderer);

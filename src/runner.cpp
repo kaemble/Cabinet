@@ -660,7 +660,26 @@ static void input_poll()
     {
         return;
     }
-    current->input.begin_poll(current->frontend.input());
+    const auto& snapshot = current->frontend.input();
+    auto core_input = snapshot;
+    if (current->picodrive_input)
+    {
+        // Keep saved Sega bindings keyed to the same buttons while adapting PicoDrive's RetroPad layout.
+        auto remap = [&](unsigned target, unsigned source)
+        {
+            core_input.buttons[target] = snapshot.buttons[source];
+            core_input.pressure[target] = snapshot.pressure[source];
+        };
+        remap(RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_A);
+        remap(RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_R);
+        if (current->frontend.bindings.system() == "md")
+        {
+            remap(RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_B);
+            remap(RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_Y);
+            remap(RETRO_DEVICE_ID_JOYPAD_R, RETRO_DEVICE_ID_JOYPAD_L);
+        }
+    }
+    current->input.begin_poll(core_input);
     current->pointer_sampled = false;
     current->input.update_screen_swap(current->core_options.values);
 }
@@ -916,7 +935,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     session.core.open(core_path.c_str());
     retro_system_info info{};
     session.core.api.get_system_info(&info);
-    session.frontend.runahead_available = deterministic_core(core_path);
+    session.frontend.runahead_available = options.force_runahead || deterministic_core(core_path);
     if (!contentless && !info.need_fullpath)
     {
         content = read_content(rom_path);

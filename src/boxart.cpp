@@ -261,23 +261,3 @@ bool BoxArt::draw(const std::string& game_id, const SDL_FRect& area, bool previe
     SDL_RenderTexture(renderer, texture, nullptr, &destination);
     return true;
 }
-
-float BoxArt::height_for_width(const std::string& game_id, float width, bool preview)
-{
-    const auto* texture = texture_for(game_id, preview);
-    return texture ? width * texture->h / texture->w : width;
-}
-
-bool BoxArt::draw_cropped(const std::string& game_id, const SDL_FRect& area, bool preview)
-{
-    auto* texture = texture_for(game_id, preview);
-    if (!texture)
-    {
-        return false;
-    }
-    const float scale = std::max(area.w / texture->w, area.h / texture->h);
-    const float width = area.w / scale, height = area.h / scale;
-    const SDL_FRect source{(texture->w - width) / 2, (texture->h - height) / 2, width, height};
-    SDL_RenderTexture(renderer, texture, &source, &area);
-    return true;
-}

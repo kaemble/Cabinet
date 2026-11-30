@@ -184,7 +184,7 @@ int main()
             require(!session.speculative && session.output_enabled, "Failed rollback leaked callback modes");
         }
         current = nullptr;
-        for (const auto name : {"gambatte", "mgba", "fceumm", "mednafen_pce", "mednafen_saturn"})
+        for (const auto name : {"gambatte", "mgba", "fceumm", "mednafen_pce", "mednafen_saturn", "picodrive"})
         {
             require(deterministic_core(std::string(name) + "_libretro.so"), "Deterministic metadata missing");
         }

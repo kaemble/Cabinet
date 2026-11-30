@@ -217,7 +217,7 @@ int main(int argc,char** argv) {
             input.configure(system, {});
             require(input.rows()[row(input, "1")].target == RETRO_DEVICE_ID_JOYPAD_A &&
                         input.rows()[row(input, "2")].target == RETRO_DEVICE_ID_JOYPAD_R,
-                    "BlastEm two-button mapping incorrect");
+                    "Sega two-button mapping incorrect");
         }
         input.configure("md", {});
         for (const auto& [label, target] : {std::pair{"A", RETRO_DEVICE_ID_JOYPAD_B},
@@ -225,10 +225,10 @@ int main(int argc,char** argv) {
                                           {"X", RETRO_DEVICE_ID_JOYPAD_Y}, {"Y", RETRO_DEVICE_ID_JOYPAD_X},
                                           {"Z", RETRO_DEVICE_ID_JOYPAD_L}})
         {
-            require(input.rows()[row(input, label)].target == target, "BlastEm six-button mapping incorrect");
+            require(input.rows()[row(input, label)].target == target, "Mega Drive six-button mapping incorrect");
         }
-        require(InputBindings::identify("game.bin", "/cores/blastem_libretro.so") == "md",
-                "BlastEm shared extension inference failed");
+        require(InputBindings::identify("game.bin", "/cores/picodrive_libretro.so") == "md",
+                "PicoDrive shared extension inference failed");
         input.configure("3ds",{});
         require(InputBindings::identify("game.3ds","custom.so") == "3ds" &&
             InputBindings::identify("game.elf","azahar_libretro.so") == "3ds", "Nintendo 3DS inference failed");
@@ -275,7 +275,7 @@ int main(int argc,char** argv) {
         require(InputBindings::identify("game.cue","/cores/flycast_libretro.so")=="dc", "Dreamcast shared extension inference failed");
         require(InputBindings::identify("game.GBA","/cores/mgba_libretro.so")=="gba","GBA inference failed");
         require(InputBindings::identify("game.iso","/cores/ppsspp_libretro.so")=="psp","Ambiguous extension did not use core");
-        require(InputBindings::identify("game.GG","/cores/blastem_libretro.so")=="gg","Shared core lost system");
+        require(InputBindings::identify("game.GG","/cores/picodrive_libretro.so")=="gg","Shared core lost system");
         {
             InputBindings multi; multi.configure("gba", dir / "multiple");
             const auto action = row(multi, "A");

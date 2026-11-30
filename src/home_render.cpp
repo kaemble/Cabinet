@@ -638,16 +638,14 @@ void Home::draw_modal()
     }
     const float dw = dialog_width / scale;
     const float inner = dw - 2 * padding;
-    float cover_width = details ? dw / 3 : 88.0f;
-    float cover_height = 110;
+    float cover_size = 88;
+    float header_height = 0;
     if (details)
     {
-        const float aspect_height = details_game ? boxart.height_for_width(details_game->save_id, 1) : 1;
         const float available_cover_height = available_height / scale - 3 * padding - actions_height;
-        cover_height = std::min(cover_width * aspect_height, available_cover_height);
-        cover_width = cover_height / aspect_height;
+        cover_size = std::min(dw / 3, available_cover_height);
+        header_height = cover_size;
     }
-    float cover_text_width = std::max(1.0f, inner - cover_width - padding);
     const float path_top = body_top;
     float guidance_y = path_top + 2 * spacing;
     float editor_line_step = 0;
@@ -656,20 +654,19 @@ void Home::draw_modal()
     {
         const std::string path = (editing && draft.path.empty()) ? "No ROM (runs without content)"
                                : draft.path + (draft.archive_member.empty() ? "" : " / " + draft.archive_member);
-        const float aspect_height = boxart.height_for_width(draft.save_id, 1, true);
-        const float editor_max_cover_width = std::max(cover_width, dw / 3);
+        const float editor_max_cover_size = std::max(cover_size, dw / 3);
         const int path_size = std::max(14, static_cast<int>(12 * scale));
         editor_line_step = std::max(2 * spacing, path_size / scale + spacing);
         if (editing)
         {
             const float header_bottom = std::min(available_height / scale - 2 * padding - actions_height,
-                                                 padding + editor_max_cover_width * aspect_height);
+                                                 padding + editor_max_cover_size);
             const float last_path_y = header_bottom - 3 * editor_line_step;
             float y = path_top;
             const char* start = path.c_str();
             const char* next = start;
             // Reserve space for the preview before wrapping the path that determines its height.
-            const float path_width = std::max(1.0f, inner - editor_max_cover_width - padding);
+            const float path_width = std::max(1.0f, inner - editor_max_cover_size - padding);
             while (*next && y + editor_line_step <= last_path_y)
             {
                 const char* end = next;
@@ -688,16 +685,15 @@ void Home::draw_modal()
         {
             editor_path_lines.push_back(path);
         }
-        cover_height = std::max(std::min(cover_height, cover_width * aspect_height),
-                                guidance_y + editor_line_step - padding);
-        cover_width = std::min(cover_height / aspect_height, editor_max_cover_width);
-        cover_text_width = std::max(1.0f, inner - cover_width - padding);
+        header_height = std::max(cover_size, guidance_y + editor_line_step - padding);
+        cover_size = std::min(header_height, editor_max_cover_size);
     }
+    const float cover_text_width = std::max(1.0f, inner - cover_size - padding);
     const bool missing_file = details_game && game_file_missing(*details_game);
     const float details_stride = font_size(14) / scale + spacing;
     const float details_text_bottom = body_top + (missing_file ? 3 : 2) * details_stride - spacing;
-    const float cover_action_top = padding + (details ? std::max(padding + cover_height, details_text_bottom)
-                                                      : padding + cover_height);
+    const float cover_action_top = padding + (details ? std::max(padding + header_height, details_text_bottom)
+                                                      : padding + header_height);
     const float body_stride = font_size(16) / scale + spacing;
     const float action_top = (details || editor) ? cover_action_top : actions_after_message;
     const float dh = (modal == Modal::Browse) ? available_height / scale : action_top + actions_height + padding;
@@ -729,12 +725,11 @@ void Home::draw_modal()
 
     if (details_game || editor)
     {
-        const SDL_FRect cover{left + (dw - padding - cover_width) * scale, top + padding * scale,
-                              cover_width * scale, cover_height * scale};
-        if (!boxart.draw_cropped(editor ? draft.save_id : details_game->save_id, cover, editor))
+        const SDL_FRect cover{left + (dw - padding - cover_size) * scale, top + padding * scale,
+                              cover_size * scale, cover_size * scale};
+        if (!boxart.draw(editor ? draft.save_id : details_game->save_id, cover, editor))
         {
-            const float size = std::min(cover.w, cover.h);
-            text.icon(cover.x + cover.w - size, cover.y, size, "placeholder");
+            text.icon(cover.x, cover.y, cover.w, "placeholder");
         }
     }
 

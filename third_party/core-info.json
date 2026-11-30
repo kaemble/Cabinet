@@ -5,9 +5,6 @@
     "azahar": {
       "savestate_features": "basic"
     },
-    "blastem": {
-      "savestate_features": "serialized"
-    },
     "bsnes": {
       "savestate_features": "serialized"
     },
@@ -37,6 +34,9 @@
     },
     "mupen64plus_next": {
       "savestate_features": "serialized"
+    },
+    "picodrive": {
+      "savestate_features": "deterministic"
     },
     "ppsspp": {
       "savestate_features": "serialized"

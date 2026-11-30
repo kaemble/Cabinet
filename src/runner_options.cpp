@@ -94,6 +94,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             result.fast_forward = true;
             continue;
         }
+        if (arg == "--force-runahead")
+        {
+            result.force_runahead = true;
+            continue;
+        }
         if (arg == "--dual-screen")
         {
             result.dual_screen = true;
@@ -395,6 +400,8 @@ Window, video, audio, and input:
   --vrr                  Pace presentation at content rate for an enabled VRR display.
   --timing-stats         Print timing/audio summaries every five seconds and on exit.
   --fast-forward         Run uncapped with audio muted; disables VSync and timing waits.
+  --force-runahead       Offer Run-ahead in Advanced for cores outside the supported list.
+                         Requires software rendering, synchronous audio, and complete save states.
   --core-log-level LEVEL Core messages: debug, info, warn (default), error, off.
   --menu-shortcut MODE   start-select (default), l3-r3 or home. Esc always opens menu.
   --swap-confirm-cancel  Swap the gamepad buttons for menu confirm and cancel.

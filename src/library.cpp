@@ -33,7 +33,7 @@ const std::vector<SystemInfo>& systems()
              "dolphin",
              "Dolphin",
              {"iso", "rvz", "wbfs", "wad", "ciso", "gcz", "wia", "elf", "dol", "m3u"}},
-            {"gg", system_display_name("gg"), "GG", "blastem", "BlastEm", {"gg"}, true},
+            {"gg", system_display_name("gg"), "GG", "picodrive", "PicoDrive", {"gg"}, true},
             {"nes", system_display_name("nes"), "NES", "fceumm", "FCEUmm", {"nes", "fds", "unf", "unif"}, true},
             {"n64",
              system_display_name("n64"),
@@ -49,8 +49,8 @@ const std::vector<SystemInfo>& systems()
              "Azahar",
              {"3ds", "3dsx", "app", "axf", "cci", "cxi", "elf", "z3dsx", "zcci", "zcxi"}},
             {"nds", system_display_name("nds"), "NDS", "melondsds", "melonDS DS", {"nds", "ids", "dsi"}, true},
-            {"md", system_display_name("md"), "MD", "blastem", "BlastEm", {"md", "gen", "smd", "bin", "rom"}, true},
-            {"sms", system_display_name("sms"), "SMS", "blastem", "BlastEm", {"sms"}, true},
+            {"md", system_display_name("md"), "MD", "picodrive", "PicoDrive", {"md", "gen", "smd", "bin", "rom"}, true},
+            {"sms", system_display_name("sms"), "SMS", "picodrive", "PicoDrive", {"sms"}, true},
             {"saturn",
              system_display_name("saturn"),
              "SAT",
@@ -222,6 +222,10 @@ std::string resolved_core(const std::string& reference)
     if (normalized.starts_with(bundled_core_prefix))
     {
         const auto name = normalized.substr(bundled_core_prefix.size());
+        if (name == "blastem")
+        {
+            return bundled_core_path("picodrive").string();
+        }
         if (valid_core_name(name))
         {
             return bundled_core_path(name).string();

@@ -49,7 +49,7 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
         require(SDL_ReadSurfacePixel(image.get(), x, y, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
         return color.g;
     };
-    const int x = image->w * 5 / 6;
+    int x = image->w * 5 / 6;
     auto find_row = [&](int y, Uint8 green)
     {
         while (y < image->h && shade(x, y) != green)
@@ -69,7 +69,19 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
         return right;
     };
     const int panel_top = find_row(0, 32);
-    const int preview_top = find_row(panel_top, 220);
+    const int panel_right = right_edge(panel_top, 32);
+    int preview_top = panel_top;
+    for (; preview_top < image->h; ++preview_top)
+    {
+        for (x = image->w / 2; x < panel_right && shade(x, preview_top) != 220; ++x)
+        {
+        }
+        if (x < panel_right)
+        {
+            break;
+        }
+    }
+    require(preview_top < image->h, "Editor preview did not render");
     const int preview_bottom = find_row(preview_top, 32);
     int preview_left = x;
     while (preview_left > 0 && shade(preview_left - 1, preview_top) == 220)
@@ -78,7 +90,7 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
     }
     const int preview_right = right_edge(preview_top, 220);
     const int top_padding = preview_top - panel_top;
-    const int right_padding = right_edge(panel_top, 32) - preview_right;
+    const int right_padding = panel_right - preview_right;
     int action_top = preview_bottom;
     while (action_top < image->h && shade(x, action_top) == 32)
     {
@@ -87,13 +99,13 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
     require(action_top < image->h && (shade(x, action_top) == 38 || shade(x, action_top) == 147),
             "The first editor button must follow the preview");
     const int bottom_padding = action_top - preview_bottom;
-    require(top_padding > 0 && std::abs(top_padding - right_padding) <= 2 && std::abs(top_padding - bottom_padding) <= 2,
-            "Preview must have equal padding above, to the right, and before the first button");
-    const float preview_scale = (800.0f - 44 - 24) / 664;
     const int preview_height = preview_bottom - preview_top;
-    require(preview_height >= 110 * preview_scale - 1 &&
-            std::abs(preview_right - preview_left - preview_height * .6f) <= 1,
-            "Growing the preview must preserve the portrait artwork's aspect ratio");
+    const int preview_width = preview_right - preview_left;
+    require(top_padding > 0 && std::abs(top_padding - bottom_padding) <= 2 &&
+                std::abs(right_padding - top_padding - (preview_height - preview_width) / 2.0f) <= 2,
+            "Portrait artwork must be centered in the square preview");
+    require(std::abs(preview_width - preview_height * .6f) <= 1,
+            "The preview must preserve the portrait artwork's aspect ratio");
     int panel_bottom = image->h - 1;
     while (panel_bottom > preview_bottom && shade(x, panel_bottom) != 32)
     {
@@ -129,13 +141,20 @@ int main()
             }
             if (requests == 4)
             {
-                require(url.ends_with("mimes=image/png,image/jpeg"), "Final fallback did not request supported formats");
+                require(url.ends_with("/icons/game/2?types=static&mimes=image/png") && key == "testkey",
+                        "PNG icons must be requested before non-square grids");
+                return std::string(R"({"success":true,"data":[]})");
+            }
+            if (requests == 5)
+            {
+                require(url.ends_with("/grids/game/2?types=static&mimes=image/png,image/jpeg"),
+                        "Final fallback did not request grids in supported formats");
                 return std::string(R"({"success":true,"data":[{"url":"https://cdn.example/art.png"}]})");
             }
             require(key.empty() && url == "https://cdn.example/art.png", "CDN request leaked the API key");
             return std::string("image bytes");
         });
-        require(client.import_image("Test & Game") == "image bytes" && requests == 5, "Fallback download failed");
+        require(client.import_image("Test & Game") == "image bytes" && requests == 6, "Fallback download failed");
         for (const auto* response : {"broken", R"({"success":false,"data":[]})", R"({"success":true,"data":{}})"})
         {
             bool rejected = false;
@@ -179,6 +198,11 @@ int main()
                 return std::string(R"({"success":true,"data":[{"id":123,"name":"Imported Title"}]})");
             }
             if (url.find("/grids/game/") != std::string::npos)
+            {
+                require(url.find("&dimensions=") != std::string::npos, "Non-square grids were requested despite an available icon");
+                return std::string(R"({"success":true,"data":[]})");
+            }
+            if (url.find("/icons/game/") != std::string::npos)
             {
                 return std::string(R"({"success":true,"data":[{"url":"https://cdn.example/cover.png"}]})");
             }

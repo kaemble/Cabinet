@@ -38,6 +38,7 @@ struct Session
     SDL_Texture* texture = nullptr;
     GamePresentation presentation, bottom_presentation;
     bool dual_screen = false;
+    bool picodrive_input = false;
     std::unique_ptr<SecondaryWindow> secondary;
 #ifdef CABINET_ARMADA_DRM
     std::unique_ptr<ArmadaDrm> leased_bottom;

@@ -133,6 +133,17 @@ static void runahead_settings(const fs::path& root, const std::string& core)
     persisted.runahead_frames = 3;
     settings_store::read_system("gc", persisted);
     require(persisted.runahead_frames == 0, "Turning off run-ahead did not persist");
+    const auto before_override = core_read().loads;
+    run(options(root, core, {"--no-audio", "--force-runahead"}), [&]
+    {
+        frames(8);
+        require(core_read().loads == before_override, "Run-ahead override changed the saved Off setting");
+        configuration(); down(3); enter(); down(2);
+        press(SDL_SCANCODE_RIGHT);
+        back(); back(); back();
+        wait_for([&] { return core_read().loads > before_override; }, "Run-ahead override did not expose a working menu option");
+        quit_game();
+    });
 }
 
 static void idle_menu(const fs::path& root, const std::string& core) {

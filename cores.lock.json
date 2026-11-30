@@ -332,23 +332,32 @@
         }
       }
     },
-    "blastem": {
-      "repository": "https://github.com/libretro/blastem.git",
-      "commit": "aa11275a99b3ea0ee477fed2844bb7d9f9faf3f6",
-      "source": "https://codeload.github.com/libretro/blastem/tar.gz/aa11275a99b3ea0ee477fed2844bb7d9f9faf3f6",
-      "sha256": "5c4ad50650fabc8c0518d4aada04fa0361457a6b5f0c4930bff5bfd160c80bad",
-      "source_directory": "blastem-aa11275a99b3ea0ee477fed2844bb7d9f9faf3f6",
-      "version": "git-aa11275a99b3",
-      "license": "GPL-3.0-or-later",
+    "picodrive": {
+      "repository": "https://github.com/libretro/picodrive.git",
+      "commit": "1890c2932234c9d30f4cd3851d02228baae8f09e",
+      "source": "https://codeload.github.com/libretro/picodrive/tar.gz/1890c2932234c9d30f4cd3851d02228baae8f09e",
+      "sha256": "123871ce468bc31f824df9273415215527ded2bdaadffd0503a97149aa06d523",
+      "source_directory": "picodrive-1890c2932234c9d30f4cd3851d02228baae8f09e",
+      "version": "git-1890c2932234",
+      "license": "LicenseRef-PicoDrive",
       "license_files": [
-        "COPYING"
+        "COPYING",
+        "platform/common/tremor/COPYING",
+        "pico/sound/emu2413/LICENSE",
+        "pico/cd/libchdr/LICENSE.txt",
+        "pico/cd/libchdr/deps/lzma-24.05/LICENSE",
+        "pico/cd/libchdr/deps/zstd-1.5.6/LICENSE",
+        "platform/common/dr_libs/LICENSE"
       ],
       "build_system": "make",
       "build_directory": ".",
       "makefile": "Makefile.libretro",
-      "target": "core",
-      "artifact": "blastem_libretro.so",
-      "make": {},
+      "target": "picodrive_libretro.so",
+      "artifact": "picodrive_libretro.so",
+      "make": {
+        "GIT_REVISION": "-1890c2932234",
+        "PLATFORM_TREMOR": "1"
+      },
       "architectures": {
         "x86_64": {
           "platform": "unix",
@@ -358,7 +367,41 @@
           "platform": "unix",
           "ARCH": "aarch64"
         }
-      }
+      },
+      "submodules": [
+        {
+          "repository": "https://github.com/irixxxx/libchdr.git",
+          "commit": "e62ac5995b1c7ef65ece35293914843b8ee57d49",
+          "source": "https://codeload.github.com/irixxxx/libchdr/tar.gz/e62ac5995b1c7ef65ece35293914843b8ee57d49",
+          "sha256": "59b99005d3d6317a0d1e45e1c4abf0e551070dbf32c8fdc66ed5b4ae6d8ea702",
+          "source_directory": "libchdr-e62ac5995b1c7ef65ece35293914843b8ee57d49",
+          "path": "pico/cd/libchdr"
+        },
+        {
+          "repository": "https://github.com/digital-sound-antiques/emu2413.git",
+          "commit": "a2dfc20ff507e4fd075cd325620bcea655e2c1f7",
+          "source": "https://codeload.github.com/digital-sound-antiques/emu2413/tar.gz/a2dfc20ff507e4fd075cd325620bcea655e2c1f7",
+          "sha256": "bd816079cfbf13c56a260c095d6b8e260c2f877e5b13f50d4e570b96e8b92830",
+          "source_directory": "emu2413-a2dfc20ff507e4fd075cd325620bcea655e2c1f7",
+          "path": "pico/sound/emu2413"
+        },
+        {
+          "repository": "https://github.com/mackron/dr_libs.git",
+          "commit": "dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb",
+          "source": "https://codeload.github.com/mackron/dr_libs/tar.gz/dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb",
+          "sha256": "8f0be8a4aa27cd4ddaba41acbb845b1641964f2cc2f5a5f7b4b72f73368c1c12",
+          "source_directory": "dr_libs-dd762b861ecadf5ddd5fb03e9ca1db6707b54fbb",
+          "path": "platform/common/dr_libs"
+        },
+        {
+          "repository": "https://github.com/irixxxx/libpicofe.git",
+          "commit": "9ed5822606dd7ff20a782a882e8fd611cb53ba88",
+          "source": "https://codeload.github.com/irixxxx/libpicofe/tar.gz/9ed5822606dd7ff20a782a882e8fd611cb53ba88",
+          "sha256": "458519aaa70916528e593f1f052aa45f704670fba094b409478a8197e6f076a7",
+          "source_directory": "libpicofe-9ed5822606dd7ff20a782a882e8fd611cb53ba88",
+          "path": "platform/libpicofe"
+        }
+      ]
     },
     "mednafen_saturn": {
       "repository": "https://github.com/libretro/beetle-saturn-libretro.git",
