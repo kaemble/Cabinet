@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <cmath>
 #include <cstdarg>
@@ -125,6 +126,32 @@ static bool environment(unsigned command, void* data)
     }
     switch (command)
     {
+    case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+        if (!current->multi_disc || !data)
+        {
+            return false;
+        }
+        *static_cast<unsigned*>(data) = 1;
+        return true;
+    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+        if (!current->multi_disc)
+        {
+            return false;
+        }
+        current->disk_control = {};
+        if (data && command == RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE)
+        {
+            current->disk_control = *static_cast<const retro_disk_control_ext_callback*>(data);
+        }
+        else if (data)
+        {
+            const auto& callbacks = *static_cast<const retro_disk_control_callback*>(data);
+            current->disk_control = {callbacks.set_eject_state, callbacks.get_eject_state, callbacks.get_image_index,
+                                     callbacks.set_image_index, callbacks.get_num_images, callbacks.replace_image_index,
+                                     callbacks.add_image_index, nullptr, nullptr, nullptr};
+        }
+        return true;
     case RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK:
         if (data)
         {
@@ -830,6 +857,120 @@ static void load_state(Session& s, const fs::path& source = {})
     }
 }
 
+static unsigned disc_count(const retro_disk_control_ext_callback& disk)
+{
+    return (disk.get_num_images && disk.get_image_index && disk.set_image_index &&
+            disk.get_eject_state && disk.set_eject_state) ? disk.get_num_images() : 0;
+}
+
+static void refresh_discs(Session& session)
+{
+    const auto& disk = session.disk_control;
+    const auto count = disc_count(disk);
+    std::vector<std::string> labels;
+    std::optional<unsigned> inserted;
+    if (count > 1)
+    {
+        for (unsigned index = 0; index < count; ++index)
+        {
+            auto label = "Disc " + std::to_string(index + 1);
+            std::array<char, 1024> name{};
+            if (disk.get_image_label && disk.get_image_label(index, name.data(), name.size() - 1) && name.front())
+            {
+                label += " - " + fs::path(name.data()).filename().string();
+            }
+            labels.push_back(std::move(label));
+        }
+        const auto index = disk.get_image_index();
+        if (!disk.get_eject_state() && index < count)
+        {
+            inserted = index;
+        }
+    }
+    session.frontend.set_discs(std::move(labels), inserted);
+}
+
+static void restore_disc(const retro_disk_control_ext_callback& disk, unsigned index)
+{
+    if (disk.get_image_index() != index)
+    {
+        if (!disk.get_eject_state() && !disk.set_eject_state(true))
+        {
+            return;
+        }
+        if (!disk.set_image_index(index))
+        {
+            return;
+        }
+    }
+    if (disk.get_eject_state())
+    {
+        disk.set_eject_state(false);
+    }
+}
+
+static void start_disc_swap(Session& session)
+{
+    const auto index = session.frontend.requested_disc;
+    const auto& disk = session.disk_control;
+    if (session.disc_swap)
+    {
+        throw std::runtime_error("A disc change is already in progress");
+    }
+    const auto count = disc_count(disk);
+    if (count < 2 || index >= count)
+    {
+        throw std::runtime_error("The selected disc is unavailable");
+    }
+    const bool ejected = disk.get_eject_state();
+    const auto previous = disk.get_image_index();
+    if (!ejected && previous == index)
+    {
+        return;
+    }
+    if (session.hardware)
+    {
+        session.hardware->make_current();
+    }
+    if (!ejected && !disk.set_eject_state(true))
+    {
+        throw std::runtime_error("Could not open the disc tray");
+    }
+    if (!disk.set_image_index(index))
+    {
+        if (!ejected && previous < count)
+        {
+            restore_disc(disk, previous);
+        }
+        throw std::runtime_error("Could not select disc " + std::to_string(index + 1));
+    }
+    // Keep the tray open across emulated frames for games that poll it on a timer.
+    constexpr unsigned tray_open_frames = 100;
+    const auto previous_disc = (!ejected && previous < count) ? std::optional{previous} : std::nullopt;
+    session.disc_swap = Session::DiscSwap{tray_open_frames, previous_disc};
+    session.frontend.resume_with_message("Changing to disc " + std::to_string(index + 1));
+}
+
+static void finish_disc_swap(Session& session)
+{
+    const auto previous = session.disc_swap->previous_disc;
+    session.disc_swap.reset();
+    const auto& disk = session.disk_control;
+    if (const auto count = disc_count(disk); count > 0)
+    {
+        if (const auto index = disk.get_image_index(); index < count && disk.set_eject_state(false))
+        {
+            session.frontend.notify("Disc " + std::to_string(index + 1) + " inserted");
+            return;
+        }
+        if (previous && *previous < count)
+        {
+            restore_disc(disk, *previous);
+        }
+    }
+    session.frontend.notify("Could not insert the selected disc");
+}
+
 // Successful state operations resume play; restarts rebuild the session below.
 static bool execute_action(Session& session, Action action)
 {
@@ -852,6 +993,10 @@ static bool execute_action(Session& session, Action action)
         load_state(session);
         session.frontend.resume_with_message("State loaded");
     }
+    else if (action == Action::SwapDisc)
+    {
+        start_disc_swap(session);
+    }
     return true;
 }
 
@@ -860,7 +1005,7 @@ static void run_core_frame(Session& session, bool core_has_run)
     const bool compatible = session.frontend.runahead_option_key.empty() &&
                             session.frontend.runahead_available &&
                             (session.force_runahead || !(session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE));
-    const unsigned ahead = compatible && !session.fast_forward && core_has_run
+    const unsigned ahead = compatible && !session.fast_forward && core_has_run && !session.disc_swap
                                ? session.frontend.runahead_frames : 0;
     session.runahead_active = ahead != 0;
     if (ahead && session.async_audio.registered())
@@ -957,6 +1102,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
 #endif
     check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | (options.no_audio ? 0 : SDL_INIT_AUDIO)));
     Session session;
+    session.multi_disc = options.multi_disc;
     session.fast_forward = session.frontend.fast_forward = options.fast_forward;
     session.core_log_level = options.core_log_level;
     current = &session;
@@ -1338,6 +1484,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             session.frontend.open_menu();
             start_paused = false;
         }
+        if (session.multi_disc && session.frontend.paused())
+        {
+            refresh_discs(session);
+        }
         if (session.core_options.sync_pending(session.frontend))
         {
             session.frontend.notify("Restart game to apply internal resolution");
@@ -1556,7 +1706,16 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                     diagnostics.begin_core(session.fast_forward, pacing.core_deadline(), pacing.core_period());
                 session.notify_frame_time(SDL_GetTicksNS());
                 run_core_frame(session, core_has_run);
+                if (!core_has_run && session.multi_disc)
+                {
+                    refresh_discs(session);
+                }
                 core_has_run = true;
+                if (session.disc_swap && --session.disc_swap->frames_until_insert == 0)
+                {
+                    finish_disc_swap(session);
+                    refresh_discs(session);
+                }
                 session.async_audio.set_enabled(session.audio && !session.fast_forward);
                 session.async_audio.pump(session.audio, SDL_GetTicksNS());
                 diagnostics.end_core(core_started);

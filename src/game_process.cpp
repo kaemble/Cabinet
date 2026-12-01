@@ -1,4 +1,6 @@
 #include "game_process.h"
+#include "disc_playlist.h"
+#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include "rom_archive.h"
@@ -57,11 +59,11 @@ std::vector<std::string> parse_runner_flags(std::string_view flags)
 
 void GameProcess::cleanup()
 {
-    if (!extracted.empty())
+    if (!temporary_content.empty())
     {
         std::error_code error;
-        std::filesystem::remove_all(extracted, error);
-        extracted.clear();
+        std::filesystem::remove_all(temporary_content, error);
+        temporary_content.clear();
     }
 }
 GameProcess::~GameProcess()
@@ -70,7 +72,7 @@ GameProcess::~GameProcess()
     {
         try
         {
-            extracted = preparation.get();
+            temporary_content = preparation.get();
         }
         catch (...)
         {
@@ -90,7 +92,8 @@ GameProcess::~GameProcess()
     }
     cleanup();
 }
-void GameProcess::start(const std::string& executable, const Game& game, const std::vector<std::string>& extra)
+void GameProcess::start(const std::string& executable, const Game& game, const std::vector<std::string>& extra,
+                        const std::vector<std::filesystem::path>& added_discs)
 {
     if (active())
     {
@@ -100,7 +103,9 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
     auto arguments = extra;
     const auto flags = parse_runner_flags(game.runner_flags);
     arguments.insert(arguments.end(), flags.begin(), flags.end());
-    if (rom_archive::is_zip(game.path) && game.system != "generic")
+    const bool supports_discs = disc_playlist::supports(game.system);
+    const bool edited_discs = supports_discs && !game.disc_order.empty();
+    if (!edited_discs && rom_archive::is_zip(game.path) && game.system != "generic")
     {
         if (game.archive_member.empty())
         {
@@ -119,7 +124,42 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
                                  });
         return;
     }
-    launch(executable, game, arguments);
+    auto content = game;
+    const bool playlist = disc_playlist::is_playlist(game.path);
+    if (supports_discs && (edited_discs || playlist || !added_discs.empty()))
+    {
+        if (!edited_discs && !playlist && !disc_playlist::is_image(game.path, game.system))
+        {
+            throw std::runtime_error("Link a compatible first disc before playing this set.");
+        }
+        const auto discs = edited_discs ? game.disc_order : disc_playlist::files(game.path, added_discs);
+        for (const auto& disc : discs)
+        {
+            if (!std::filesystem::is_regular_file(disc))
+            {
+                throw std::runtime_error("Disc file is missing: " + disc.string());
+            }
+        }
+        if (discs.size() > 1 && std::ranges::find(arguments, "--multi-disc") == arguments.end())
+        {
+            arguments.push_back("--multi-disc");
+        }
+        if (edited_discs ? (discs.size() != 1 || discs.front() != game.path) : !added_discs.empty())
+        {
+            const auto prepared = disc_playlist::prepare(game.path, discs);
+            temporary_content = prepared.parent_path();
+            content.path = prepared.string();
+        }
+    }
+    try
+    {
+        launch(executable, content, arguments);
+    }
+    catch (...)
+    {
+        cleanup();
+        throw;
+    }
 }
 void GameProcess::launch(const std::string& executable, const Game& game, const std::vector<std::string>& extra)
 {
@@ -215,14 +255,14 @@ std::optional<int> GameProcess::poll()
         }
         try
         {
-            extracted = preparation.get();
+            temporary_content = preparation.get();
             if (stopping())
             {
                 cleanup();
                 return 0;
             }
             auto game = pending_game;
-            game.path = (extracted / std::filesystem::path(game.archive_member).filename()).string();
+            game.path = (temporary_content / std::filesystem::path(game.archive_member).filename()).string();
             launch(pending_executable, game, pending_extra);
         }
         catch (const std::exception& error)

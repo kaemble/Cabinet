@@ -14,6 +14,8 @@ struct TestCoreSnapshot {
     int64_t frame_time = 0;
     bool fast_forward = false;
     unsigned throttle = 0;
+    unsigned disc_index = 0, disc_insertions = 0, open_tray_frames = 0;
+    bool tray_open = false;
     char resolution[24]{}, dual_core[24]{}, renderer[24]{}, rsp[24]{};
 };
 using TestCoreRead = TestCoreSnapshot(*)();

@@ -21,12 +21,14 @@ enum class Action
     Quit,
     RestoreBindings,
     CreateGameConfig,
-    ResetGameConfig
+    ResetGameConfig,
+    SwapDisc
 };
 enum class Page
 {
     Game,
     Main,
+    Discs,
     Configuration,
     Controls,
     Bindings,
@@ -82,6 +84,8 @@ public:
     void notify(std::string message);
     void resume_with_message(std::string message);
     Action take_action();
+    void set_discs(std::vector<std::string> labels, std::optional<unsigned> inserted);
+    unsigned requested_disc = 0;
     bool paused() const
     {
         return page != Page::Game;
@@ -217,6 +221,8 @@ private:
     std::uint64_t repeat_at = 0, notice_until = 0;
     std::string notice;
     Action pending = Action::None, confirmation = Action::None;
+    std::vector<std::string> disc_labels;
+    std::optional<unsigned> inserted_disc;
     int return_selection = 0;
     Page return_page = Page::Main;
     void resume();

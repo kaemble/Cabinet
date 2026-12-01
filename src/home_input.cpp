@@ -227,6 +227,17 @@ void Home::event(SDL_Event event)
         }
         else
         {
+            if (modal == Modal::MultiDisc && !event.key.repeat)
+            {
+                if (key == SDL_SCANCODE_DELETE)
+                {
+                    remove_disc();
+                }
+                else if (key == SDL_SCANCODE_M)
+                {
+                    toggle_disc_move();
+                }
+            }
             if (key == SDL_SCANCODE_UP)
             {
                 navigate(0, -1);
@@ -266,9 +277,9 @@ void Home::event(SDL_Event event)
     if (event.type == SDL_EVENT_MOUSE_WHEEL)
     {
         int direction = (event.wheel.y > 0) ? -1 : (event.wheel.y < 0) ? 1 : 0;
-        if (modal == Modal::Browse)
+        if (modal == Modal::Browse || modal == Modal::MultiDisc)
         {
-            navigate(0, direction * 3);
+            navigate(0, modal == Modal::Browse ? direction * 3 : direction);
         }
         else if (modal == Modal::None)
         {
@@ -343,6 +354,10 @@ void Home::event(SDL_Event event)
                 }
                 if (kind == 3)
                 {
+                    if (modal == Modal::MultiDisc && disc_move_origin && index != choice)
+                    {
+                        break;
+                    }
                     choice = index;
                     if (const auto field = input_field(kind, index); field != TextField::None)
                     {
@@ -380,6 +395,14 @@ void Home::event(SDL_Event event)
                 {
                     open_menu();
                 }
+                if (kind == 11)
+                {
+                    remove_disc();
+                }
+                if (kind == 12)
+                {
+                    toggle_disc_move();
+                }
                 if (kind == 7)
                 {
                     focus = 0;
@@ -414,14 +437,15 @@ void Home::controller_input(bool focused)
     };
     int x = pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) : 0;
     int y = pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) : 0;
-    std::array<bool, 8> input{b(SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -16000,
+    std::array<bool, 9> input{b(SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -16000,
                               b(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > 16000,
                               b(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -16000,
                               b(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 16000,
                               b(SDL_GAMEPAD_BUTTON_SOUTH),
                               b(SDL_GAMEPAD_BUTTON_EAST),
                               b(SDL_GAMEPAD_BUTTON_NORTH),
-                              b(SDL_GAMEPAD_BUTTON_START)};
+                              b(SDL_GAMEPAD_BUTTON_START),
+                              b(SDL_GAMEPAD_BUTTON_WEST)};
     // Focus can return before a backend reports a fresh axis value. Never
     // rearm auto-repeat from that cached tilt: require neutral menu input first.
     if (controller_blocked)
@@ -464,7 +488,18 @@ void Home::controller_input(bool focused)
     }
     else if (input[6] && !previous[6])
     {
-        clear_search();
+        if (modal == Modal::MultiDisc)
+        {
+            remove_disc();
+        }
+        else
+        {
+            clear_search();
+        }
+    }
+    else if (input[8] && !previous[8])
+    {
+        toggle_disc_move();
     }
     previous = input;
 }

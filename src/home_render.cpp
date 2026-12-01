@@ -454,12 +454,23 @@ void Home::draw()
     {
         prompts.push_back({"keyboard_arrows_horizontal", compact ? "Move" : "Move cursor", -1});
     }
+    if (modal == Modal::MultiDisc && disc_move_origin)
+    {
+        prompts.push_back({pad ? "controller_dpad_vertical" : "keyboard_arrows_vertical", "Move", -1});
+    }
+    else if (disc_selected() && discs.size() > 1)
+    {
+        prompts.push_back({pad ? "controller_buttons_north" : "keyboard_delete", "Remove", 11});
+        prompts.push_back({pad ? "controller_buttons_west" : "", pad ? "Move" : "M: Move", 12});
+    }
     prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_south" : "controller_buttons_east")
                           : "keyboard_escape",
-                       modal == Modal::Browse ? "Cancel" : "Back", 5});
+                       disc_move_origin && modal == Modal::MultiDisc ? "Cancel move"
+                           : modal == Modal::Browse ? "Cancel" : "Back", 5});
     prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_east" : "controller_buttons_south")
                           : "keyboard_enter",
-                       text_field != TextField::None ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
+                       (text_field != TextField::None || (modal == Modal::MultiDisc && disc_move_origin))
+                           ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
     auto prompt_width = [&](const Prompt& prompt)
     {
         return (*prompt.icon ? icon_size + gap : 0) + text.width(prompt.title, l.small);
@@ -561,6 +572,7 @@ void Home::draw_modal()
                             : (modal == Modal::Settings) ? "Home settings"
                             : (modal == Modal::ApiKey) ? "SteamGridDB API key"
                             : (modal == Modal::SteamGrid) ? "Find SteamGridDB box art"
+                            : (modal == Modal::MultiDisc) ? "Multi-disc"
                             : (modal == Modal::Bios) ? (bios_system == "psx" ? "PlayStation BIOS"
                                                        : bios_system == "ps2" ? "PlayStation 2 BIOS" : "Sega Saturn BIOS")
                             : (modal == Modal::Browse)
@@ -569,6 +581,7 @@ void Home::draw_modal()
                                    : (purpose == BrowsePurpose::BoxArt) ? "Choose box art"
                                    : (purpose == BrowsePurpose::Core || purpose == BrowsePurpose::Custom) ? "Choose a core"
                                    : (purpose == BrowsePurpose::Content) ? "Choose a ROM"
+                                   : (purpose == BrowsePurpose::Disc) ? "Choose a disc"
                                                                        : "Choose a file")
                             : editor ? editing ? "Details" : "Add to library"
                             : (modal == Modal::Remove) ? "Remove this game?"
@@ -585,7 +598,6 @@ void Home::draw_modal()
     constexpr float action_height = 38;
     constexpr float action_stride = action_height + spacing;
     const auto rows = modal_rows();
-    const float actions_height = action_height + (static_cast<float>(rows.size()) - 1) * action_stride;
     auto font_size = [scale](int size)
     {
         return std::max(14, static_cast<int>(size * scale));
@@ -631,6 +643,13 @@ void Home::draw_modal()
                    {artwork_task.valid() ? "Loading from SteamGridDB..." : "Search by title, then choose a matching game.", 14}};
     }
     const float body_top = padding + font_size(title_size) / scale + padding;
+    const int visible_rows = modal == Modal::MultiDisc
+                                 ? std::max(1, static_cast<int>((available_height / scale - body_top - padding + spacing) /
+                                                               action_stride))
+                                 : std::max(1, static_cast<int>(rows.size()));
+    const int first_action = modal == Modal::MultiDisc ? choice / visible_rows * visible_rows : 0;
+    const int last_action = std::min(first_action + visible_rows, static_cast<int>(rows.size()));
+    const float actions_height = action_height + (last_action - first_action - 1) * action_stride;
     float actions_after_message = body_top;
     for (const auto& line : message)
     {
@@ -797,9 +816,9 @@ void Home::draw_modal()
                                                         : "Choose a system and core, then confirm to save.",
              14, muted, cover_text_width);
     }
-    for (std::size_t i = 0; i < rows.size(); ++i)
+    for (int i = first_action; i < last_action; ++i)
     {
-        button({padding, action_top + static_cast<float>(i) * action_stride, inner, action_height}, rows[i],
-               choice == static_cast<int>(i), 3, static_cast<int>(i));
+        button({padding, action_top + (i - first_action) * action_stride, inner, action_height}, rows[i],
+               choice == i, 3, i);
     }
 }

@@ -19,7 +19,8 @@ public:
     }
     GameProcess(const GameProcess&) = delete;
     GameProcess& operator=(const GameProcess&) = delete;
-    void start(const std::string& executable, const Game& game, const std::vector<std::string>& extra = {});
+    void start(const std::string& executable, const Game& game, const std::vector<std::string>& extra = {},
+               const std::vector<std::filesystem::path>& added_discs = {});
     void stop();
     std::optional<int> poll();
     bool active() const
@@ -44,7 +45,7 @@ private:
     void launch(const std::string& executable, const Game& game, const std::vector<std::string>& extra);
     void cleanup();
     std::future<std::filesystem::path> preparation;
-    std::filesystem::path extracted;
+    std::filesystem::path temporary_content;
     Game pending_game;
     std::string pending_executable;
     std::vector<std::string> pending_extra;

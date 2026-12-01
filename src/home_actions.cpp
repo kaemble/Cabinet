@@ -35,6 +35,10 @@ std::vector<Home::EditRow> Home::edit_rows() const
         rows.push_back({EditAction::RunnerFlags, draft.runner_flags.empty() ? "Extra runner flags"
                                                                             : "Extra runner flags: " + draft.runner_flags});
         rows.push_back({EditAction::Locate, "Locate file"});
+        if (disc_playlist::supports(draft.system))
+        {
+            rows.push_back({EditAction::MultiDisc, "Multi-disc"});
+        }
     }
     rows.push_back({EditAction::Save, editing ? "Save changes" : "Add to library"});
     rows.push_back({EditAction::Cancel, "Cancel"});
@@ -94,6 +98,19 @@ std::vector<std::string> Home::modal_rows()
         result.push_back("Back");
         return result;
     }
+    if (modal == Modal::MultiDisc)
+    {
+        std::vector<std::string> result{"Add disc"};
+        for (const auto& disc : discs)
+        {
+            const auto position = static_cast<int>(result.size());
+            result.push_back("Disc " + std::to_string(position) +
+                             ((disc_move_origin && choice == position) ? " (moving)  /  " : "  /  ") +
+                             disc.filename().string());
+        }
+        result.push_back("Back");
+        return result;
+    }
     if (modal == Modal::Edit)
     {
         std::vector<std::string> rows;
@@ -132,6 +149,11 @@ void Home::navigate(int dx, int dy)
     }
     if (modal != Modal::None)
     {
+        if (modal == Modal::MultiDisc && disc_move_origin)
+        {
+            move_disc(std::clamp(choice + dy, 1, static_cast<int>(discs.size())));
+            return;
+        }
         auto rows = modal_rows();
         if (dy && !rows.empty())
         {
@@ -227,6 +249,12 @@ void Home::back()
             choice = locate_from_editor ? edit_index(EditAction::Locate) : 0;
             return;
         }
+        if (intent == BrowsePurpose::Disc)
+        {
+            modal = Modal::MultiDisc;
+            choice = 0;
+            return;
+        }
         modal = (intent == BrowsePurpose::Bios) ? Modal::Bios
                 : (intent == BrowsePurpose::Core || intent == BrowsePurpose::Content || intent == BrowsePurpose::BoxArt) ? Modal::Edit
                 : (intent == BrowsePurpose::Custom) ? Modal::Menu
@@ -286,6 +314,17 @@ void Home::back()
         modal = bios_for_import ? Modal::Edit : Modal::Details;
         choice = bios_for_import ? edit_index(api_key.empty() ? EditAction::Save : EditAction::Artwork) : 0;
     }
+    else if (modal == Modal::MultiDisc)
+    {
+        if (disc_move_origin)
+        {
+            move_disc(*disc_move_origin);
+            disc_move_origin.reset();
+            return;
+        }
+        modal = Modal::Edit;
+        choice = edit_index(EditAction::MultiDisc);
+    }
     else if (modal == Modal::Details)
     {
         modal = Modal::None;
@@ -316,7 +355,9 @@ void Home::request_close()
         notify("Quit the game from its menu before closing the library.");
     }
     else if (dirty && (modal == Modal::Edit || modal == Modal::Discard || modal == Modal::SteamGrid ||
-                       (modal == Modal::Browse && browser.intent() == BrowsePurpose::Locate && locate_from_editor)))
+                       modal == Modal::MultiDisc ||
+                       (modal == Modal::Browse && (browser.intent() == BrowsePurpose::Disc ||
+                                                  (browser.intent() == BrowsePurpose::Locate && locate_from_editor)))))
     {
         stop_text();
         modal = Modal::Discard;
@@ -546,6 +587,9 @@ void Home::activate(bool with_controller)
         case EditAction::Locate:
             start_browse(BrowsePurpose::Locate);
             break;
+        case EditAction::MultiDisc:
+            open_discs();
+            break;
         case EditAction::Artwork:
         {
             if (artwork_loading())
@@ -586,6 +630,26 @@ void Home::activate(bool with_controller)
         }
         return;
     }
+    if (modal == Modal::MultiDisc)
+    {
+        if (disc_move_origin)
+        {
+            toggle_disc_move();
+        }
+        else if (choice == 0)
+        {
+            start_browse(BrowsePurpose::Disc);
+        }
+        else if (choice <= static_cast<int>(discs.size()))
+        {
+            notify(discs[choice - 1].string());
+        }
+        else
+        {
+            back();
+        }
+        return;
+    }
     if (modal == Modal::Details && game())
     {
         if (choice == 0)
@@ -617,7 +681,10 @@ void Home::activate(bool with_controller)
             {
                 arguments.push_back("--show-menu-hint");
             }
-            process.start(executable, *game(), arguments);
+            const auto& entry = *game();
+            const auto added_discs = (disc_playlist::supports(entry.system) && entry.disc_order.empty())
+                                         ? library.added_discs(entry.id) : std::vector<fs::path>{};
+            process.start(executable, entry, arguments, added_discs);
             launched_id = game()->id;
             launched_with_controller = with_controller;
             played_recorded = false;

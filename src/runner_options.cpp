@@ -104,6 +104,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             result.dual_screen = true;
             continue;
         }
+        if (arg == "--multi-disc")
+        {
+            result.multi_disc = true;
+            continue;
+        }
         if (arg == "--vulkan")
         {
             result.hardware_api = HardwareApi::Vulkan;
@@ -393,6 +398,7 @@ Window, video, audio, and input:
   --dual-screen          Present DS/3DS bottom screen in a second resizable window.
                          The main window displays the top screen and menus.
                          Uses a temporary top/bottom core layout; ignored on other systems.
+  --multi-disc           Show Select Disc for cores that report multiple discs.
   --vulkan               Prefer Vulkan for hardware cores. Default for Dolphin/Flycast.
   --opengl               Prefer OpenGL/OpenGL ES, overriding the core default.
                          Other cores default to OpenGL; the last API flag wins.

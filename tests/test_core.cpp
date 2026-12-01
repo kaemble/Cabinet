@@ -25,6 +25,60 @@ static const char* option(const char* key) {
     retro_variable variable{key, nullptr};
     return environment(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) && variable.value ? variable.value : "";
 }
+static void register_discs()
+{
+    const std::string mode = option("cabinet_test_discs");
+    if (mode.empty() || mode == "disabled")
+    {
+        return;
+    }
+    retro_disk_control_ext_callback disk{};
+    disk.set_eject_state = [](bool open)
+    {
+        std::lock_guard lock(mutex);
+        if (!open && snapshot.disc_index == 2)
+        {
+            return false;
+        }
+        snapshot.tray_open = open;
+        if (!open)
+        {
+            ++snapshot.disc_insertions;
+        }
+        return true;
+    };
+    disk.get_eject_state = [] { return snapshot.tray_open; };
+    disk.get_image_index = [] { return snapshot.disc_index; };
+    disk.set_image_index = [](unsigned index)
+    {
+        std::lock_guard lock(mutex);
+        if (!snapshot.tray_open)
+        {
+            return false;
+        }
+        snapshot.disc_index = index;
+        return true;
+    };
+    disk.get_num_images = [] { return std::strcmp(option("cabinet_test_discs"), "single") == 0 ? 1u : 3u; };
+    disk.get_image_label = [](unsigned index, char* name, size_t size)
+    {
+        return std::snprintf(name, size, "Fixture %u", index + 1) > 0;
+    };
+    if (mode == "basic")
+    {
+        retro_disk_control_callback basic{disk.set_eject_state, disk.get_eject_state, disk.get_image_index,
+                                          disk.set_image_index, disk.get_num_images, nullptr, nullptr};
+        environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE, &basic);
+    }
+    else
+    {
+        unsigned version = 0;
+        if (environment(RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION, &version) && version >= 1)
+        {
+            environment(RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE, &disk);
+        }
+    }
+}
 extern "C" {
 TestCoreSnapshot cabinet_test_read() { std::lock_guard lock(mutex); return snapshot; }
 void cabinet_test_observe(void (*callback)()) { observer = callback; }
@@ -40,6 +94,7 @@ void retro_init() {
     contentless = std::strcmp(option("cabinet_test_contentless"), "enabled") == 0;
     callback_audio = std::strcmp(option("cabinet_test_async_audio"), "enabled") == 0;
     unloaded = false;
+    register_discs();
     environment(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &contentless);
     retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
     environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format);
@@ -76,6 +131,8 @@ void retro_init() {
     } else environment(RETRO_ENVIRONMENT_SET_VARIABLES, n64 ? mupen : dolphin);
     std::lock_guard lock(mutex);
     ++snapshot.boots; value = 0;
+    snapshot.disc_index = snapshot.disc_insertions = snapshot.open_tray_frames = 0;
+    snapshot.tray_open = false;
     snapshot.async_audio_active = snapshot.async_audio_after_unload = snapshot.async_audio_accepted = false;
     snapshot.async_audio_during_state = false;
     std::snprintf(snapshot.resolution, sizeof(snapshot.resolution), "%s", option(!options_api.empty() ? "fixture_enum" : n64 ? "mupen64plus-43screensize" : "dolphin_efb_scale"));
@@ -155,6 +212,7 @@ void retro_run() {
     poll();
     std::array<uint32_t, 64> pixels;
     { std::lock_guard lock(mutex); ++snapshot.runs; snapshot.fast_forward = fast_forward; snapshot.throttle = throttle.mode;
+        snapshot.open_tray_frames += snapshot.tray_open;
         pixels.fill(static_cast<uint32_t>(++value) & 255); }
     video(pixels.data(), 8, 8, 8 * sizeof(uint32_t));
     std::array<int16_t, 1600> samples{};

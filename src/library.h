@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ struct Game
     std::string save_id, save_name, archive_member;
     std::int64_t playtime = 0;
     std::string runner_flags{};
+    std::vector<std::filesystem::path> disc_order{};
 };
 
 // Match the database's ORDER BY title COLLATE NOCASE,id for cached entries.
@@ -47,7 +49,8 @@ public:
     std::vector<Game> games() const;
     std::optional<Game> game(std::int64_t id) const;
     AddResult add(Game game);
-    void update(const Game& game);
+    void update(const Game& game, std::span<const std::filesystem::path> disc_order = {});
+    std::vector<std::filesystem::path> added_discs(std::int64_t id) const;
     void remove(std::int64_t id);
     void set_favorite(std::int64_t id, bool favorite);
     void played(std::int64_t id);

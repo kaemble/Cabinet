@@ -13,6 +13,7 @@ enum class BrowsePurpose
     Custom,
     Content,
     Locate,
+    Disc,
     Core,
     Bios,
     Archive,
@@ -28,7 +29,7 @@ class FileBrowser
 {
 public:
     explicit FileBrowser(const std::filesystem::path& data, HomeLogger logger = {});
-    void start(BrowsePurpose intent, const std::filesystem::path& core = {});
+    void start(BrowsePurpose intent, const std::filesystem::path& core = {}, const std::string& system = {});
     void read_folder(const std::filesystem::path& path);
     void browse_archive(const std::filesystem::path& path, BrowsePurpose intent, const std::string& system);
     void remember_folder(BrowsePurpose intent, const std::filesystem::path& path);
@@ -80,6 +81,7 @@ private:
     HomeLogger logger;
     save_storage::Metadata browser_folders;
     BrowsePurpose current_purpose = BrowsePurpose::Import, archive_purpose = BrowsePurpose::Import;
+    std::string disc_system;
     std::filesystem::path folder = std::filesystem::current_path();
     std::vector<BrowserEntry> entries;
     std::future<Listing> listing;

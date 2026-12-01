@@ -1,5 +1,6 @@
 // Exercise the actual UI event handlers and drawing against a temporary library.
 #include "home_window.h"
+#include "disc_playlist.h"
 #include "firmware.h"
 #include "save_storage.h"
 #include <cmath>
@@ -123,6 +124,172 @@ static int check_dialog_size(SDL_Renderer* renderer, int max_height = 0)
             "The dialog must end just after its last button");
     require(bottom - top + 1 <= max_height, "The dialog must fit vertically without excess space");
     return bottom - top + 1;
+}
+
+static void check_multi_disc(SDL_Window* window, SDL_Renderer* renderer, const fs::path& profile,
+                             const char* core, const char* runner, bool from_playlist)
+{
+    const auto content = profile / "content";
+    const auto first = content / "A Disc.iso";
+    const auto extra_folder = from_playlist ? content / "Discs" : content;
+    const auto second = extra_folder / "B Disc.iso";
+    const auto third = extra_folder / "C Disc.iso";
+    const auto playlist = content / "Imported.M3U";
+    const auto primary = from_playlist ? playlist : first;
+    const std::string playlist_text = "\xef\xbb\xbf#EXTM3U\r\n\"A Disc.iso\"\r\n#EXTINF:0,Disc Two\r\nDiscs/B Disc.iso\r\n";
+    fs::create_directories(extra_folder);
+    std::ofstream(first) << "first disc";
+    std::ofstream(second) << "second disc";
+    if (from_playlist)
+    {
+        std::ofstream(third) << "third disc";
+        std::ofstream(playlist, std::ios::binary) << playlist_text;
+    }
+    {
+        Home home(window, renderer, profile, runner);
+        home.select_system("gc");
+        home.import_file(primary);
+        for (int i = 0; i < 4; ++i) key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_RETURN);
+    }
+    Library library(profile / "library.sqlite3");
+    require(library.games().size() == 1, "Disc content did not import as one game");
+    auto game = library.games().front();
+    game.core = core;
+    game.runner_flags = "--no-audio --windowed --paused";
+    library.update(game);
+    const auto expected = from_playlist ? std::vector<fs::path>{third} : std::vector<fs::path>{second, first};
+    for (bool augmented : {false, true})
+    {
+        std::ostringstream log;
+        Home home(window, renderer, profile, runner, {HomeLogLevel::Debug, &log});
+        auto wait_for = [&](std::string_view message)
+        {
+            const auto deadline = SDL_GetTicks() + 5000;
+            do
+            {
+                home.tick();
+                if (log.str().find(message) != std::string::npos)
+                {
+                    return true;
+                }
+                SDL_Delay(1);
+            } while (SDL_GetTicks() < deadline);
+            return false;
+        };
+        home.select_system("gc");
+        key(home, SDL_SCANCODE_RIGHT);
+        key(home, SDL_SCANCODE_RETURN);
+        key(home, SDL_SCANCODE_RETURN);
+        require(wait_for("reported the game ready"), "Disc fixture did not launch");
+        const auto diagnostics = log.str();
+        const std::string marker = "Launching cabinet-runner: ";
+        const auto begin = diagnostics.find(marker) + marker.size();
+        const auto args = parse_runner_flags(diagnostics.substr(begin, diagnostics.find('\n', begin) - begin));
+        const auto rom_arg = std::ranges::find(args, "--rom");
+        require(rom_arg != args.end() && rom_arg + 1 != args.end(), "Runner launch omitted the disc content");
+        const fs::path launched = *(rom_arg + 1);
+        const bool enable_swap = augmented ? expected.size() > 1 : from_playlist;
+        require((std::ranges::find(args, "--multi-disc") != args.end()) == enable_swap,
+                "Home enabled disc swapping for the wrong number of discs");
+        if (augmented)
+        {
+            require(launched != primary && launched.stem() == primary.stem() &&
+                        disc_playlist::files(launched) == expected,
+                    "Temporary playlist lost the disc order or original content basename");
+        }
+        else
+        {
+            require(launched == primary, "An unedited game should launch its imported content");
+        }
+        key(home, SDL_SCANCODE_RETURN);
+        key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_RETURN);
+        require(wait_for("exited with status 0"), "Disc fixture runner did not stop");
+        if (augmented)
+        {
+            require(!fs::exists(launched), "Temporary playlist survived the runner");
+            continue;
+        }
+        key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_RETURN);
+        for (int i = 0; i < 6; ++i) key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_RETURN);
+        home.draw();
+        check_dialog_size(renderer);
+        key(home, SDL_SCANCODE_RETURN);
+        for (int i = 0; i < 100; ++i)
+        {
+            home.tick();
+            SDL_Delay(1);
+        }
+        key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_RETURN);
+        if (from_playlist)
+        {
+            SDL_VirtualJoystickDesc desc{};
+            SDL_INIT_INTERFACE(&desc);
+            identify_virtual_gamepad(desc);
+            desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+            desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+            desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
+            const auto controller = SDL_AttachVirtualJoystick(&desc);
+            require(controller != 0, SDL_GetError());
+            auto* joystick = SDL_OpenJoystick(controller);
+            require(joystick, SDL_GetError());
+            SDL_Event attached{};
+            attached.type = SDL_EVENT_GAMEPAD_ADDED;
+            attached.gdevice.which = controller;
+            home.event(attached);
+            home.controller_input(true);
+            const auto press = [&](SDL_GamepadButton button)
+            {
+                require(SDL_SetJoystickVirtualButton(joystick, button, true), SDL_GetError());
+                SDL_UpdateJoysticks();
+                SDL_UpdateGamepads();
+                home.controller_input(true);
+                require(SDL_SetJoystickVirtualButton(joystick, button, false), SDL_GetError());
+                SDL_UpdateJoysticks();
+                SDL_UpdateGamepads();
+                home.controller_input(true);
+            };
+            press(SDL_GAMEPAD_BUTTON_WEST);
+            press(SDL_GAMEPAD_BUTTON_DPAD_UP);
+            press(SDL_GAMEPAD_BUTTON_DPAD_UP);
+            press(SDL_GAMEPAD_BUTTON_SOUTH);
+            press(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            press(SDL_GAMEPAD_BUTTON_NORTH);
+            press(SDL_GAMEPAD_BUTTON_NORTH);
+            press(SDL_GAMEPAD_BUTTON_NORTH);
+            SDL_CloseJoystick(joystick);
+            require(SDL_DetachVirtualJoystick(controller), SDL_GetError());
+        }
+        else
+        {
+            key(home, SDL_SCANCODE_M);
+            key(home, SDL_SCANCODE_UP);
+            key(home, SDL_SCANCODE_M);
+            key(home, SDL_SCANCODE_M);
+            key(home, SDL_SCANCODE_DOWN);
+            key(home, SDL_SCANCODE_ESCAPE);
+        }
+        require(library.game(game.id)->disc_order.empty(), "Disc changes escaped the Details draft");
+        key(home, SDL_SCANCODE_ESCAPE);
+        key(home, SDL_SCANCODE_DOWN);
+        key(home, SDL_SCANCODE_RETURN);
+        require(library.game(game.id)->disc_order == expected, "Details did not save the edited disc order");
+    }
+    const auto current = library.game(game.id);
+    require(current && current->path == primary && current->save_id == game.save_id && current->save_name == game.save_name,
+            "Adding discs changed the original path or save identity");
+    require(fs::exists(first) && fs::exists(second), "Removing discs deleted original media");
+    if (from_playlist)
+    {
+        std::ifstream input(playlist, std::ios::binary);
+        const std::string contents((std::istreambuf_iterator<char>(input)), {});
+        require(contents == playlist_text, "Adding discs modified the user's playlist");
+    }
 }
 
 int main(int argc, char** argv) {
@@ -322,6 +489,8 @@ int main(int argc, char** argv) {
             home.draw();
             check_dialog_size(renderer);
         }
+        check_multi_disc(window, renderer, dir / "multi-disc-image", argv[2], argv[3], false);
+        check_multi_disc(window, renderer, dir / "multi-disc-playlist", argv[2], argv[3], true);
         {
             const auto profile = dir / "relocation", content = profile / "content";
             fs::create_directories(content);

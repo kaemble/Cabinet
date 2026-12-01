@@ -755,12 +755,51 @@ Frontend::CoreChoice* Frontend::current_core_option()
     return const_cast<CoreChoice*>(std::as_const(*this).current_core_option());
 }
 
+static constexpr int select_disc_row = 6;
+
+void Frontend::set_discs(std::vector<std::string> labels, std::optional<unsigned> inserted)
+{
+    if (labels.empty() && page == Page::Discs)
+    {
+        page = Page::Main;
+        selected = select_disc_row;
+    }
+    else if (page == Page::Discs)
+    {
+        selected = std::min(selected, static_cast<int>(labels.size()));
+    }
+    else if (page == Page::Main && selected >= select_disc_row + !disc_labels.empty())
+    {
+        selected = select_disc_row + !labels.empty();
+    }
+    disc_labels = std::move(labels);
+    inserted_disc = inserted;
+}
+
 std::vector<std::string> Frontend::rows() const
 {
     switch (page)
     {
     case Page::Main:
-        return {"Resume", "Save state", "Load state", "Restart game", "Configuration", "Interface", "Quit"};
+    {
+        std::vector<std::string> result{"Resume", "Save state", "Load state", "Restart game", "Configuration", "Interface"};
+        if (!disc_labels.empty())
+        {
+            result.push_back("Select Disc");
+        }
+        result.push_back("Quit");
+        return result;
+    }
+    case Page::Discs:
+    {
+        auto result = disc_labels;
+        if (inserted_disc && *inserted_disc < result.size())
+        {
+            result[*inserted_disc] += " (inserted)";
+        }
+        result.push_back("Back");
+        return result;
+    }
     case Page::Configuration:
         return {
             "Input", "Video", "Audio", "Advanced", game_config ? "Reset to inherited settings" : "Create game config",
@@ -1135,10 +1174,10 @@ void Frontend::back()
         selected = return_selection;
         blocked = true;
     }
-    else if (page == Page::Interface)
+    else if (page == Page::Discs || page == Page::Interface)
     {
+        selected = (page == Page::Discs) ? select_disc_row : 5;
         page = Page::Main;
-        selected = 5;
         blocked = true;
     }
     else if (page == Page::Controls || page == Page::Video || page == Page::Audio || page == Page::Advanced)
@@ -1317,9 +1356,30 @@ void Frontend::activate()
             selected = 0;
             blocked = true;
             break;
-        case 6:
+        case select_disc_row:
+            if (!disc_labels.empty())
+            {
+                page = Page::Discs;
+                selected = static_cast<int>(inserted_disc.value_or(0));
+                blocked = true;
+                break;
+            }
+            [[fallthrough]];
+        case select_disc_row + 1:
             confirm(Action::Quit);
             break;
+        }
+        break;
+    case Page::Discs:
+        if (selected == static_cast<int>(disc_labels.size()))
+        {
+            back();
+        }
+        else if (inserted_disc != static_cast<unsigned>(selected))
+        {
+            requested_disc = static_cast<unsigned>(selected);
+            pending = Action::SwapDisc;
+            blocked = true;
         }
         break;
     case Page::Configuration:
@@ -1797,6 +1857,9 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
         case Page::Interface:
             heading = "Interface";
             break;
+        case Page::Discs:
+            heading = "Select Disc";
+            break;
         case Page::Audio:
             heading = "Audio / " + scope;
             break;
@@ -1855,6 +1918,10 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
                                                           "Change global interface settings",
                                                           "Close the game"};
             description = descriptions[std::clamp(selected, 0, 6)];
+            if (selected == select_disc_row && !disc_labels.empty())
+            {
+                description = "Change inserted disc when the game prompts you to";
+            }
             if (selected == 1 && !can_save)
             {
                 description = "This core does not support save states";

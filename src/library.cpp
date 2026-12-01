@@ -422,6 +422,14 @@ Library::Library(const fs::path& path) : core_cache(path.parent_path() / "core-i
         sql(db, "CREATE TABLE IF NOT EXISTS game_runner_flags (game_id INTEGER PRIMARY KEY, flags TEXT NOT NULL);"
                 "CREATE TRIGGER IF NOT EXISTS remove_game_runner_flags AFTER DELETE ON games "
                 "BEGIN DELETE FROM game_runner_flags WHERE game_id=old.id; END;");
+        sql(db, "CREATE TABLE IF NOT EXISTS game_discs (id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, "
+                "path TEXT NOT NULL, UNIQUE(game_id,path));"
+                "CREATE TABLE IF NOT EXISTS game_disc_orders (game_id INTEGER NOT NULL, position INTEGER NOT NULL, "
+                "path TEXT NOT NULL, PRIMARY KEY(game_id,position));"
+                "CREATE TRIGGER IF NOT EXISTS remove_game_discs AFTER DELETE ON games "
+                "BEGIN DELETE FROM game_discs WHERE game_id=old.id; END;"
+                "CREATE TRIGGER IF NOT EXISTS remove_game_disc_order AFTER DELETE ON games "
+                "BEGIN DELETE FROM game_disc_orders WHERE game_id=old.id; END;");
         sync_playtime();
     }
     catch (...)
@@ -435,13 +443,31 @@ Library::~Library()
 {
     sqlite3_close(db);
 }
-static Game read_game(sqlite3_stmt* row)
+static std::vector<fs::path> stored_discs(sqlite3* db, std::int64_t id, const char* query)
+{
+    Statement q(db, query);
+    q.number(1, id);
+    std::vector<fs::path> paths;
+    int code;
+    while ((code = sqlite3_step(q.stmt)) == SQLITE_ROW)
+    {
+        paths.emplace_back(reinterpret_cast<const char*>(sqlite3_column_text(q.stmt, 0)));
+    }
+    if (code != SQLITE_DONE)
+    {
+        throw std::runtime_error(sqlite3_errmsg(db));
+    }
+    return paths;
+}
+
+static Game read_game(sqlite3* db, sqlite3_stmt* row)
 {
     auto text = [&](int column)
     {
         return std::string(reinterpret_cast<const char*>(sqlite3_column_text(row, column)));
     };
-    return {sqlite3_column_int64(row, 0),
+    const auto id = sqlite3_column_int64(row, 0);
+    return {id,
             text(1),
             text(2),
             text(3),
@@ -452,7 +478,10 @@ static Game read_game(sqlite3_stmt* row)
             text(8),
             text(9),
             sqlite3_column_int64(row, 10),
-            text(11)};
+            text(11),
+            sqlite3_column_int(row, 12)
+                ? stored_discs(db, id, "SELECT path FROM game_disc_orders WHERE game_id=? ORDER BY position")
+                : std::vector<fs::path>{}};
 }
 bool game_title_less(const Game& a, const Game& b)
 {
@@ -464,12 +493,13 @@ std::vector<Game> Library::games() const
     Statement q(
         db,
         "SELECT id,path,title,system,core,favorite,last_played,save_id,save_name,archive_member,playtime,"
-        "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),'') FROM games ORDER BY title COLLATE NOCASE,id");
+        "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),''),"
+        "exists(SELECT 1 FROM game_disc_orders WHERE game_id=games.id) FROM games ORDER BY title COLLATE NOCASE,id");
     std::vector<Game> result;
     int code;
     while ((code = sqlite3_step(q.stmt)) == SQLITE_ROW)
     {
-        result.push_back(read_game(q.stmt));
+        result.push_back(read_game(db, q.stmt));
     }
     if (code != SQLITE_DONE)
     {
@@ -482,7 +512,8 @@ std::optional<Game> Library::game(std::int64_t id) const
     Statement q(
         db,
         "SELECT id,path,title,system,core,favorite,last_played,save_id,save_name,archive_member,playtime,"
-        "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),'') FROM games WHERE id=?");
+        "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),''),"
+        "exists(SELECT 1 FROM game_disc_orders WHERE game_id=games.id) FROM games WHERE id=?");
     q.number(1, id);
     const int code = sqlite3_step(q.stmt);
     if (code == SQLITE_DONE)
@@ -493,7 +524,7 @@ std::optional<Game> Library::game(std::int64_t id) const
     {
         throw std::runtime_error(sqlite3_errmsg(db));
     }
-    return read_game(q.stmt);
+    return read_game(db, q.stmt);
 }
 Library::AddResult Library::add(Game game)
 {
@@ -578,7 +609,7 @@ Library::AddResult Library::add(Game game)
         throw;
     }
 }
-void Library::update(const Game& game)
+void Library::update(const Game& game, std::span<const fs::path> disc_order)
 {
     validate(game);
     sql(db, "BEGIN IMMEDIATE");
@@ -650,6 +681,21 @@ void Library::update(const Game& game)
         q.number(9, game.id);
         q.finish();
         save_runner_flags(db, game.id, game.runner_flags);
+        if (!disc_order.empty())
+        {
+            Statement clear(db, "DELETE FROM game_disc_orders WHERE game_id=?");
+            clear.number(1, game.id);
+            clear.finish();
+            std::int64_t position = 0;
+            for (const auto& disc : disc_order)
+            {
+                Statement insert(db, "INSERT INTO game_disc_orders(game_id,position,path) VALUES(?,?,?)");
+                insert.number(1, game.id);
+                insert.number(2, position++);
+                insert.text(3, disc.string());
+                insert.finish();
+            }
+        }
         sql(db, "COMMIT");
     }
     catch (...)
@@ -658,6 +704,11 @@ void Library::update(const Game& game)
         throw;
     }
 }
+std::vector<fs::path> Library::added_discs(std::int64_t id) const
+{
+    return stored_discs(db, id, "SELECT path FROM game_discs WHERE game_id=? ORDER BY id");
+}
+
 void Library::set_favorite(std::int64_t id, bool favorite)
 {
     Statement update(db, "UPDATE games SET favorite=? WHERE id=?");

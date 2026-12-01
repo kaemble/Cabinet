@@ -129,7 +129,7 @@ if(CABINET_BUILD_HOME)
   find_package(nlohmann_json REQUIRED)
   find_package(SQLite3 REQUIRED)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-  add_library(cabinet_home STATIC src/library.cpp src/game_process.cpp src/file_browser.cpp src/home.cpp
+  add_library(cabinet_home STATIC src/library.cpp src/game_process.cpp src/disc_playlist.cpp src/file_browser.cpp src/home.cpp
     src/home_actions.cpp src/home_app.cpp src/home_editor.cpp src/home_input.cpp src/home_render.cpp src/text_edit.cpp src/boxart.cpp src/steamgriddb.cpp src/firmware.cpp src/rom_archive.cpp)
   target_compile_features(cabinet_home PUBLIC cxx_std_20)
   target_include_directories(cabinet_home PUBLIC src PRIVATE third_party/libretro)
@@ -250,7 +250,7 @@ if(BUILD_TESTING)
     # Manual only: this temporarily takes over the physical bottom panel.
   endif()
   add_dependencies(runner_integration_test cabinet_test_core)
-  foreach(CASE IN ITEMS async_audio runahead inheritance restart hotkeys confirmations idle_menu timing stats contentless all_options dual_screen frame_time)
+  foreach(CASE IN ITEMS async_audio runahead inheritance restart hotkeys confirmations idle_menu timing stats contentless all_options dual_screen frame_time multi_disc)
     add_test(NAME runner_${CASE} COMMAND runner_integration_test "$<TARGET_FILE:cabinet_test_core>" "${CASE}")
     set_tests_properties(runner_${CASE} PROPERTIES
       ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_VIDEO_DRIVER=dummy;SDL_AUDIODRIVER=dummy" TIMEOUT 45)

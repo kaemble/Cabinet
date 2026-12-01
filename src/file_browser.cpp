@@ -1,5 +1,6 @@
 #include "file_browser.h"
 #include "boxart.h"
+#include "disc_playlist.h"
 #include "library.h"
 #include "rom_archive.h"
 #include <SDL3/SDL.h>
@@ -75,7 +76,7 @@ void FileBrowser::read_folder(const fs::path& path)
     remember_folder(current_purpose, path);
     listing = std::async(
         std::launch::async,
-        [path, images_only = current_purpose == BrowsePurpose::BoxArt]
+        [path, images_only = current_purpose == BrowsePurpose::BoxArt, system = disc_system]
         {
             Listing result;
             try
@@ -88,7 +89,8 @@ void FileBrowser::read_folder(const fs::path& path)
                 for (const auto& entry : fs::directory_iterator(path, fs::directory_options::skip_permission_denied))
                 {
                     std::error_code ec;
-                    if (entry.is_directory(ec) || (entry.is_regular_file(ec) && (!images_only || boxart_image(entry.path()))))
+                    if (entry.is_directory(ec) || (entry.is_regular_file(ec) && (!images_only || boxart_image(entry.path())) &&
+                                                  (system.empty() || disc_playlist::is_image(entry.path(), system))))
                     {
                         result.entries.push_back({entry.path(), entry.is_directory(ec)});
                     }
@@ -116,13 +118,14 @@ void FileBrowser::read_folder(const fs::path& path)
             return result;
         });
 }
-void FileBrowser::start(BrowsePurpose intent, const fs::path& core)
+void FileBrowser::start(BrowsePurpose intent, const fs::path& core, const std::string& system)
 {
     if (browsing)
     {
         return;
     }
     current_purpose = intent;
+    disc_system = intent == BrowsePurpose::Disc ? system : "";
     auto start = folder;
     if (intent == BrowsePurpose::Import)
     {

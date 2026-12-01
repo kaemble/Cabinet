@@ -20,9 +20,14 @@ void Home::start_browse(BrowsePurpose intent)
         const auto& source = locate_from_editor ? draft : *game();
         browser.set_folder(fs::path(source.path).parent_path());
     }
+    else if (intent == BrowsePurpose::Disc)
+    {
+        const auto folder = discs.empty() ? fs::path(draft.path) : discs.back();
+        browser.set_folder(folder.parent_path());
+    }
     stop_text();
     modal = Modal::Browse;
-    browser.start(intent, draft.core);
+    browser.start(intent, draft.core, draft.system);
 }
 void Home::select_system(const std::string& id)
 {
@@ -76,6 +81,10 @@ void Home::import_file(const fs::path& path, bool custom)
     {
         throw std::runtime_error("This file format does not match the selected system.");
     }
+    if (disc_playlist::supports(draft.system) && disc_playlist::is_playlist(draft.path))
+    {
+        disc_playlist::files(draft.path);
+    }
     editing = false;
     dirty = false;
     modal = Modal::Edit;
@@ -94,6 +103,17 @@ void Home::finish_locate(const fs::path& path, const fs::path& member)
     if (locate_from_editor)
     {
         dirty = dirty || draft.path != file || draft.archive_member != archive_member;
+        if (draft.path != file && disc_playlist::is_image(path, draft.system))
+        {
+            for (auto& disc : draft.disc_order)
+            {
+                if (disc == draft.path)
+                {
+                    disc = path;
+                    disc_order_changed = true;
+                }
+            }
+        }
         draft.path = file;
         draft.archive_member = archive_member;
         modal = Modal::Edit;
@@ -142,6 +162,10 @@ void Home::choose_file(const fs::path& path)
     else if (browser.purpose() == BrowsePurpose::Import)
     {
         import_file(path);
+    }
+    else if (browser.purpose() == BrowsePurpose::Disc)
+    {
+        add_disc(path);
     }
     else if (browser.purpose() == BrowsePurpose::Custom)
     {
@@ -210,7 +234,7 @@ void Home::finish_import()
     if (editing)
     {
         parse_runner_flags(draft.runner_flags);
-        library.update(draft);
+        library.update(draft, disc_order_changed ? std::span<const fs::path>(draft.disc_order) : std::span<const fs::path>{});
     }
     else
     {
@@ -356,6 +380,104 @@ void Home::poll_artwork()
     }
 }
 
+void Home::open_discs()
+{
+    discs = draft.disc_order.empty() ? disc_playlist::files(draft.path, library.added_discs(draft.id))
+                                     : draft.disc_order;
+    disc_move_origin.reset();
+    modal = Modal::MultiDisc;
+    choice = 0;
+}
+
+void Home::add_disc(const fs::path& path)
+{
+    const auto disc = fs::canonical(path);
+    if (draft.disc_order.empty() && !disc_playlist::is_playlist(draft.path) &&
+        !disc_playlist::is_image(draft.path, draft.system))
+    {
+        throw std::runtime_error("Link a compatible first disc before adding more discs.");
+    }
+    if (!fs::is_regular_file(disc) || !disc_playlist::is_image(path, draft.system) ||
+        disc.string().find_first_of("\r\n|") != std::string::npos)
+    {
+        throw std::runtime_error("Choose a compatible disc image.");
+    }
+    if (disc_playlist::contains(discs, disc))
+    {
+        throw std::runtime_error("This disc is already listed.");
+    }
+    discs.push_back(disc);
+    stage_discs();
+    modal = Modal::MultiDisc;
+    choice = static_cast<int>(discs.size());
+    notify("Disc added.");
+}
+
+void Home::stage_discs()
+{
+    draft.disc_order = discs;
+    disc_order_changed = true;
+    dirty = true;
+    needs_redraw = true;
+}
+
+bool Home::disc_selected() const
+{
+    return modal == Modal::MultiDisc && choice > 0 && choice <= static_cast<int>(discs.size());
+}
+
+void Home::remove_disc()
+{
+    if (!disc_selected() || disc_move_origin)
+    {
+        return;
+    }
+    if (discs.size() == 1)
+    {
+        notify("Keep at least one disc in the list.");
+        return;
+    }
+    discs.erase(discs.begin() + choice - 1);
+    choice = std::min(choice, static_cast<int>(discs.size()));
+    stage_discs();
+}
+
+void Home::toggle_disc_move()
+{
+    if (!disc_selected() || discs.size() < 2)
+    {
+        return;
+    }
+    if (disc_move_origin)
+    {
+        if (choice != *disc_move_origin)
+        {
+            stage_discs();
+        }
+        disc_move_origin.reset();
+    }
+    else
+    {
+        disc_move_origin = choice;
+    }
+    needs_redraw = true;
+}
+
+void Home::move_disc(int destination)
+{
+    auto from = discs.begin() + choice - 1;
+    auto to = discs.begin() + destination - 1;
+    if (from < to)
+    {
+        std::rotate(from, from + 1, to + 1);
+    }
+    else if (to < from)
+    {
+        std::rotate(to, from, from + 1);
+    }
+    choice = destination;
+}
+
 void Home::edit_game()
 {
     if (!game())
@@ -363,6 +485,7 @@ void Home::edit_game()
         return;
     }
     draft = *game();
+    disc_order_changed = false;
     ++artwork_generation;
     queued_artwork.clear();
     boxart.reset();

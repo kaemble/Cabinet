@@ -54,6 +54,14 @@ struct Session
     std::unique_ptr<VulkanVideo> vulkan;
     bool prefer_vulkan = false;
     bool support_no_game = false;
+    bool multi_disc = false;
+    retro_disk_control_ext_callback disk_control{};
+    struct DiscSwap
+    {
+        unsigned frames_until_insert;
+        std::optional<unsigned> previous_disc;
+    };
+    std::optional<DiscSwap> disc_swap;
     retro_hw_render_callback hw{};
     bool hw_ready = false;
     SDL_PixelFormat texture_format = SDL_PIXELFORMAT_UNKNOWN;

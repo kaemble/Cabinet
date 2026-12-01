@@ -206,6 +206,34 @@ static void contentless_core(const fs::path& root, const std::string& core) {
         "Contentless metadata invented ROM content or lost core title");
 }
 
+static void multi_disc(const fs::path& root, const std::string& core)
+{
+    run(options(root, core, {"--no-audio", "--core-option", "cabinet_test_discs=basic"}), [&]
+    {
+        quit_game(); // Quit occupies the same row when disc switching is disabled.
+        require(!core_read().disc_insertions && !core_read().open_tray_frames, "Disc swap ignored the opt-in flag");
+    });
+    run(options(root, core, {"--no-audio", "--multi-disc", "--core-option", "cabinet_test_discs=disabled"}), quit_game);
+    run(options(root, core, {"--no-audio", "--multi-disc", "--core-option", "cabinet_test_discs=single"}), quit_game);
+    for (const std::string mode : {"basic", "extended"})
+    {
+        run(options(root, core, {"--no-audio", "--multi-disc", "--core-option", "cabinet_test_discs=" + mode}), [&]
+        {
+            const auto boots = core_read().boots;
+            back(); down(6); enter(); down(1); enter();
+            wait_for([&] { return core_read().disc_insertions == 1; }, "Disc selection did not insert another disc");
+            const auto swapped = core_read();
+            require(swapped.disc_index == 1 && !swapped.tray_open && swapped.open_tray_frames > 0,
+                    "The core did not see an open tray before the selected disc was inserted");
+            require(swapped.boots == boots, "Disc swapping restarted the core");
+            back(); down(6); enter(); down(1); enter();
+            wait_for([&] { return core_read().disc_insertions == 2; }, "Failed insertion did not restore the previous disc");
+            require(core_read().disc_index == 1 && !core_read().tray_open, "Recovery left the wrong disc or tray state");
+            back(); down(7); enter(); down(1); enter();
+        });
+    }
+}
+
 static void frame_time_callbacks(const fs::path& root, const std::string& core) {
     {
         Session host; current = &host;
@@ -675,6 +703,7 @@ int main(int argc, char** argv) {
         else if (test == "idle_menu") idle_menu(directory.path, argv[1]);
         else if (test == "timing") timing_stats(directory.path, argv[1]);
         else if (test == "frame_time") frame_time_callbacks(directory.path, argv[1]);
+        else if (test == "multi_disc") multi_disc(directory.path, argv[1]);
         else if (test == "async_audio") async_audio_callbacks(directory.path, argv[1]);
         else if (test == "stats") stats_overlay(directory.path, argv[1], observe);
         else if (test == "restart") renderer_restart(directory.path, argv[1]);

@@ -32,6 +32,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--state-file FILE` | Use an exact save/load slot; mutually exclusive with `--state-dir`. |
 | `--load-state FILE` | Load a state on startup without changing the save destination. |
 | `--paused` | Start in the menu after the first video frame or startup state load. |
+| `--multi-disc` | Show **Select Disc** in the in-game menu when the core provides disk control and reports multiple discs. |
 | `--core-option KEY=VALUE` | Set a core option before initialization; repeat for multiple options. |
 | `--no-audio`, `--volume 0..100` | Disable audio or set volume. |
 | `--menu-shortcut start-select\|l3-r3\|home` | Choose the gamepad menu shortcut. Escape always works. |
@@ -43,6 +44,8 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 Explicit command-line settings override saved preferences. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
 
 With `--force-runahead`, the frame count still comes from your saved settings and defaults to Off. The runner can use software, OpenGL, or Vulkan rendering and requires working save and restore callbacks. Results depend on the core's save-state accuracy.
+
+For a multi-disc game, pass the core's playlist as content with `--rom "/games/My Game.m3u" --multi-disc`. When the game requests another disc, open the in-game menu, choose **Select Disc**, and select the requested disc. The runner resumes the same session and closes the virtual tray after the game has had time to see it open.
 
 ## Audio callbacks
 

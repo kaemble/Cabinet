@@ -2,6 +2,7 @@
 #include "file_browser.h"
 #include "text_edit.h"
 #include "boxart.h"
+#include "disc_playlist.h"
 #include "steamgriddb.h"
 #include <cstdint>
 #include <cstddef>
@@ -28,6 +29,7 @@ class Home
         ApiKey,
         SteamGrid,
         Details,
+        MultiDisc,
         Edit,
         Browse,
         Bios,
@@ -136,6 +138,9 @@ private:
     Modal modal = Modal::None;
     int choice = 0;
     Game draft;
+    std::vector<fs::path> discs;
+    std::optional<int> disc_move_origin;
+    bool disc_order_changed = false;
     bool bios_for_import = false, bios_installed = false;
     std::string bios_system;
     bool editing = false, dirty = false, exit_after_discard = false;
@@ -145,7 +150,7 @@ private:
     int sidebar_tracked = -1;
     float sidebar_view_height = 0;
     SDL_Gamepad* pad = nullptr;
-    std::array<bool, 8> previous{};
+    std::array<bool, 9> previous{};
     bool controller_blocked = true;
     std::uint64_t repeat_at = 0;
     int repeat_direction = 0;
@@ -190,6 +195,13 @@ private:
     void browse_archive(const fs::path& path, BrowsePurpose intent);
     void finish_locate(const fs::path& path, const fs::path& member = {});
     void edit_game();
+    void open_discs();
+    void add_disc(const fs::path& path);
+    void stage_discs();
+    bool disc_selected() const;
+    void remove_disc();
+    void toggle_disc_move();
+    void move_disc(int destination);
     void finish_import();
     void set_system(int direction);
     void stop_text();
@@ -222,11 +234,12 @@ private:
     static bool game_file_missing(const Game& game)
     {
         std::error_code error;
-        return !game.path.empty() && !fs::is_regular_file(game.path, error);
+        return (game.disc_order.empty() || !disc_playlist::supports(game.system)) &&
+               !game.path.empty() && !fs::is_regular_file(game.path, error);
     }
     enum class EditAction
     {
-        Title, System, Core, Favorite, BoxArt, Content, Artwork, RunnerFlags, Locate, Save, Cancel
+        Title, System, Core, Favorite, BoxArt, Content, Artwork, RunnerFlags, Locate, MultiDisc, Save, Cancel
     };
     struct EditRow
     {
