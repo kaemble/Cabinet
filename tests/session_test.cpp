@@ -286,7 +286,8 @@ int main(int argc, char** argv) {
             require(!restored.vsync && restored.vrr && restored.core_options.at("dolphin_main_cpu_thread") == "disabled",
                     "Advanced game settings did not persist");
             require(restored.wii_controller == 2, "Per-game Wii controller not restored");
-            require(restored.confirm_save_states && restored.pause_on_focus_loss && restored.hide_cursor && !restored.home_shortcut &&
+            require(restored.confirm_save_states && restored.pause_on_focus_loss &&
+                    restored.cursor_mode == CursorMode::WhileInactive && !restored.home_shortcut &&
                     !restored.stick_shortcut && !restored.swap_confirm_cancel, "Game profile overrode global Interface settings");
             require(restored.aspect_mode == aspect_ratio::Standard && restored.scaling == 2 && restored.volume == 30 && restored.core_options.at(profile.core_options.resolution_key) == "960x544", "Game settings roundtrip failed");
             restored.scaling = false; restored.aspect_mode = aspect_ratio::Auto; restored.volume = 80;

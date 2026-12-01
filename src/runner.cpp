@@ -1354,7 +1354,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     bool focus_pause_ready = false;
     bool core_has_run = false;
     bool cursor_hidden = false;
-    bool cursor_hiding_enabled = session.frontend.hide_cursor;
+    auto cursor_mode = session.frontend.cursor_mode;
     std::uint64_t cursor_visible_until = SDL_GetTicks() + 5000;
     bool menu_hint_pending = options.show_menu_hint && !options.home_shortcut && !options.stick_shortcut;
     bool load_pending = !options.load_state.empty();
@@ -1583,7 +1583,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 restart->home_shortcut = session.frontend.home_shortcut;
                 restart->swap_confirm_cancel = session.frontend.swap_confirm_cancel;
                 restart->pause_on_focus_loss = session.frontend.pause_on_focus_loss;
-                restart->hide_cursor = session.frontend.hide_cursor;
+                restart->cursor_mode = session.frontend.cursor_mode;
                 restart->confirm_save_states = session.frontend.confirm_save_states;
                 restart->show_stats = session.frontend.show_stats;
                 restart->fast_forward = session.frontend.fast_forward;
@@ -1647,15 +1647,17 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 session.frontend.notify("Could not change fullscreen mode");
             }
         }
-        if (cursor_hiding_enabled != session.frontend.hide_cursor)
+        if (cursor_mode != session.frontend.cursor_mode)
         {
-            cursor_hiding_enabled = session.frontend.hide_cursor;
+            cursor_mode = session.frontend.cursor_mode;
             cursor_visible_until = SDL_GetTicks() + 5000;
         }
-        const bool hide_cursor = session.frontend.hide_cursor && SDL_GetTicks() >= cursor_visible_until &&
-                                 (SDL_GetMouseFocus() == session.window ||
-                                  (session.secondary && SDL_GetMouseFocus() == session.secondary->window)) &&
-                                 session.focused();
+        const auto* mouse_focus = SDL_GetMouseFocus();
+        const bool hide_during_play = cursor_mode == CursorMode::On && !paused;
+        const bool hide_after_idle = cursor_mode == CursorMode::WhileInactive && SDL_GetTicks() >= cursor_visible_until;
+        const bool hide_cursor = (hide_during_play || hide_after_idle) &&
+                                 (mouse_focus == session.window ||
+                                  (session.secondary && mouse_focus == session.secondary->window)) && session.focused();
         if (hide_cursor != cursor_hidden)
         {
             check(hide_cursor ? SDL_HideCursor() : SDL_ShowCursor());
@@ -1765,7 +1767,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 deadline = std::min(deadline, now + 16);
             }
 #endif
-            if (session.frontend.hide_cursor && !cursor_hidden && cursor_visible_until > now)
+            if (cursor_mode == CursorMode::WhileInactive && !cursor_hidden && cursor_visible_until > now)
             {
                 deadline = std::min(deadline, cursor_visible_until);
             }

@@ -1,6 +1,7 @@
 #pragma once
 #include "wii_controller.h"
 #include "aspect_ratio.h"
+#include "cursor_mode.h"
 #include "shader_settings.h"
 #include <map>
 #include <cstdint>
@@ -42,7 +43,8 @@ struct RunnerOptions
     HardwareApi hardware_api = HardwareApi::Automatic;
     bool prefers_vulkan(std::string_view core_name) const;
     bool help = false, paused = false, fullscreen = true;
-    bool pause_on_focus_loss = true, hide_cursor = true;
+    bool pause_on_focus_loss = true;
+    CursorMode cursor_mode = CursorMode::WhileInactive;
     bool confirm_save_states = true;
     bool show_stats = false;
     bool rumble = true;

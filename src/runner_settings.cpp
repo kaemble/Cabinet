@@ -56,7 +56,7 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
     session.frontend.stick_shortcut = options.stick_shortcut;
     session.frontend.home_shortcut = options.home_shortcut;
     session.frontend.pause_on_focus_loss = options.pause_on_focus_loss;
-    session.frontend.hide_cursor = options.hide_cursor;
+    session.frontend.cursor_mode = options.cursor_mode;
     session.frontend.confirm_save_states = options.confirm_save_states;
     session.frontend.show_stats = options.show_stats;
     fs::create_directories(session.system_dir);
@@ -103,7 +103,7 @@ SettingsSnapshot settings_snapshot(const Session& s)
     values.stick_shortcut = ui.stick_shortcut;
     values.home_shortcut = ui.home_shortcut;
     values.pause_on_focus_loss = ui.pause_on_focus_loss;
-    values.hide_cursor = ui.hide_cursor;
+    values.cursor_mode = ui.cursor_mode;
     values.confirm_save_states = ui.confirm_save_states;
     values.show_stats = ui.show_stats;
     values.rumble = ui.rumble_enabled;

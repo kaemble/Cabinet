@@ -2,6 +2,7 @@
 #include <cstdint>
 #include "wii_controller.h"
 #include "aspect_ratio.h"
+#include "cursor_mode.h"
 #include "shader_settings.h"
 #include <SDL3/SDL.h>
 #include <array>
@@ -151,7 +152,8 @@ public:
     int aspect_mode = aspect_ratio::Auto;
     int scaling = 2; // nearest, bilinear, Sharp Bilinear, integer
     bool fullscreen = false, swap_confirm_cancel = false, stick_shortcut = false, home_shortcut = false;
-    bool pause_on_focus_loss = true, hide_cursor = true;
+    bool pause_on_focus_loss = true;
+    CursorMode cursor_mode = CursorMode::WhileInactive;
     bool confirm_save_states = true;
     bool show_stats = false;
     std::string stats_text;

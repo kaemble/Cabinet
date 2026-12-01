@@ -978,8 +978,10 @@ std::vector<std::string> Frontend::rows() const
         return result;
     }
     case Page::Interface:
+    {
+        static constexpr const char* cursor_labels[]{"Off", "While inactive", "On"};
         return {pause_on_focus_loss ? "Pause on focus loss: on" : "Pause on focus loss: off",
-                hide_cursor ? "Hide mouse cursor: on" : "Hide mouse cursor: off",
+                std::string("Hide mouse cursor: ") + cursor_labels[static_cast<int>(cursor_mode)],
                 home_shortcut    ? "Menu: Home / Guide"
                 : stick_shortcut ? "Menu: L3 + R3"
                                  : "Menu: Start + Select/View",
@@ -987,6 +989,7 @@ std::vector<std::string> Frontend::rows() const
                 confirm_save_states ? "Confirm state actions: on" : "Confirm state actions: off",
                 show_stats ? "Show stats: on" : "Show stats: off",
                 "Back"};
+    }
     case Page::Audio:
         return {"Volume: " + std::to_string(volume) + "%", "Back"};
     case Page::Confirm:
@@ -1252,6 +1255,12 @@ void Frontend::adjust(int direction)
     else if (page == Page::Audio && selected == 0)
     {
         volume = std::clamp(volume + direction * 10, 0, 100);
+    }
+    else if (page == Page::Interface && selected == 1)
+    {
+        // The menu shows modes in descending config-value order.
+        const int count = static_cast<int>(CursorMode::Count);
+        cursor_mode = static_cast<CursorMode>((static_cast<int>(cursor_mode) - direction + count) % count);
     }
     else if (page == Page::Advanced && selected < 2)
     {
@@ -1593,7 +1602,7 @@ void Frontend::activate()
         }
         else if (selected == 1)
         {
-            hide_cursor = !hide_cursor;
+            adjust(1);
         }
         else if (selected == 2)
         {
@@ -2047,7 +2056,7 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
         else if (page == Page::Interface)
         {
             description = (selected == 0)   ? "Pause when game window loses focus"
-                          : (selected == 1) ? "Hide the pointer while inactive"
+                          : (selected == 1) ? "Hide during gameplay or after five seconds of mouse inactivity"
                           : (selected == 2) ? "Choose how to open the in-game menu"
                           : (selected == 3) ? "Swap the gamepad buttons for menu confirm and cancel"
                           : (selected == 4) ? "Ask before loading or overwriting a save state, including hotkeys"

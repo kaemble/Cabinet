@@ -22,6 +22,10 @@ void settings_store::read_global(RunnerOptions& result)
         {
             result.volume = value;
         }
+        if (key == "hide_cursor" && value >= 0 && value < static_cast<int>(CursorMode::Count))
+        {
+            result.cursor_mode = static_cast<CursorMode>(value);
+        }
         if (value != 0 && value != 1)
         {
             continue;
@@ -33,10 +37,6 @@ void settings_store::read_global(RunnerOptions& result)
         if (key == "pause_on_focus_loss")
         {
             result.pause_on_focus_loss = value != 0;
-        }
-        if (key == "hide_cursor")
-        {
-            result.hide_cursor = value != 0;
         }
         if (key == "show_stats")
         {
@@ -300,7 +300,8 @@ void settings_store::write_global(const fs::path& config, const SettingsSnapshot
         settings << "swap_confirm_cancel " << snapshot.values.swap_confirm_cancel << "\nstick_shortcut "
                  << snapshot.values.stick_shortcut << "\nhome_shortcut " << snapshot.values.home_shortcut
                  << "\npause_on_focus_loss " << snapshot.values.pause_on_focus_loss << "\nhide_cursor "
-                 << snapshot.values.hide_cursor << "\nconfirm_save_states " << snapshot.values.confirm_save_states
+                 << static_cast<int>(snapshot.values.cursor_mode)
+                 << "\nconfirm_save_states " << snapshot.values.confirm_save_states
                  << "\nshow_stats " << snapshot.values.show_stats << '\n';
         settings.close();
         if (!settings)

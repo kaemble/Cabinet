@@ -101,9 +101,19 @@ int main() {
         require(!parse({"--rom", "game.gbc", "--core", "core.so", "--data-dir", profile.string(), "--windowed"}).fullscreen,
                 "Explicit windowed option ignored");
         const auto interface_options = parse({"--rom", "game.gbc", "--core", "core.so", "--data-dir", profile.string()});
-        require(!interface_options.pause_on_focus_loss && interface_options.hide_cursor, "Interface preferences not loaded");
+        require(!interface_options.pause_on_focus_loss && interface_options.cursor_mode == CursorMode::WhileInactive,
+                "Interface preferences not loaded");
         require(!interface_options.confirm_save_states, "Global confirmation preference not loaded");
         require(interface_options.show_stats, "Global stats preference not loaded");
+        for (const auto mode : {CursorMode::On, CursorMode::Off, CursorMode::WhileInactive})
+        {
+            SettingsSnapshot snapshot;
+            snapshot.values = interface_options;
+            snapshot.values.cursor_mode = mode;
+            settings_store::write_global(profile / "config", snapshot);
+            const auto restored = parse({"--rom", "game.gbc", "--core", "core.so", "--data-dir", profile.string()});
+            require(restored.cursor_mode == mode, "Cursor mode did not persist");
+        }
         std::filesystem::create_directories(profile / "config/video");
         { std::ofstream video(profile / "config/video/n64.conf");
           video << "fullscreen 0\naspect_ratio 4\nscaling 1\nresolution \"mupen64plus-43screensize\" \"1920x1440\"\n"; }
