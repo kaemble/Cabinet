@@ -438,7 +438,7 @@ void Home::draw()
     }
     if (modal == Modal::None || modal == Modal::Menu)
     {
-        prompts.push_back({pad ? "" : "keyboard_escape", pad ? "Start: Menu" : "Menu", 10});
+        prompts.push_back({pad ? "controller_start" : "keyboard_escape", "Menu", 10});
     }
     if (modal == Modal::Browse)
     {
@@ -461,7 +461,7 @@ void Home::draw()
     else if (disc_selected() && discs.size() > 1)
     {
         prompts.push_back({pad ? "controller_buttons_north" : "keyboard_delete", "Remove", 11});
-        prompts.push_back({pad ? "controller_buttons_west" : "", pad ? "Move" : "M: Move", 12});
+        prompts.push_back({pad ? "controller_buttons_west" : "keyboard_m", "Move", 12});
     }
     prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_south" : "controller_buttons_east")
                           : "keyboard_escape",

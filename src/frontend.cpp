@@ -2078,14 +2078,14 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
         }
         if (page == Page::Shaders && !shader_move)
         {
-            prompts.push_back({pad ? "controller_buttons_north" : "", pad ? "Sort" : "S: Sort", -7});
+            prompts.push_back({pad ? "controller_buttons_north" : "keyboard_s", "Sort", -7});
         }
         if (shader_row)
         {
             if (!shader_move)
             {
                 prompts.push_back({pad ? "controller_dpad_horizontal" : "keyboard_arrows_horizontal", "Toggle", -5});
-                prompts.push_back({pad ? "controller_buttons_west" : "", pad ? "Move" : "M: Move", -6});
+                prompts.push_back({pad ? "controller_buttons_west" : "keyboard_m", "Move", -6});
             }
             else
             {
