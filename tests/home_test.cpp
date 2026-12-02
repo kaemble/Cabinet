@@ -77,12 +77,14 @@ static int check_details_artwork(SDL_Renderer* renderer, float aspect_ratio)
     require(std::abs(art_top - dialog_top - padding - (slot_size - art_height) / 2) <= 2 &&
                 std::abs(dialog_right - art_right - padding - (slot_size - art_width) / 2) <= 2,
             "Artwork must be centered in its square slot");
-    int dialog_bottom = image->h - 1;
-    while (dialog_bottom > action_top && shade(x, dialog_bottom) != 32)
+    const int gutter_x = dialog_right - dialog_width + 1;
+    int dialog_bottom = dialog_top;
+    while (dialog_bottom < image->h && shade(gutter_x, dialog_bottom) == 32)
     {
-        --dialog_bottom;
+        ++dialog_bottom;
     }
-    return dialog_bottom + 1 - dialog_top;
+    require(dialog_bottom > action_top, "Details dialog gutter ended before the actions");
+    return dialog_bottom - dialog_top;
 }
 
 static int check_dialog_size(SDL_Renderer* renderer, int max_height = 0)

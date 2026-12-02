@@ -363,7 +363,7 @@ void Home::poll_artwork()
                         modal = Modal::Edit;
                         choice = edit_index(EditAction::Artwork);
                     }
-                    notify("SteamGridDB artwork selected. Save to keep it.");
+                    logger.write(HomeLogLevel::Info, "SteamGridDB artwork selected"); 
                 }
                 catch (const std::exception& error)
                 {

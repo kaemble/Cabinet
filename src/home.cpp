@@ -21,7 +21,7 @@ Home::Home(SDL_Window* window, SDL_Renderer* renderer, const fs::path& data, std
     refilter();
     if (!discover())
     {
-        notify("Controller not detected. Keyboard and mouse are ready.");
+        logger.write(HomeLogLevel::Info, "Controller not detected");
     }
     logger.write(HomeLogLevel::Debug, "Library data: " + data_dir);
     logger.write(HomeLogLevel::Debug, "Runner executable: " + this->executable);
