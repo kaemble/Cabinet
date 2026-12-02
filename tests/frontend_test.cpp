@@ -527,6 +527,12 @@ static void tests() {
         require(ui.resolution_index == 0, "Resolution decrease ignored");
         key(ui, SDL_SCANCODE_LEFT);
         require(ui.resolution_index == 0, "Resolution underflow");
+        key(ui, SDL_SCANCODE_DOWN);
+        key(ui, SDL_SCANCODE_DOWN);
+        key(ui, SDL_SCANCODE_RETURN);
+        require(ui.page == Page::Shaders, "Resolution row displaced the Shaders action");
+        key(ui, SDL_SCANCODE_ESCAPE);
+        require(ui.page == Page::Video && ui.selected == 4, "Shaders Back lost its selection with resolution available");
         ui.page = Page::Audio; ui.selected = 0;
         for (int i = 0; i < 20; ++i) key(ui, SDL_SCANCODE_LEFT);
         require(ui.volume == 0, "Volume must clamp at zero");

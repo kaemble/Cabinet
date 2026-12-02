@@ -206,7 +206,7 @@ bool Frontend::mouse_event(const SDL_Event& e)
         // Clamp rather than wrap when scrolling through a long binding list.
         if (!shader_move)
         {
-            selected = std::clamp(selected - steps, 0, static_cast<int>(rows().size()) - 1);
+            selected = std::clamp(selected - steps, 0, row_count() - 1);
         }
     }
     else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)
@@ -776,6 +776,107 @@ void Frontend::set_discs(std::vector<std::string> labels, std::optional<unsigned
     inserted_disc = inserted;
 }
 
+std::vector<Frontend::SettingRow> Frontend::settings_rows() const
+{
+    const SettingRow back_row{SettingAction::Back, "Back", "Return to Configuration"};
+    switch (page)
+    {
+    case Page::Video:
+    {
+        static constexpr std::array scaling_names{"Nearest neighbor", "Bilinear", "Sharp Bilinear", "Integer"};
+        const auto* scaling_name = (scaling >= 0 && scaling < static_cast<int>(scaling_names.size()))
+                                       ? scaling_names[scaling] : scaling_names.front();
+        std::vector<SettingRow> result{
+            {SettingAction::Fullscreen, fullscreen ? "Fullscreen: on" : "Fullscreen: off",
+             "Toggle fullscreen for this session"},
+            {SettingAction::Scaling, std::string("Scaling: ") + scaling_name,
+             "Choose nearest, Bilinear, Sharp Bilinear, or Integer scaling"}};
+        if (!resolution_values.empty())
+        {
+            result.push_back({SettingAction::Resolution,
+                              "Internal resolution: " + resolution_values[resolution_index] +
+                                  (resolution_needs_restart ? " (restart required)" : ""),
+                              resolution_needs_restart ? "Left / Right: resolution. Restart game to apply it."
+                                                       : "Left / Right: resolution. Applies when gameplay resumes."});
+        }
+        result.push_back({SettingAction::AspectRatio, std::string("Aspect ratio: ") + aspect_ratio::name(aspect_mode),
+                          "Choose Auto, 16:9, 4:3, 8:7, or Stretch to fit"});
+        result.push_back({SettingAction::Shaders, "Shaders", "Configure the game image shader stack"});
+        result.push_back(back_row);
+        return result;
+    }
+    case Page::Advanced:
+    {
+        std::vector<SettingRow> result{
+            {SettingAction::Vrr, vrr ? "VRR: on" : "VRR: off",
+             "Use native content pacing on a display with VRR enabled. Requires VSync on."},
+            {SettingAction::Vsync, vsync ? "VSync: on" : "VSync: off",
+             "Synchronize presentation to the display. Fast-forward temporarily overrides this."}};
+        if (runahead_available)
+        {
+            const std::string value = runahead_frames
+                                          ? std::to_string(runahead_frames) + (runahead_frames == 1 ? " frame" : " frames")
+                                          : "off";
+            result.push_back({SettingAction::RunAhead, "Run-ahead: " + value,
+                              "Reduce input latency by running ahead up to three frames. Requires more processing power."});
+        }
+        for (int index : visible_core_choices())
+        {
+            const auto& option = core_choices[index];
+            result.push_back({SettingAction::CoreChoice,
+                              option.name + ": " + option.labels[option.index] +
+                                  (option.restart_required ? " (restart required)" : ""),
+                              option.description, index});
+        }
+        result.push_back({SettingAction::MoreCoreOptions, "More Core options", "Browse all options provided by the core"});
+        result.push_back(back_row);
+        return result;
+    }
+    case Page::Controls:
+    {
+        std::vector<SettingRow> result{
+            {SettingAction::GamepadBindings, "Gamepad bindings", "Change this system's gamepad bindings"},
+            {SettingAction::KeyboardBindings, "Keyboard bindings", "Change this system's keyboard bindings"},
+            {SettingAction::Hotkeys, "Hotkeys", "Configure save, load, and hold-to-fast-forward hotkeys"},
+            {SettingAction::Rumble, rumble_enabled ? "Rumble: on" : "Rumble: off",
+             "Enable controller vibration when supported"}};
+        if (bindings.system() == "wii")
+        {
+            result.insert(result.begin(),
+                          {SettingAction::WiiController,
+                           std::string("Controller: ") + wii_controller::labels[wii_controller],
+                           "Choose the controller emulated by Dolphin"});
+        }
+        if (bindings.has_analog_input())
+        {
+            result.push_back({SettingAction::StickDeadzone, "Analog stick deadzone: " + std::to_string(stick_deadzone) + "%",
+                              "Left / Right: adjust analog stick deadzone in 1% steps (0-30%)"});
+            result.push_back({SettingAction::TriggerDeadzone, "Trigger deadzone: " + std::to_string(trigger_deadzone) + "%",
+                              "Left / Right: adjust trigger deadzone in 1% steps (0-30%)"});
+        }
+        result.push_back({SettingAction::RestoreBindings, "Restore system defaults",
+                          "Restore this system's default bindings and deadzones"});
+        result.push_back(back_row);
+        return result;
+    }
+    default:
+        return {};
+    }
+}
+
+int Frontend::setting_row_index(SettingAction action) const
+{
+    const auto entries = settings_rows();
+    const auto row = std::ranges::find(entries, action, &SettingRow::action);
+    return row == entries.end() ? 0 : static_cast<int>(row - entries.begin());
+}
+
+int Frontend::row_count() const
+{
+    const auto entries = settings_rows();
+    return static_cast<int>(entries.empty() ? rows().size() : entries.size());
+}
+
 std::vector<std::string> Frontend::rows() const
 {
     switch (page)
@@ -804,25 +905,6 @@ std::vector<std::string> Frontend::rows() const
         return {
             "Input", "Video", "Audio", "Advanced", game_config ? "Reset to inherited settings" : "Create game config",
             "Back"};
-    case Page::Advanced:
-    {
-        std::vector<std::string> result{std::string("VRR: ") + (vrr ? "on" : "off"),
-                                        std::string("VSync: ") + (vsync ? "on" : "off")};
-        if (runahead_available)
-        {
-            result.push_back("Run-ahead: " + (runahead_frames == 0 ? std::string("off")
-                                             : std::to_string(runahead_frames) + (runahead_frames == 1 ? " frame" : " frames")));
-        }
-        for (int index : visible_core_choices())
-        {
-            const auto& option = core_choices[index];
-            result.push_back(option.name + ": " + option.labels[option.index] +
-                             (option.restart_required ? " (restart required)" : ""));
-        }
-        result.push_back("More Core options");
-        result.push_back("Back");
-        return result;
-    }
     case Page::CoreOptions:
     {
         std::vector<std::string> result;
@@ -843,25 +925,6 @@ std::vector<std::string> Frontend::rows() const
             {
                 result.push_back(option->labels[i] + ((i == option->index) ? " (current)" : ""));
             }
-        }
-        result.push_back("Back");
-        return result;
-    }
-    case Page::Controls:
-    {
-        std::vector<std::string> result{"Gamepad bindings",
-                                        "Keyboard bindings",
-                                        "Hotkeys",
-                                        std::string("Rumble: ") + (rumble_enabled ? "on" : "off")};
-        if (bindings.has_analog_input())
-        {
-            result.push_back("Analog stick deadzone: " + std::to_string(stick_deadzone) + "%");
-            result.push_back("Trigger deadzone: " + std::to_string(trigger_deadzone) + "%");
-        }
-        result.push_back("Restore system defaults");
-        if (bindings.system() == "wii")
-        {
-            result.insert(result.begin(), std::string("Controller: ") + wii_controller::labels[wii_controller]);
         }
         result.push_back("Back");
         return result;
@@ -916,23 +979,6 @@ std::vector<std::string> Frontend::rows() const
             }
             result.push_back(binding.name + ": " + source);
         }
-        result.push_back("Back");
-        return result;
-    }
-    case Page::Video:
-    {
-        std::vector<std::string> result{fullscreen ? "Fullscreen: on" : "Fullscreen: off",
-                                        std::string("Scaling: ") + ((scaling == 3)   ? "Integer"
-                                                                    : (scaling == 2) ? "Sharp Bilinear"
-                                                                    : (scaling == 1) ? "Bilinear"
-                                                                                     : "Nearest neighbor")};
-        if (!resolution_values.empty())
-        {
-            result.push_back("Internal resolution: " + resolution_values[resolution_index] +
-                             (resolution_needs_restart ? " (restart required)" : ""));
-        }
-        result.push_back(std::string("Aspect ratio: ") + aspect_ratio::name(aspect_mode));
-        result.push_back("Shaders");
         result.push_back("Back");
         return result;
     }
@@ -1005,7 +1051,7 @@ void Frontend::navigate(int direction)
         selected = shaders.move(selected, direction);
         return;
     }
-    int count = static_cast<int>(rows().size());
+    const int count = row_count();
     if (count)
     {
         selected = (selected + direction + count) % count;
@@ -1124,7 +1170,7 @@ void Frontend::back()
     else if (page == Page::Shaders)
     {
         page = Page::Video;
-        selected = resolution_values.empty() ? 3 : 4;
+        selected = setting_row_index(SettingAction::Shaders);
         blocked = true;
     }
     else if (page == Page::CoreOptionValues)
@@ -1136,7 +1182,7 @@ void Frontend::back()
     else if (page == Page::CoreOptions)
     {
         page = Page::Advanced;
-        selected = 2 + static_cast<int>(runahead_available) + visible_core_choices().size();
+        selected = setting_row_index(SettingAction::MoreCoreOptions);
         blocked = true;
     }
     else if (page == Page::Hotkeys)
@@ -1149,7 +1195,7 @@ void Frontend::back()
         else
         {
             page = Page::Controls;
-            selected = 2 + (bindings.system() == "wii" ? 1 : 0);
+            selected = setting_row_index(SettingAction::Hotkeys);
             blocked = true;
         }
     }
@@ -1163,7 +1209,8 @@ void Frontend::back()
         else
         {
             page = Page::Controls;
-            selected = (binding_keyboard ? 1 : 0) + (bindings.system() == "wii" ? 1 : 0);
+            selected = setting_row_index(binding_keyboard ? SettingAction::KeyboardBindings
+                                                           : SettingAction::GamepadBindings);
             blocked = true;
         }
     }
@@ -1196,11 +1243,63 @@ void Frontend::back()
         blocked = true;
     }
 }
-int Frontend::controls_row() const
+void Frontend::adjust_setting(const SettingRow& row, int direction)
 {
-    const int row = selected - (bindings.system() == "wii" ? 1 : 0);
-    return (row >= 4 && !bindings.has_analog_input()) ? row + 2 : row;
+    switch (row.action)
+    {
+    case SettingAction::Fullscreen:
+        fullscreen = !fullscreen;
+        break;
+    case SettingAction::Scaling:
+        scaling = (scaling + direction + 4) % 4;
+        break;
+    case SettingAction::Resolution:
+    {
+        const int next = std::clamp(resolution_index + direction, 0, static_cast<int>(resolution_values.size()) - 1);
+        if (next != resolution_index)
+        {
+            resolution_index = next;
+            mark_core_settings_changed();
+        }
+        break;
+    }
+    case SettingAction::AspectRatio:
+        aspect_mode = (aspect_mode + direction + aspect_ratio::Count) % aspect_ratio::Count;
+        break;
+    case SettingAction::Vrr:
+        vrr = !vrr;
+        break;
+    case SettingAction::Vsync:
+        vsync = !vsync;
+        break;
+    case SettingAction::RunAhead:
+        cycle_runahead(direction);
+        break;
+    case SettingAction::CoreChoice:
+        cycle_core_choice(row.option_index, direction);
+        break;
+    case SettingAction::WiiController:
+        wii_controller = (wii_controller + direction + wii_controller::count) % wii_controller::count;
+        bindings.select_wii_controller(wii_controller);
+        break;
+    case SettingAction::Rumble:
+        rumble_enabled = !rumble_enabled;
+        if (!rumble_enabled)
+        {
+            stop_rumble();
+        }
+        break;
+    case SettingAction::StickDeadzone:
+        stick_deadzone = std::clamp(stick_deadzone + direction, 0, 30);
+        break;
+    case SettingAction::TriggerDeadzone:
+        trigger_deadzone = std::clamp(trigger_deadzone + direction, 0, 30);
+        break;
+    default:
+        break;
+    }
 }
+
 void Frontend::adjust(int direction)
 {
     if (page == Page::Shaders)
@@ -1215,44 +1314,16 @@ void Frontend::adjust(int direction)
         value = std::clamp(value + direction * parameter.step, parameter.minimum, parameter.maximum);
         return;
     }
-    if (page == Page::Controls)
+    const auto entries = settings_rows();
+    if (!entries.empty())
     {
-        const int row = controls_row();
-        if (row == 4 || row == 5)
+        if (selected >= 0 && selected < static_cast<int>(entries.size()))
         {
-            auto& deadzone = (row == 4) ? stick_deadzone : trigger_deadzone;
-            deadzone = std::clamp(deadzone + direction, 0, 30);
-            return;
+            adjust_setting(entries[selected], direction);
         }
-    }
-    if (page == Page::Controls && selected == 3 + (bindings.system() == "wii" ? 1 : 0))
-    {
-        activate();
         return;
     }
-    if (page == Page::Video && selected == 2 && !resolution_values.empty())
-    {
-        const int previous_index = resolution_index;
-        resolution_index = std::clamp(resolution_index + direction, 0, static_cast<int>(resolution_values.size()) - 1);
-        if (resolution_index != previous_index)
-        {
-            mark_core_settings_changed();
-        }
-    }
-    else if (page == Page::Video && selected == 1)
-    {
-        scaling = (scaling + direction + 4) % 4;
-    }
-    else if (page == Page::Video && selected == (resolution_values.empty() ? 2 : 3))
-    {
-        aspect_mode = (aspect_mode + direction + aspect_ratio::Count) % aspect_ratio::Count;
-    }
-    else if (page == Page::Controls && bindings.system() == "wii" && selected == 0)
-    {
-        wii_controller = (wii_controller + direction + wii_controller::count) % wii_controller::count;
-        bindings.select_wii_controller(wii_controller);
-    }
-    else if (page == Page::Audio && selected == 0)
+    if (page == Page::Audio && selected == 0)
     {
         volume = std::clamp(volume + direction * 10, 0, 100);
     }
@@ -1262,25 +1333,7 @@ void Frontend::adjust(int direction)
         const int count = static_cast<int>(CursorMode::Count);
         cursor_mode = static_cast<CursorMode>((static_cast<int>(cursor_mode) - direction + count) % count);
     }
-    else if (page == Page::Advanced && selected < 2)
-    {
-        activate();
-    }
-    else if (page == Page::Advanced && runahead_available && selected == 2)
-    {
-        cycle_runahead(direction);
-    }
-    else if (page == Page::Advanced)
-    {
-        const auto choices = visible_core_choices();
-        const int row = selected - 2 - static_cast<int>(runahead_available);
-        if (row >= 0 && row < static_cast<int>(choices.size()))
-        {
-            cycle_core_choice(choices[row], direction);
-        }
-    }
-    else if ((page == Page::Video && (selected < 2 || selected == (resolution_values.empty() ? 2 : 3))) ||
-             (page == Page::Interface && selected < 6))
+    else if (page == Page::Interface && selected < 6)
     {
         activate();
     }
@@ -1417,39 +1470,63 @@ void Frontend::activate()
             blocked = true;
         }
         break;
+    case Page::Video:
     case Page::Advanced:
-        if (selected == 0)
+    case Page::Controls:
+    {
+        const auto entries = settings_rows();
+        if (selected < 0 || selected >= static_cast<int>(entries.size()))
         {
-            vrr = !vrr;
+            back();
+            break;
         }
-        else if (selected == 1)
+        const auto& row = entries[selected];
+        switch (row.action)
         {
-            vsync = !vsync;
+        case SettingAction::Resolution:
+        {
+            const int next = (resolution_index + 1) % resolution_values.size();
+            if (next != resolution_index)
+            {
+                resolution_index = next;
+                mark_core_settings_changed();
+            }
+            break;
         }
-        else if (runahead_available && selected == 2)
-        {
-            cycle_runahead(1);
-        }
-        else
-        {
-            const auto choices = visible_core_choices();
-            const int row = selected - 2 - static_cast<int>(runahead_available);
-            if (row >= 0 && row < static_cast<int>(choices.size()))
-            {
-                cycle_core_choice(choices[row], 1);
-            }
-            else if (row == static_cast<int>(choices.size()))
-            {
-                page = Page::CoreOptions;
-                selected = 0;
-                blocked = true;
-            }
-            else
-            {
-                back();
-            }
+        case SettingAction::Shaders:
+            page = Page::Shaders;
+            selected = 0;
+            blocked = true;
+            break;
+        case SettingAction::MoreCoreOptions:
+            page = Page::CoreOptions;
+            selected = 0;
+            blocked = true;
+            break;
+        case SettingAction::GamepadBindings:
+        case SettingAction::KeyboardBindings:
+            binding_keyboard = row.action == SettingAction::KeyboardBindings;
+            page = Page::Bindings;
+            selected = 0;
+            blocked = true;
+            break;
+        case SettingAction::Hotkeys:
+            page = Page::Hotkeys;
+            selected = 0;
+            blocked = true;
+            break;
+        case SettingAction::RestoreBindings:
+            confirm(Action::RestoreBindings);
+            break;
+        case SettingAction::Back:
+            back();
+            break;
+        default:
+            adjust_setting(row, 1);
+            break;
         }
         break;
+    }
     case Page::CoreOptions:
     {
         const auto options = visible_all_core_options();
@@ -1507,49 +1584,6 @@ void Frontend::activate()
         selected = return_selection;
         blocked = true;
         break;
-    case Page::Controls:
-    {
-        const int row = controls_row();
-        if (row < 0)
-        {
-            wii_controller = (wii_controller + 1) % wii_controller::count;
-            bindings.select_wii_controller(wii_controller);
-        }
-        else if (row < 2)
-        {
-            binding_keyboard = row == 1;
-            page = Page::Bindings;
-            selected = 0;
-            blocked = true;
-        }
-        else if (row == 2)
-        {
-            page = Page::Hotkeys;
-            selected = 0;
-            blocked = true;
-        }
-        else if (row == 3)
-        {
-            rumble_enabled = !rumble_enabled;
-            if (!rumble_enabled)
-            {
-                stop_rumble();
-            }
-        }
-        else if (row == 4 || row == 5)
-        {
-            adjust(1);
-        }
-        else if (row == 6)
-        {
-            confirm(Action::RestoreBindings);
-        }
-        else
-        {
-            back();
-        }
-        break;
-    }
     case Page::Hotkeys:
     case Page::Bindings:
         if (selected == static_cast<int>(((page == Page::Hotkeys) ? hotkeys : bindings).rows().size()))
@@ -1560,39 +1594,6 @@ void Frontend::activate()
         {
             capturing = true;
             blocked = true;
-        }
-        break;
-    case Page::Video:
-        if (selected == 0)
-        {
-            fullscreen = !fullscreen;
-        }
-        else if (selected == 1)
-        {
-            scaling = (scaling + 1) % 4;
-        }
-        else if (selected == 2 && !resolution_values.empty())
-        {
-            const int previous_index = resolution_index;
-            resolution_index = (resolution_index + 1) % resolution_values.size();
-            if (resolution_index != previous_index)
-            {
-                mark_core_settings_changed();
-            }
-        }
-        else if (selected == (resolution_values.empty() ? 2 : 3))
-        {
-            aspect_mode = (aspect_mode + 1) % aspect_ratio::Count;
-        }
-        else if (selected == (resolution_values.empty() ? 3 : 4))
-        {
-            page = Page::Shaders;
-            selected = 0;
-            blocked = true;
-        }
-        else
-        {
-            back();
         }
         break;
     case Page::Interface:
@@ -1731,18 +1732,29 @@ Frontend::MenuAppearance Frontend::menu_appearance(std::uint64_t now) const
                               bindings.system(),
                               (now < notice_until) ? notice : "",
                               show_stats ? stats_text : "",
-                              rows(),
+                              {},
+                              {},
                               {}};
+    auto entries = settings_rows();
+    if (entries.empty())
+    {
+        appearance.items = rows();
+    }
+    else
+    {
+        if (selected >= 0 && selected < static_cast<int>(entries.size()))
+        {
+            appearance.setting_description = entries[selected].description;
+        }
+        appearance.items.reserve(entries.size());
+        for (auto& row : entries)
+        {
+            appearance.items.push_back(std::move(row.label));
+        }
+    }
     if (page == Page::Shaders)
     {
         appearance.descriptions.push_back(shader_move ? "moving" : "idle");
-    }
-    if (page == Page::Advanced)
-    {
-        for (const auto& choice : core_choices)
-        {
-            appearance.descriptions.push_back(choice.description);
-        }
     }
     if (page == Page::CoreOptionValues)
     {
@@ -1916,7 +1928,7 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
             menu_text(left, y, items[i], body, inactive ? SDL_Color{112, 112, 112, 255} : (i == selected) ? white : gray,
                       w - left - margin);
         }
-        std::string description;
+        std::string description = presented_menu->setting_description;
         if (page == Page::Main)
         {
             const std::array<const char*, 7> descriptions{"Continue playing",
@@ -1968,45 +1980,6 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
                 description = option->description;
             }
         }
-        else if (page == Page::Advanced)
-        {
-            if (selected == 0)
-            {
-                description = "Use native content pacing on a display with VRR enabled. Requires VSync on.";
-            }
-            else if (selected == 1)
-            {
-                description = "Synchronize presentation to the display. Fast-forward temporarily overrides this.";
-            }
-            else if (runahead_available && selected == 2)
-            {
-                description = "Reduce input latency by running ahead up to three frames. Requires more processing power.";
-            }
-            else
-            {
-                const auto choices = visible_core_choices();
-                const int row = selected - 2 - static_cast<int>(runahead_available);
-                description = (row >= 0 && row < static_cast<int>(choices.size()))
-                                  ? core_choices[choices[row]].description
-                              : (row == static_cast<int>(choices.size())) ? "Browse all options provided by the core"
-                                                                          : "Return to Configuration";
-            }
-        }
-        else if (page == Page::Controls)
-        {
-            const std::array<const char*, 8> descriptions{
-                "Change this system's gamepad bindings",
-                "Change this system's keyboard bindings",
-                "Configure save, load, and hold-to-fast-forward hotkeys",
-                "Enable controller vibration when supported",
-                "Left / Right: adjust analog stick deadzone in 1% steps (0-30%)",
-                "Left / Right: adjust trigger deadzone in 1% steps (0-30%)",
-                "Restore this system's default bindings and deadzones",
-                "Return to Configuration"};
-            description = (bindings.system() == "wii" && selected == 0)
-                              ? "Choose the controller emulated by Dolphin"
-                              : descriptions[std::clamp(controls_row(), 0, 7)];
-        }
         else if (page == Page::Hotkeys)
         {
             description =
@@ -2038,20 +2011,6 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
         else if (page == Page::ShaderParameterValues)
         {
             description = shader_parameters()[shader_parameter].description;
-        }
-        else if (page == Page::Video)
-        {
-            const std::array<const char*, 3> descriptions{
-                "Toggle fullscreen for this session", "Choose nearest, Bilinear, Sharp Bilinear, or Integer scaling",
-                "Return to Configuration"};
-            description = (selected == (resolution_values.empty() ? 3 : 4)) ? "Configure the game image shader stack"
-                          : (selected == (resolution_values.empty() ? 4 : 5)) ? "Return to Configuration"
-                          : (selected == (resolution_values.empty() ? 2 : 3))
-                              ? "Choose Auto, 16:9, 4:3, 8:7, or Stretch to fit"
-                          : (selected == 2 && !resolution_values.empty())
-                              ? (resolution_needs_restart ? "Left / Right: resolution. Restart game to apply it."
-                                                          : "Left / Right: resolution. Applies when gameplay resumes.")
-                              : descriptions[std::clamp(selected, 0, 2)];
         }
         else if (page == Page::Interface)
         {

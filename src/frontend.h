@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <optional>
 #include <utility>
@@ -173,7 +174,7 @@ private:
         int selected;
         bool controller, swapped, keyboard, capturing, can_save, has_save, game_config;
         Action confirmation;
-        std::string title, system, notice, stats;
+        std::string title, system, notice, stats, setting_description;
         std::vector<std::string> items, descriptions;
         bool operator==(const MenuAppearance&) const = default;
     };
@@ -232,9 +233,41 @@ private:
     void activate();
     void back();
     void adjust(int direction);
-    int controls_row() const;
+    enum class SettingAction
+    {
+        Fullscreen,
+        Scaling,
+        Resolution,
+        AspectRatio,
+        Shaders,
+        Vrr,
+        Vsync,
+        RunAhead,
+        CoreChoice,
+        MoreCoreOptions,
+        WiiController,
+        GamepadBindings,
+        KeyboardBindings,
+        Hotkeys,
+        Rumble,
+        StickDeadzone,
+        TriggerDeadzone,
+        RestoreBindings,
+        Back
+    };
+    struct SettingRow
+    {
+        SettingAction action;
+        std::string label;
+        std::string_view description;
+        int option_index = 0;
+    };
+    std::vector<SettingRow> settings_rows() const;
+    int setting_row_index(SettingAction action) const;
+    void adjust_setting(const SettingRow& row, int direction);
     void confirm(Action action);
     void request_state(Action action);
     std::vector<std::string> rows() const;
+    int row_count() const;
     std::string label(SDL_GamepadButton button) const;
 };
