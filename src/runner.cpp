@@ -1787,26 +1787,25 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             session.bottom_presentation.reset_shaders();
         }
         check(SDL_RenderClear(session.renderer));
+        int output_w = 0, output_h = 0;
+        check(SDL_GetRenderOutputSize(session.renderer, &output_w, &output_h));
         if (session.texture)
         {
-            int w, h;
-            check(SDL_GetRenderOutputSize(session.renderer, &w, &h));
-            const auto dest = GamePresentation::viewport(w, h, session.aspect, session.frontend.aspect_mode,
-                                                         session.width, session.height, session.frontend.scaling);
+            const auto frame = session.presentation_image();
             if (session.dual_screen)
             {
-                const auto view = dual_screen::window_view(input_system, 0, w, h);
-                const auto source = dual_screen::pixels(view.source, session.width, session.height);
-                session.draw_view(session.presentation, session.renderer, session.presentation_image(),
-                                  GamePresentation::screen_viewport(session.presentation_image(), view), &source);
+                const auto view = dual_screen::window_view(input_system, 0, output_w, output_h);
+                const auto source = dual_screen::pixels(view.source, frame.width, frame.height);
+                const auto dest = GamePresentation::screen_viewport(frame, view);
+                session.draw_view(session.presentation, session.renderer, frame, dest, &source);
             }
             else
             {
-                session.draw_view(session.presentation, session.renderer, session.presentation_image(), dest);
+                const auto dest = GamePresentation::viewport(output_w, output_h, frame.aspect, frame.aspect_mode,
+                                                             frame.width, frame.height, frame.scaling);
+                session.draw_view(session.presentation, session.renderer, frame, dest);
             }
         }
-        int output_w = 0, output_h = 0;
-        check(SDL_GetRenderOutputSize(session.renderer, &output_w, &output_h));
         session.frontend.draw(session.renderer, ui_text, output_w, output_h);
         if (!screenshot.empty() && frame_limit && ticks == frame_limit)
         {
