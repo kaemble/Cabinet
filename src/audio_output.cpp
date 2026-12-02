@@ -34,6 +34,9 @@ AudioOutput& AudioOutput::operator=(AudioOutput&& other) noexcept
     stream_ = std::exchange(other.stream_, nullptr);
     sample_rate_ = std::exchange(other.sample_rate_, 44100);
     applied_volume_ = std::exchange(other.applied_volume_, -1);
+    requested_latency_ms_ = std::exchange(other.requested_latency_ms_, 0);
+    core_minimum_ms_ = std::exchange(other.core_minimum_ms_, 0);
+    device_floor_ms_ = std::exchange(other.device_floor_ms_, 0);
     started_ = std::exchange(other.started_, false);
     throttled_ = std::exchange(other.throttled_, false);
     produced_ms_ = std::exchange(other.produced_ms_, 0);
@@ -49,6 +52,7 @@ bool AudioOutput::open(unsigned sample_rate, int volume)
     if (stream_)
     {
         set_volume(volume);
+        refresh_device_period();
     }
     return stream_ != nullptr;
 }
@@ -62,6 +66,7 @@ void AudioOutput::close()
     stream_ = nullptr;
     sample_count_ = 0;
     applied_volume_ = -1;
+    device_floor_ms_ = 0;
     started_ = throttled_ = false;
     produced_ms_ = 0;
 }
@@ -100,6 +105,37 @@ void AudioOutput::set_frequency_ratio(float ratio)
 bool AudioOutput::device_format(SDL_AudioSpec& spec, int& frames) const
 {
     return stream_ && SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream_), &spec, &frames);
+}
+
+void AudioOutput::set_queue_latency(int milliseconds)
+{
+    requested_latency_ms_ = milliseconds;
+    refresh_device_period();
+}
+
+void AudioOutput::set_core_minimum_latency(unsigned milliseconds)
+{
+    core_minimum_ms_ = std::min(milliseconds, 512u);
+}
+
+void AudioOutput::refresh_device_period()
+{
+    SDL_AudioSpec spec{};
+    int frames = 0;
+    if (requested_latency_ms_ && device_format(spec, frames) && spec.freq > 0 && frames > 0)
+    {
+        device_floor_ms_ = 2000.0 * frames / spec.freq;
+    }
+}
+
+double AudioOutput::queue_target_ms(double frame_rate) const
+{
+    const double frame_ms = frame_rate > 0 ? 1000.0 / frame_rate : 0;
+    constexpr double default_target_ms = 60;
+    const double target = requested_latency_ms_
+                              ? std::max({static_cast<double>(requested_latency_ms_), device_floor_ms_, frame_ms})
+                              : std::max(default_target_ms, 3 * frame_ms);
+    return std::max(target, static_cast<double>(core_minimum_ms_));
 }
 
 std::size_t AudioOutput::submit(const std::int16_t* samples, std::size_t frames, bool fast_forward)
@@ -163,8 +199,8 @@ bool AudioOutput::ready(double frame_rate, bool fast_forward)
         return true;
     }
     const double queued = queue_ms();
-    const double target = std::max(60.0, 3000.0 / frame_rate);
-    if (queued > std::max(120.0, target * 3))
+    const double target = queue_target_ms(frame_rate);
+    if (queued > target * 3)
     {
         throttled_ = true;
     }

@@ -113,6 +113,7 @@ static bool environment(unsigned command, void* data)
             return data == nullptr;
         case RETRO_ENVIRONMENT_SET_VARIABLE:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+        case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
         case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
         case RETRO_ENVIRONMENT_SET_GEOMETRY:
             return true;
@@ -157,6 +158,9 @@ static bool environment(unsigned command, void* data)
         {
             current->async_audio.configure(*static_cast<const retro_audio_callback*>(data));
         }
+        return true;
+    case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+        current->audio.set_core_minimum_latency(data ? *static_cast<const unsigned*>(data) : 0);
         return true;
     case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
     case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS_2:
@@ -1285,6 +1289,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         session.hw.context_reset();
     }
     session.audio.set_sample_rate(av.timing.sample_rate);
+    session.audio.set_queue_latency(options.audio_latency_ms);
     if (!options.no_audio && av.timing.sample_rate > 0)
     {
         if (session.audio.open(static_cast<unsigned>(std::lround(av.timing.sample_rate)), options.volume))
@@ -1397,6 +1402,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             {
                 event = *pending_event;
                 pending_event.reset();
+            }
+            if ((event.type == SDL_EVENT_AUDIO_DEVICE_ADDED || event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED ||
+                 event.type == SDL_EVENT_AUDIO_DEVICE_FORMAT_CHANGED) && !event.adevice.recording)
+            {
+                session.audio.refresh_device_period();
             }
             // Hardware cores can emit video during context_reset, before the
             // first run. Arm focus pausing only after presenting while focused,
@@ -1652,7 +1662,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         unsigned executed = 0;
         if (!paused)
         {
-            diagnostics.audio_queue(iteration.queued);
+            diagnostics.audio_queue(iteration.queued, iteration.audio_target_ms);
             if (iteration.audio_underflow)
             {
                 diagnostics.audio_underflow();

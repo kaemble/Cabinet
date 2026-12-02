@@ -72,6 +72,13 @@ int main() {
         require(defaults.aspect_mode == aspect_ratio::Auto, "Stretch enabled by default");
         require(parse({"--rom", "game.cue", "--core", "core.so", "--stretch"}).aspect_mode == aspect_ratio::Stretch, "Stretch CLI ignored");
         require(defaults.core_log_level == 2, "Default core log level must be warn");
+        require(defaults.audio_latency_ms == 0 &&
+                    parse({"--core", "core.so", "--audio-latency", "30"}).audio_latency_ms == 30,
+                "Audio latency must be opt-in");
+        for (auto value : {"0", "-1", "513", "30ms"})
+        {
+            rejects({"--core", "core.so", "--audio-latency", value});
+        }
         require(parse({"--rom", "game.cue", "--core", "flycast.so", "--core-log-level", "debug"}).core_log_level == 0,
             "Core debug logging cannot be enabled");
         require(parse({"--rom", "game.cue", "--core", "flycast.so", "--core-log-level", "off"}).core_log_level == 4,

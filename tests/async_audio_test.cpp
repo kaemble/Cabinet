@@ -1,6 +1,7 @@
 #include "async_audio.h"
 #include "audio_output.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <array>
 #include <iostream>
 #include <limits>
@@ -69,7 +70,8 @@ int main()
                 notifications.pump(audio, due + batch_ns - 1);
                 require(calls == batch + 1, "Priming requested another full batch early");
             }
-            require(audio.queue_ms() >= AsyncAudio::target_ms, "Scheduled callbacks could not prime the audio queue");
+            require(audio.queue_target_ms() == 60 && audio.queue_ms() >= audio.queue_target_ms(),
+                    "Scheduled callbacks could not prime the default audio queue");
             const auto late = notifications.next_wake() + 100000000;
             notifications.pump(audio, late);
             require(calls == 5 && notifications.next_wake() >= late + batch_ns * 3 / 4,
@@ -132,6 +134,37 @@ int main()
             notifications.set_enabled(true);
             notifications.clear();
             require(states.back() == false && !notifications.registered(), "Shutdown left an active callback");
+
+            audio.reset(true);
+            audio.set_queue_latency(20);
+            notifications.configure(callbacks);
+            notifications.set_enabled(true);
+            for (std::uint64_t now = 0; now < 40000000; now += 10000000)
+            {
+                notifications.pump(audio, now);
+            }
+            const auto before_limit = calls;
+            notifications.pump(audio, 40000000);
+            require(audio.queue_ms() == 40 && calls == before_limit, "Callback audio ignored the lower queue target");
+            audio.set_core_minimum_latency(80);
+            notifications.pump(audio, notifications.next_wake());
+            require(calls == before_limit + 1, "Callback audio ignored the core latency minimum");
+            notifications.clear();
+        }
+        {
+            AudioOutput audio;
+            audio.set_queue_latency(1);
+            require(audio.open(48000, 80), SDL_GetError());
+            SDL_AudioSpec spec{};
+            int frames = 0;
+            require(audio.device_format(spec, frames) && spec.freq > 0 && frames > 0, "Missing device period");
+            const double floor = std::max(1.0, 2000.0 * frames / spec.freq);
+            require(audio.queue_target_ms() == floor && audio.queue_target_ms(5) == std::max(floor, 200.0),
+                    "Audio latency must cover two device periods and one frame for frame-based output");
+            audio.set_core_minimum_latency(1000);
+            require(audio.queue_target_ms() == std::max(floor, 512.0), "Core latency request was not bounded");
+            audio.set_core_minimum_latency(0);
+            require(audio.queue_target_ms() == floor, "Core latency reset did not restore the requested target");
         }
         {
             SDL_AudioSpec format{SDL_AUDIO_S16, 2, 48000};

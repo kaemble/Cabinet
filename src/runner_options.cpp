@@ -148,7 +148,7 @@ RunnerOptions parse_runner_options(int argc, char** argv)
                                  arg == "--playtime" || arg == "--save-dir" || arg == "--state-dir" ||
                                  arg == "--state-file" || arg == "--load-state" || arg == "--aspect-ratio" ||
                                  arg == "--save-name" || arg == "--game-id" || arg == "--system" || arg == "--title" ||
-                                 arg == "--screenshot" || arg == "--frames" || arg == "--volume" ||
+                                 arg == "--screenshot" || arg == "--frames" || arg == "--volume" || arg == "--audio-latency" ||
                                  arg == "--window-size" || arg == "--scale" || arg == "--menu-shortcut" ||
                                  arg == "--core-option" || arg == "--core-log-level";
         if (!takes_value)
@@ -286,6 +286,10 @@ RunnerOptions parse_runner_options(int argc, char** argv)
         {
             result.volume = number(value, 0, 100, arg);
         }
+        else if (arg == "--audio-latency")
+        {
+            result.audio_latency_ms = number(value, 1, 512, arg);
+        }
         else if (arg == "--window-size")
         {
             auto x = value.find('x');
@@ -399,6 +403,7 @@ Window, video, audio, and input:
   --scale MODE           nearest, bilinear, sharp-bilinear (default), or integer.
                          Overrides this system's saved scaling mode.
   --volume PERCENT       Initial master volume, 0..100. Default: 80.
+  --audio-latency MS     Request a playback queue target, 1..512 ms, subject to device and core limits.
   --no-audio             Do not initialize or open an audio device.
   --dual-screen          Present DS/3DS bottom screen in a second resizable window.
                          The main window displays the top screen and menus.

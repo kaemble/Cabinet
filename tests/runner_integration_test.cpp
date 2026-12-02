@@ -274,7 +274,8 @@ static void async_audio_callbacks(const fs::path& root, const std::string& core)
 {
     const auto supported = root / "gambatte_libretro.so";
     fs::create_symlink(fs::absolute(core), supported);
-    auto opts = options(root, supported.string(), {"--core-option", "cabinet_test_async_audio=enabled",
+    auto opts = options(root, supported.string(), {"--audio-latency", "30",
+                                   "--core-option", "cabinet_test_async_audio=enabled",
                                    "--core-option", "cabinet_test_slow_video=enabled"});
     opts.runahead_frames = 2;
     const auto original_saves = core_read().saves;

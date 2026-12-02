@@ -1,6 +1,5 @@
 #include "runner_pacing.h"
 #include <cstdint>
-#include "async_audio.h"
 #include "audio_output.h"
 #include <algorithm>
 #include <iostream>
@@ -70,7 +69,6 @@ void RunnerPacing::update(const Settings& requested)
             SDL_SetRenderVSync(renderer, 0);
         }
         refresh = hertz;
-        audio_target = applied.asynchronous_audio ? AsyncAudio::target_ms : std::max(60.0, 3000.0 / applied.frame_rate);
         clock.configure(applied.frame_rate, refresh, vsync, applied.vrr,
                         applied.audio && !applied.asynchronous_audio, SDL_GetTicksNS());
         if (log_timing)
@@ -91,6 +89,11 @@ void RunnerPacing::reset()
     clock.reset(SDL_GetTicksNS());
 }
 
+double RunnerPacing::audio_target(const AudioOutput& audio) const
+{
+    return audio.queue_target_ms(applied.asynchronous_audio ? 0 : applied.frame_rate);
+}
+
 RunnerPacing::Iteration RunnerPacing::begin_iteration(bool paused, AudioOutput& audio, std::uint64_t audio_wake)
 {
     const double now = SDL_GetTicksNS();
@@ -106,9 +109,10 @@ RunnerPacing::Iteration RunnerPacing::begin_iteration(bool paused, AudioOutput& 
         result.queued = (!applied.fast_forward || log_timing) ? audio.queue_ms() : 0;
         if (audio && !applied.fast_forward)
         {
+            result.audio_target_ms = audio_target(audio);
             result.audio_underflow = log_timing && audio.started() && result.queued < 1;
             audio.set_frequency_ratio(applied.asynchronous_audio
-                                          ? 1.0 : clock.audio_ratio(result.queued, audio_target,
+                                          ? 1.0 : clock.audio_ratio(result.queued, result.audio_target_ms,
                                                                    (result.started - audio_check) / 1e9));
         }
         audio_check = result.started;
@@ -127,7 +131,7 @@ void RunnerPacing::finish_core(AudioOutput& audio, double produced_before)
     clock.next_core += clock.core_period;
     if (audio && !applied.fast_forward && !applied.asynchronous_audio)
     {
-        clock.defer_for_audio(SDL_GetTicksNS(), audio.produced_ms() - produced_before, audio_target);
+        clock.defer_for_audio(SDL_GetTicksNS(), audio.produced_ms() - produced_before, audio_target(audio));
     }
 }
 
@@ -139,7 +143,7 @@ void RunnerPacing::finish_core_work(AudioOutput& audio, bool audio_blocked)
     {
         clock.finish_core_work(SDL_GetTicksNS(), audio_blocked);
     }
-    if (!applied.fast_forward && audio.prime(audio_target) && !applied.asynchronous_audio)
+    if (!applied.fast_forward && audio && audio.prime(audio_target(audio)) && !applied.asynchronous_audio)
     {
         clock.audio_end = SDL_GetTicksNS() + audio.queue_ms() * 1e6 / clock.speed;
     }

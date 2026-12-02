@@ -24,7 +24,7 @@ public:
     void reset_workload();
     void pause_changed();
     void begin_iteration(bool paused, unsigned frames);
-    void audio_queue(double milliseconds);
+    void audio_queue(double milliseconds, double target_ms);
     void audio_underflow();
     void audio_gated();
     std::uint64_t begin_core(bool fast_forward, double deadline, double period);
@@ -40,6 +40,7 @@ private:
         unsigned idle_presents = 0, catchup_presents = 0, videos = 0;
         double core_sum = 0, core_max = 0, present_sum = 0, present_max = 0;
         double interval_sum = 0, interval_max = 0, queue_min = 1e9, queue_max = 0, interval_squared_sum = 0;
+        double queue_target_ms = 0;
         std::uint64_t last_present = 0, report_at = 0;
     };
 

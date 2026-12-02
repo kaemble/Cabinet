@@ -35,6 +35,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--multi-disc` | Show **Select Disc** in the in-game menu when the core provides disk control and reports multiple discs. |
 | `--core-option KEY=VALUE` | Set a core option before initialization; repeat for multiple options. |
 | `--no-audio`, `--volume 0..100` | Disable audio or set volume. |
+| `--audio-latency 1..512` | Request an audio queue target in milliseconds for this launch. |
 | `--menu-shortcut start-select\|l3-r3\|home` | Choose the gamepad menu shortcut. Escape always works. |
 | `--swap-confirm-cancel` | Swap menu confirm/back buttons. |
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
@@ -50,9 +51,15 @@ With `--runahead-stats`, each `[runahead]` summary shows the last and largest sn
 
 For a multi-disc game, pass the core's playlist as content with `--rom "/games/My Game.m3u" --multi-disc`. When the game requests another disc, open the in-game menu, choose **Select Disc**, and select the requested disc. The runner resumes the same session and closes the virtual tray after the game has had time to see it open.
 
+## Audio latency
+
+Use `--audio-latency 30` to try a smaller playback queue with either frame-based or callback audio. The requested target has a floor of two SDL playback periods when the device reports its period. Frame-based audio also needs at least one core frame's worth of samples. A core can raise the target with `RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY`.
+
+Without the flag, callback audio targets 60 ms and frame-based audio targets 60 ms or three core frame periods, whichever is greater. Use `--timing-stats` to see the effective `audio_target_ms`, measured stream queue depth, and empty queue samples. The queue target measures buffered audio in the frontend.
+
 ## Audio callbacks
 
-The runner services libretro's optional `RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK` on the runner thread, including between video frames. SDL converts the sample rate, and the runner targets a 60 ms queue.
+The runner services libretro's optional `RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK` on the runner thread, including between video frames. SDL converts the sample rate.
 
 The producer is inactive while paused, fast-forwarding, or running without an audio device, and is stopped before save/load operations and core shutdown. Frontend run-ahead is unavailable for cores using callback audio.
 

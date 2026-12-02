@@ -29,6 +29,10 @@ public:
     void set_volume(int volume);
     void set_frequency_ratio(float ratio);
     bool device_format(SDL_AudioSpec& spec, int& frames) const;
+    void set_queue_latency(int milliseconds);
+    void set_core_minimum_latency(unsigned milliseconds);
+    void refresh_device_period();
+    double queue_target_ms(double frame_rate = 0) const;
 
     // Keep partial batches within one core call, including on exceptions.
     template<class Callback>
@@ -96,6 +100,9 @@ private:
     SDL_AudioStream* stream_ = nullptr;
     unsigned sample_rate_ = 44100;
     int applied_volume_ = -1;
+    int requested_latency_ms_ = 0;
+    unsigned core_minimum_ms_ = 0;
+    double device_floor_ms_ = 0;
     bool started_ = false, throttled_ = false;
     double produced_ms_ = 0;
 };

@@ -72,7 +72,7 @@ void RunnerDiagnostics::begin_iteration(bool paused, unsigned frames)
     }
 }
 
-void RunnerDiagnostics::audio_queue(double milliseconds)
+void RunnerDiagnostics::audio_queue(double milliseconds, double target_ms)
 {
     if (!timing)
     {
@@ -80,6 +80,7 @@ void RunnerDiagnostics::audio_queue(double milliseconds)
     }
     timing->queue_min = std::min(timing->queue_min, milliseconds);
     timing->queue_max = std::max(timing->queue_max, milliseconds);
+    timing->queue_target_ms = target_ms;
 }
 
 void RunnerDiagnostics::audio_underflow()
@@ -216,7 +217,7 @@ void RunnerDiagnostics::report(bool final_report)
                                                         std::pow(window.interval_sum / window.intervals, 2)))
                           : 0)
                   << " stream_queue_ms(min/max)=" << ((window.queue_min == 1e9) ? 0 : window.queue_min) << '/'
-                  << window.queue_max << '\n'
+                  << window.queue_max << " audio_target_ms=" << window.queue_target_ms << '\n'
                   << std::flush;
     }
     window = {};

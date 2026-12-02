@@ -69,6 +69,7 @@ void AsyncAudio::pump(AudioOutput& output, std::uint64_t now)
     } guard(pumping);
     constexpr std::uint64_t retry_ns = 10000000;
     const double queued = output.queue_ms();
+    const double target_ms = output.queue_target_ms();
     if (queued >= 2 * target_ms)
     {
         next_service = now + retry_ns;

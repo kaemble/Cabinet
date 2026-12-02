@@ -9,8 +9,6 @@ class AudioOutput;
 class AsyncAudio
 {
 public:
-    static constexpr double target_ms = 60;
-
     void configure(const retro_audio_callback& callbacks);
     bool registered() const;
     void set_enabled(bool enabled);

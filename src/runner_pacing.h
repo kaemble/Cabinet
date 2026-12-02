@@ -23,7 +23,7 @@ public:
     struct Iteration
     {
         std::uint64_t started;
-        double queued = 0;
+        double queued = 0, audio_target_ms = 0;
         bool audio_underflow = false;
     };
 
@@ -58,6 +58,8 @@ public:
     }
 
 private:
+    double audio_target(const AudioOutput& audio) const;
+
     SDL_Window* window;
     SDL_Renderer* renderer;
     bool log_timing;
@@ -65,7 +67,7 @@ private:
     FramePacing clock;
     SwapIntervalProbe swap_probe;
     bool configured = false, display_changed = true;
-    double refresh = 0, audio_target = 60;
+    double refresh = 0;
     int swap_interval = 0;
     std::uint64_t display_check = 0, audio_check = 0;
 };
