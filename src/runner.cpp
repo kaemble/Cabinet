@@ -1569,32 +1569,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             }
             else if (action == Action::Reset)
             {
-                restart = options;
-                restart->core_options = session.core_options.values;
-                restart->vsync = session.frontend.vsync;
-                restart->vrr = session.frontend.vrr;
-                restart->runahead_frames = session.frontend.runahead_option_key.empty()
-                                              ? session.frontend.runahead_frames : 0;
-                restart->fullscreen = session.frontend.fullscreen;
-                restart->volume = session.frontend.volume;
-                restart->scaling = session.frontend.scaling;
-                restart->shaders = session.frontend.shaders;
-                restart->wii_controller = session.frontend.wii_controller;
-                restart->rumble = session.frontend.rumble_enabled;
-                restart->stick_deadzone = session.frontend.stick_deadzone;
-                restart->trigger_deadzone = session.frontend.trigger_deadzone;
-                restart->aspect_mode = session.frontend.aspect_mode;
-                restart->stick_shortcut = session.frontend.stick_shortcut;
-                restart->home_shortcut = session.frontend.home_shortcut;
-                restart->swap_confirm_cancel = session.frontend.swap_confirm_cancel;
-                restart->pause_on_focus_loss = session.frontend.pause_on_focus_loss;
-                restart->cursor_mode = session.frontend.cursor_mode;
-                restart->confirm_save_states = session.frontend.confirm_save_states;
-                restart->show_stats = session.frontend.show_stats;
-                restart->fast_forward = session.frontend.fast_forward;
-                restart->show_menu_hint = false;
-                restart->paused = false;
-                restart->load_state.clear();
+                restart = restart_options(session, options);
                 running = false;
             }
             else

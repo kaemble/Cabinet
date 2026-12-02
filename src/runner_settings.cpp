@@ -85,11 +85,8 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
     session.prefer_vulkan = options.prefers_vulkan(library_name ? library_name : "");
 }
 
-SettingsSnapshot settings_snapshot(const Session& s)
+static void capture_live_preferences(const Frontend& ui, RunnerOptions& values)
 {
-    SettingsSnapshot snapshot;
-    const auto& ui = s.frontend;
-    auto& values = snapshot.values;
     values.volume = ui.volume;
     values.wii_controller = ui.wii_controller;
     values.fullscreen = ui.fullscreen;
@@ -109,12 +106,31 @@ SettingsSnapshot settings_snapshot(const Session& s)
     values.rumble = ui.rumble_enabled;
     values.stick_deadzone = ui.stick_deadzone;
     values.trigger_deadzone = ui.trigger_deadzone;
+}
+
+SettingsSnapshot settings_snapshot(const Session& session)
+{
+    SettingsSnapshot snapshot;
+    const auto& ui = session.frontend;
+    capture_live_preferences(ui, snapshot.values);
     snapshot.game_config = ui.game_config;
-    snapshot.core_options = s.core_options.persistent_values(ui);
-    snapshot.resolution_key = s.core_options.resolution_key;
-    if (!s.core_options.resolution_key.empty())
+    snapshot.core_options = session.core_options.persistent_values(ui);
+    snapshot.resolution_key = session.core_options.resolution_key;
+    if (!snapshot.resolution_key.empty())
     {
         snapshot.resolution_value = ui.resolution_values[ui.resolution_index];
     }
     return snapshot;
+}
+
+RunnerOptions restart_options(const Session& session, const RunnerOptions& options)
+{
+    RunnerOptions restart = options;
+    capture_live_preferences(session.frontend, restart);
+    restart.core_options = session.core_options.values;
+    restart.fast_forward = session.frontend.fast_forward;
+    restart.show_menu_hint = false;
+    restart.paused = false;
+    restart.load_state.clear();
+    return restart;
 }
