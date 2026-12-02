@@ -1443,17 +1443,12 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 requested_fullscreen = session.frontend.fullscreen;
             }
         }
-        pacing.update({session.frame_rate, session.frontend.vsync, session.frontend.vrr, session.fast_forward,
-                       static_cast<bool>(session.audio), session.async_audio.registered()});
         session.frontend.update(session.focused(), SDL_GetTicks());
         const bool fast_forward_requested =
             (session.frontend.fast_forward || session.frontend.fast_forward_held) && !session.frontend.paused();
-        if (session.fast_forward != fast_forward_requested)
-        {
-            set_fast_forward(session, fast_forward_requested);
-            pacing.update({session.frame_rate, session.frontend.vsync, session.frontend.vrr, session.fast_forward,
-                           static_cast<bool>(session.audio), session.async_audio.registered()});
-        }
+        set_fast_forward(session, fast_forward_requested);
+        pacing.update({session.frame_rate, session.frontend.vsync, session.frontend.vrr, session.fast_forward,
+                       static_cast<bool>(session.audio), session.async_audio.registered()});
         const bool gameplay_ready = core_has_run && session.frames > 0;
         if (menu_hint_pending && gameplay_ready)
         {
