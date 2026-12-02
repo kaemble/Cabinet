@@ -291,6 +291,33 @@ void validate(const Game& g)
     }
 }
 
+void validate_archive(const Game& game, const fs::path& core_cache)
+{
+    if (!rom_archive::is_zip(game.path) || game.system == "generic")
+    {
+        if (!game.archive_member.empty())
+        {
+            throw std::runtime_error("This entry requires a ZIP archive");
+        }
+        return;
+    }
+    if (game.archive_member.empty())
+    {
+        throw std::runtime_error("Choose a ROM inside the ZIP first");
+    }
+    const auto members = rom_archive::members(game.path);
+    if (std::find(members.begin(), members.end(), game.archive_member) == members.end())
+    {
+        throw std::runtime_error("Selected ROM is missing from ZIP");
+    }
+    const auto candidates = identify_systems(game.archive_member);
+    if (std::find(candidates.begin(), candidates.end(), system_index(game.system)) == candidates.end())
+    {
+        throw std::runtime_error("Selected ROM does not match this system");
+    }
+    rom_archive::validate_core(game.core, core_cache, game.system);
+}
+
 void save_runner_flags(sqlite3* db, std::int64_t id, const std::string& flags)
 {
     if (flags.empty())
@@ -529,28 +556,7 @@ std::optional<Game> Library::game(std::int64_t id) const
 Library::AddResult Library::add(Game game)
 {
     validate(game);
-    if (rom_archive::is_zip(game.path) && game.system != "generic")
-    {
-        if (game.archive_member.empty())
-        {
-            throw std::runtime_error("Choose a ROM inside the ZIP first");
-        }
-        const auto members = rom_archive::members(game.path);
-        if (std::find(members.begin(), members.end(), game.archive_member) == members.end())
-        {
-            throw std::runtime_error("Selected ROM is missing from ZIP");
-        }
-        const auto candidates = identify_systems(game.archive_member);
-        if (std::find(candidates.begin(), candidates.end(), system_index(game.system)) == candidates.end())
-        {
-            throw std::runtime_error("Selected ROM does not match this system");
-        }
-        rom_archive::validate_core(game.core, core_cache, game.system);
-    }
-    else if (!game.archive_member.empty())
-    {
-        throw std::runtime_error("This entry requires a ZIP archive");
-    }
+    validate_archive(game, core_cache);
     if (!game.path.empty() && !fs::is_regular_file(game.path))
     {
         throw std::runtime_error("Game file not found. Choose an existing file.");
@@ -637,28 +643,7 @@ void Library::update(const Game& game, std::span<const fs::path> disc_order)
         }
         if (content_changed)
         {
-            if (rom_archive::is_zip(game.path) && game.system != "generic")
-            {
-                if (game.archive_member.empty())
-                {
-                    throw std::runtime_error("Choose a ROM inside the ZIP first");
-                }
-                const auto members = rom_archive::members(game.path);
-                if (std::find(members.begin(), members.end(), game.archive_member) == members.end())
-                {
-                    throw std::runtime_error("Selected ROM is missing from ZIP");
-                }
-                const auto candidates = identify_systems(game.archive_member);
-                if (std::find(candidates.begin(), candidates.end(), system_index(game.system)) == candidates.end())
-                {
-                    throw std::runtime_error("Selected ROM does not match this system");
-                }
-                rom_archive::validate_core(game.core, core_cache, game.system);
-            }
-            else if (!game.archive_member.empty())
-            {
-                throw std::runtime_error("This entry requires a ZIP archive");
-            }
+            validate_archive(game, core_cache);
             path = game.path.empty() ? "" : fs::weakly_canonical(game.path).string();
         }
         if (save_name.empty())
