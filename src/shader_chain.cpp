@@ -8,6 +8,31 @@
 
 namespace
 {
+struct ShaderRenderer
+{
+    const char* texture_property = nullptr;
+    bool vulkan = false;
+};
+
+ShaderRenderer shader_renderer(SDL_Renderer* renderer)
+{
+    const auto* name = SDL_GetRendererName(renderer);
+    const std::string_view backend = name ? name : "";
+    if (backend == "opengl")
+    {
+        return {SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER};
+    }
+    if (backend == "opengles2")
+    {
+        return {SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER};
+    }
+    if (backend == "vulkan")
+    {
+        return {SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, true};
+    }
+    return {};
+}
+
 struct EffectPass : ShaderPass
 {
     SDL_Renderer* renderer;
@@ -109,8 +134,7 @@ ShaderChain::~ShaderChain() = default;
 
 bool ShaderChain::supported(SDL_Renderer* renderer)
 {
-    const std::string_view name = SDL_GetRendererName(renderer);
-    return name == "opengl" || name == "opengles2" || name == "vulkan";
+    return shader_renderer(renderer).texture_property != nullptr;
 }
 
 void ShaderChain::reset()
@@ -132,7 +156,8 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
         reset();
         return input;
     }
-    if (!supported(renderer))
+    const auto backend = shader_renderer(renderer);
+    if (!backend.texture_property)
     {
         throw std::runtime_error("Shaders require an OpenGL, OpenGL ES, or Vulkan renderer");
     }
@@ -153,14 +178,10 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
         throw std::runtime_error("Empty shader viewport");
     }
     auto& state = *impl;
-    const bool vulkan = std::string_view(SDL_GetRendererName(renderer)) == "vulkan";
-    const char* property = vulkan ? SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER
-                           : std::string_view(SDL_GetRendererName(renderer)) == "opengl"
-                               ? SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER
-                               : SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER;
     const auto input_props = SDL_GetTextureProperties(input);
     const auto format = SDL_GetNumberProperty(input_props, SDL_PROP_TEXTURE_FORMAT_NUMBER, 0);
-    if (!SDL_GetNumberProperty(input_props, property, 0) || (!vulkan && format != SDL_PIXELFORMAT_RGBA32))
+    if (!SDL_GetNumberProperty(input_props, backend.texture_property, 0) ||
+        (!backend.vulkan && format != SDL_PIXELFORMAT_RGBA32))
     {
         // SDL's CPU-format conversion wrappers hide their native textures.
         // Its GL copy shaders can also swizzle channels. Normalize both cases
@@ -202,7 +223,12 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
     {
         for (const auto& shader : settings.effects)
         {
-            if (!shader.enabled || shaders::definition(shader.effect).hdr != hdr_stage)
+            if (!shader.enabled)
+            {
+                continue;
+            }
+            const auto& definition = shaders::definition(shader.effect);
+            if (definition.hdr != hdr_stage)
             {
                 continue;
             }
@@ -212,9 +238,9 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
             }
             if (!state.passes[pass] || state.passes[pass]->effect != shader.effect)
             {
-                state.passes[pass] = std::make_unique<EffectPass>(renderer, shader.effect, vulkan);
+                state.passes[pass] = std::make_unique<EffectPass>(renderer, shader.effect, backend.vulkan);
             }
-            if (shaders::definition(shader.effect).output_resolution && output_size.x > 0 && output_size.y > 0)
+            if (definition.output_resolution && output_size.x > 0 && output_size.y > 0)
             {
                 width = static_cast<unsigned>(output_size.x);
                 height = static_cast<unsigned>(output_size.y);
