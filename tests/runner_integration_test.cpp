@@ -379,6 +379,58 @@ static void timing_stats(const fs::path& Root, const std::string& Core)
     }
 }
 
+static void runahead_stats(const fs::path& root, const std::string& core)
+{
+    for (const bool enabled : {false, true})
+    {
+        for (const int ahead : {0, 2})
+        {
+            std::vector<std::string> flags{"--no-audio", "--force-runahead"};
+            if (enabled)
+            {
+                flags.push_back("--runahead-stats");
+            }
+            auto opts = options(root, core, flags);
+            opts.frames = 16;
+            opts.runahead_frames = ahead;
+            const auto before = core_read();
+            std::ostringstream output;
+            auto* previous = std::cout.rdbuf(output.rdbuf());
+            int result;
+            try
+            {
+                result = run_game(opts);
+            }
+            catch (...)
+            {
+                std::cout.rdbuf(previous);
+                SDL_Quit();
+                throw;
+            }
+            std::cout.rdbuf(previous);
+            SDL_Quit();
+            const auto after = core_read();
+            const auto rollbacks = after.loads - before.loads;
+            require(result == 0 && (rollbacks > 0) == (ahead > 0) && after.saves - before.saves == rollbacks,
+                    "Run-ahead timing changed emulation or rollback");
+            const auto log = output.str();
+            require((log.find("[runahead]") != std::string::npos) == (enabled && ahead > 0) &&
+                        log.find("[timing]") == std::string::npos,
+                    "Run-ahead timing did not respect its own flag and activity");
+            if (enabled && ahead > 0)
+            {
+                require(log.find("state_bytes(last/max)=8/8 ") != std::string::npos &&
+                            log.find("serialize_size_calls=1 ") != std::string::npos &&
+                            log.find("retained_run_calls=" + std::to_string(rollbacks) + " ") != std::string::npos &&
+                            log.find(" serialize_calls=" + std::to_string(rollbacks) + " ") != std::string::npos &&
+                            log.find("speculative_run_calls=" + std::to_string(ahead * rollbacks) + " ") != std::string::npos &&
+                            log.find("unserialize_calls=" + std::to_string(rollbacks) + " ") != std::string::npos,
+                        "Run-ahead report did not match the core's snapshot size or call counts");
+            }
+        }
+    }
+}
+
 static std::atomic<int> overlay_status{-1};
 static void observe_overlay() {
     const auto& ui = current->frontend;
@@ -702,6 +754,7 @@ int main(int argc, char** argv) {
         else if (test == "inheritance") inheritance(directory.path, argv[1]);
         else if (test == "idle_menu") idle_menu(directory.path, argv[1]);
         else if (test == "timing") timing_stats(directory.path, argv[1]);
+        else if (test == "runahead_stats") runahead_stats(directory.path, argv[1]);
         else if (test == "frame_time") frame_time_callbacks(directory.path, argv[1]);
         else if (test == "multi_disc") multi_disc(directory.path, argv[1]);
         else if (test == "async_audio") async_audio_callbacks(directory.path, argv[1]);

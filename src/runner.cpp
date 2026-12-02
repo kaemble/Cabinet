@@ -1041,7 +1041,7 @@ static void run_core_frame(Session& session, bool core_has_run)
                 const auto duration = static_cast<retro_usec_t>(std::llround(1000000.0 / session.frame_rate));
                 session.frame_time.callback(session.frame_time.reference > 0 ? session.frame_time.reference : duration);
             }
-            session.audio.collect_samples(session.core.api.run);
+            session.audio.collect_samples([&] { session.runahead.run_core(session.core.api.run, output, speculative); });
             if (!speculative)
             {
                 restore_execution.retained_format = session.format;
@@ -1050,6 +1050,7 @@ static void run_core_frame(Session& session, bool core_has_run)
     }
     catch (const StateRecoveryError&)
     {
+        session.runahead.report_timing(true);
         // Never persist speculative battery RAM after a failed rollback.
         session.saves.battery_ready = false;
         session.frontend.stop_rumble();
@@ -1365,6 +1366,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     }
     session.frame_rate = av.timing.fps;
     RunnerDiagnostics diagnostics(options.timing_stats);
+    if (options.runahead_stats)
+    {
+        session.runahead.enable_timing();
+    }
     pacing.update({session.frame_rate, session.frontend.vsync, session.frontend.vrr, session.fast_forward,
                    static_cast<bool>(session.audio), session.async_audio.registered()});
     // Establish the startup controller state silently. SDL also queues ADDED
@@ -1726,6 +1731,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             }
             pacing.finish_core_work(session.audio, audio_blocked);
         }
+        session.runahead.report_timing();
         if (SDL_GetTicks() >= next_battery_save)
         {
             if (session.hardware)
@@ -1942,6 +1948,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         }
     }
     diagnostics.report(true);
+    session.runahead.report_timing(true);
     if (load_pending && !stop_requested)
     {
         throw std::runtime_error("Game ended before the startup state could be loaded");

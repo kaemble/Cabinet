@@ -40,6 +40,10 @@ int main() {
             "Last Vulkan flag did not win");
         auto timing = parse({"--rom", "game.gbc", "--core", "core.so", "--timing-stats", "--no-vsync", "--vrr"});
         require(timing.timing_stats && !timing.vsync && timing.vrr, "Presentation options not parsed");
+        const auto runahead_timing = parse({"--rom", "game.gbc", "--core", "core.so", "--runahead-stats"});
+        require(!timing.runahead_stats && runahead_timing.runahead_stats && !runahead_timing.timing_stats &&
+                    !runahead_timing.force_runahead && runahead_timing.runahead_frames == 0,
+                "Run-ahead timing flag did not parse independently of timing and run-ahead settings");
         require(parse({"--rom", "game.gbc", "--core", "core.so", "--fast-forward"}).fast_forward,
                 "Uncapped fast-forward flag ignored");
         require(parse({"--rom", "game.iso", "--core", "core.so", "--game-id", "library-42"}).game_id == "library-42", "Stable game ID lost");

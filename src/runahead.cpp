@@ -1,6 +1,8 @@
 #include "runahead.h"
 #include "core_metadata.h"
+#include <SDL3/SDL.h>
 #include <algorithm>
+#include <iostream>
 
 bool deterministic_core(const std::filesystem::path& core)
 {
@@ -13,6 +15,76 @@ bool deterministic_core(const std::filesystem::path& core)
         }
     }
     return false;
+}
+
+template<class Operation>
+auto RunAhead::measure(TimingSample TimingWindow::*sample, Operation operation)
+{
+    if (!timing)
+    {
+        return operation();
+    }
+    struct Measurement
+    {
+        TimingSample& sample;
+        std::uint64_t started = SDL_GetTicksNS();
+        ~Measurement()
+        {
+            const auto elapsed = SDL_GetTicksNS() - started;
+            ++sample.calls;
+            sample.total_ns += elapsed;
+            sample.max_ns = std::max(sample.max_ns, elapsed);
+        }
+    } measurement{(*timing).*sample};
+    return operation();
+}
+
+void RunAhead::run_core(decltype(&retro_run) run, bool output, bool speculative)
+{
+    if (output && !speculative)
+    {
+        run();
+        return;
+    }
+    measure(speculative ? &TimingWindow::speculative_run : &TimingWindow::retained_run, run);
+}
+
+void RunAhead::enable_timing()
+{
+    timing.emplace().report_at = SDL_GetTicksNS();
+}
+
+void RunAhead::report_timing(bool final_report)
+{
+    if (!timing)
+    {
+        return;
+    }
+    const auto now = SDL_GetTicksNS();
+    const auto elapsed = now - timing->report_at;
+    if (!final_report && elapsed < 5000000000ull)
+    {
+        return;
+    }
+    if (timing->serialize_size.calls || timing->retained_run.calls)
+    {
+        const auto print = [](const char* name, const TimingSample& sample)
+        {
+            std::cout << ' ' << name << "_calls=" << sample.calls
+                      << ' ' << name << "_ms(avg/max)=" << (sample.calls ? sample.total_ns / 1e6 / sample.calls : 0)
+                      << '/' << sample.max_ns / 1e6;
+        };
+        std::cout << "[runahead] elapsed_s=" << elapsed / 1e9
+                  << " state_bytes(last/max)=" << timing->state_bytes << '/' << timing->max_state_bytes;
+        print("serialize_size", timing->serialize_size);
+        print("retained_run", timing->retained_run);
+        print("serialize", timing->serialize);
+        print("speculative_run", timing->speculative_run);
+        print("unserialize", timing->unserialize);
+        std::cout << '\n' << std::flush;
+    }
+    *timing = {};
+    timing->report_at = now;
 }
 
 void RunAhead::run(const SaveCore& core, unsigned frames, bool variable_size,
@@ -45,7 +117,7 @@ void RunAhead::run(const SaveCore& core, unsigned frames, bool variable_size,
     if (state.empty())
     {
         StateContext context(state_operation);
-        size = core.serialize_size();
+        size = measure(&TimingWindow::serialize_size, core.serialize_size);
     }
     if (!size)
     {
@@ -66,7 +138,7 @@ void RunAhead::run(const SaveCore& core, unsigned frames, bool variable_size,
         StateContext context(state_operation);
         if (variable_size)
         {
-            size = core.serialize_size();
+            size = measure(&TimingWindow::serialize_size, core.serialize_size);
             if (!size || size > SaveManager::max_state_size)
             {
                 failed = true;
@@ -75,13 +147,23 @@ void RunAhead::run(const SaveCore& core, unsigned frames, bool variable_size,
             }
             state.resize(size);
         }
-        if (!core.serialize(state.data(), state.size()))
+        if (timing)
+        {
+            timing->state_bytes = state.size();
+            timing->max_state_bytes = std::max(timing->max_state_bytes, state.size());
+        }
+        if (!measure(&TimingWindow::serialize, [&] { return core.serialize(state.data(), state.size()); }))
         {
             failed = true;
             error = "Run-ahead disabled: core could not save state";
             return;
         }
     }
+    const auto restore = [&]
+    {
+        StateContext context(state_operation);
+        return measure(&TimingWindow::unserialize, [&] { return core.unserialize(state.data(), state.size()); });
+    };
     try
     {
         for (unsigned frame = 0; frame < std::min(frames, 3u); ++frame)
@@ -91,15 +173,13 @@ void RunAhead::run(const SaveCore& core, unsigned frames, bool variable_size,
     }
     catch (...)
     {
-        StateContext context(state_operation);
-        if (!core.unserialize(state.data(), state.size()))
+        if (!restore())
         {
             throw StateRecoveryError("Run-ahead could not restore the retained state");
         }
         throw;
     }
-    StateContext context(state_operation);
-    if (!core.unserialize(state.data(), state.size()))
+    if (!restore())
     {
         failed = true;
         throw StateRecoveryError("Run-ahead could not restore the retained state");
