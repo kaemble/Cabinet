@@ -55,7 +55,7 @@ CMake requires the exact SDL version and the `SDL3::SDL3-static` target. The ver
 
 ## Debian 13 builds with Docker
 
-Debian 13 (trixie) is Cabinet's minimum Linux runtime baseline. Build release binaries and cores together in the container, which pins the Debian image digest and APT snapshot. SDL and core inputs come from the repository lockfiles.
+Debian 13 (trixie) is Cabinet's minimum Linux runtime baseline. Build release binaries and cores together in the container, which pins the Debian base image digest and installs packages from the standard Trixie repositories, including updates and security fixes. SDL and core inputs come from the repository lockfiles.
 
 Install Docker Engine (Linux containers) or Docker Desktop and Python 3.9+ on the host. Run from the checkout root with a local Docker daemon.
 
@@ -81,12 +81,14 @@ ArmadaOS cross-builds compile Cabinet, static SDL, and the cores with `-O3 -marc
 
 Docker core builds strip staged binaries before recording bundle checksums. Rerunning a build also strips completed cores in the selection.
 
+`--jobs` sets build parallelism and the thread count for links that GCC or Clang send to mold. Recipes that explicitly select another linker keep that selection.
+
 Outputs and resumable work directories are under `release/docker/PRESET/IMAGE_ID/`. The script prints the exact path after a successful build. That directory contains:
 
 - `cabinet/cabinet` and `cabinet/cabinet-runner` (frontend build).
 - `sdl3-static/` and `sdl-work/` (installed SDL and source/object cache).
 - `cores/` and `core-work/` (verified bundle and source/object cache).
-- `debian-packages.txt` and `build-environment.json` (installed package versions, image digest, snapshot date, preset, and cross-compilation mode).
+- `debian-packages.txt` and `build-environment.json` (installed package versions, base image digest, preset, and cross-compilation mode).
 - `package-appimage.py` (executable packaging script for this preset and image).
 
 The container mounts the checkout read-only and writes artifacts as the invoking user. Caches are isolated by preset and image ID. Build `cores` before installing the full bundle. For manual container staging, mount the checkout at `/src` and the output directory at `/out`, then run `cmake --install /out/cabinet --prefix /out/staging/usr`.
@@ -108,4 +110,4 @@ The target system supplies glibc, compiler runtimes, graphics and window-system 
 
 For Vulkan symbol or version errors, compare with the system's `vulkaninfo` to diagnose driver or layer loading. After changing packaging, rerun any `build.py` target for the preset to regenerate `package-appimage.py` before repackaging.
 
-To refresh the Debian build environment, update the base-image digest and `DEBIAN_SNAPSHOT` in `packaging/debian/Dockerfile` together and rebuild all presets. The repositories use the explicit `trixie` suite, and APT signature verification remains enabled.
+Docker caches the package installation layer. Updating the base image digest in both places in `packaging/debian/Dockerfile` and rebuilding all presets also refreshes the packages from Trixie.

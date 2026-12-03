@@ -19,12 +19,16 @@ def main():
     parser.add_argument("target")
     parser.add_argument("--jobs", type=int, required=True)
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     arch = "x86_64" if args.preset == "x86_64" else "aarch64"
     cross = arch != platform.machine()
     toolchain_path = "/opt/cabinet/armadaos.cmake" if args.preset == "ArmadaOS" else "/opt/cabinet/aarch64.cmake"
     toolchain = ["--toolchain", toolchain_path] if cross else []
     cmake_toolchain = [f"-DCMAKE_TOOLCHAIN_FILE={toolchain_path}"] if cross else []
     os.environ.update(HOME="/tmp", XDG_CACHE_HOME="/tmp/cabinet-cache")
+    # GCC and Clang find the linker here in both native and cross builds.
+    os.environ.update(COMPILER_PATH="/opt/cabinet/linker", CABINET_LINK_JOBS=str(args.jobs))
     if cross:
         os.environ["PKG_CONFIG_LIBDIR"] = "/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig"
         os.environ["PKG_CONFIG_PATH"] = ""
@@ -35,7 +39,6 @@ def main():
     (out / "build-environment.json").write_text(json.dumps({
         "preset": args.preset, "architecture": arch, "cross": cross,
         "base_image": Path("/opt/cabinet/base-image").read_text().strip(),
-        "debian_snapshot": Path("/opt/cabinet/debian-snapshot").read_text().strip(),
     }, indent=2) + "\n")
     if args.target in ("sdl", "cabinet"):
         run("python3", "tools/build_sdl.py", "--prefix", out / "sdl3-static",

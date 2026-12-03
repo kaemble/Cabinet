@@ -210,6 +210,8 @@ class ContainerDispatchTest(unittest.TestCase):
              patch.object(Path, "write_text"), patch.object(Path, "read_text", return_value="pin"), \
              patch.dict(os.environ), patch.object(dispatch, "run") as run:
             dispatch.main()
+            self.assertEqual(os.environ["COMPILER_PATH"], "/opt/cabinet/linker")
+            self.assertEqual(os.environ["CABINET_LINK_JOBS"], "2")
             return [list(map(str, call.args)) for call in run.call_args_list]
 
     def test_armada_cross_build_uses_target_sdl_and_drm(self):
@@ -219,7 +221,8 @@ class ContainerDispatchTest(unittest.TestCase):
         self.assertIn("-DCABINET_ARMADA_DRM=ON", configure)
         self.assertIn("-DCMAKE_TOOLCHAIN_FILE=/opt/cabinet/armadaos.cmake", configure)
         self.assertIn("-DCABINET_LOCKED_CORES_DIR=/out/cores", configure)
-        self.assertIn("--build", compile_command)
+        self.assertEqual(compile_command[:2], ["cmake", "--build"])
+        self.assertEqual(compile_command[-2:], ["--parallel", "2"])
 
     def test_sdl_only_never_builds_cabinet_or_cores(self):
         commands = self.invoke("x86_64", "sdl")

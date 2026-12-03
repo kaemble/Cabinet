@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/mold --thread-count="${CABINET_LINK_JOBS:?}" "$@"
