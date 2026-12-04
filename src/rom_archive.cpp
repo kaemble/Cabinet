@@ -1,9 +1,9 @@
 #include "rom_archive.h"
+#include "app_paths.h"
 #include <cstdint>
 #include "library.h"
 #include "save_storage.h"
 #include <SDL3/SDL.h>
-#include <libretro.h>
 #include <archive.h>
 #include <archive_entry.h>
 #include <openssl/evp.h>
@@ -221,26 +221,6 @@ fs::path extract(const fs::path& path, const std::string& member)
     }
     throw std::runtime_error("Selected ROM is missing from ZIP");
 }
-int probe_core(const char* path)
-{
-    auto* library = SDL_LoadObject(path);
-    if (!library)
-    {
-        return 2;
-    }
-    const auto get_info =
-        reinterpret_cast<void (*)(retro_system_info*)>(SDL_LoadFunction(library, "retro_get_system_info"));
-    if (!get_info)
-    {
-        SDL_UnloadObject(library);
-        return 2;
-    }
-    retro_system_info info{};
-    get_info(&info);
-    const int result = info.need_fullpath ? 11 : 10;
-    SDL_UnloadObject(library);
-    return result;
-}
 void validate_core(const fs::path& core, const fs::path& cache, std::string_view system_id)
 {
     bool bundled = false;
@@ -271,8 +251,7 @@ void validate_core(const fs::path& core, const fs::path& cache, std::string_view
     }
     else
     {
-        const fs::path home = fs::path(SDL_GetBasePath()) / "cabinet";
-        const auto program = home.string(), file = fs::absolute(core).string();
+        const auto program = sibling_runner().string(), file = fs::absolute(core).string();
         const char* args[]{program.c_str(), "--internal-core-info", file.c_str(), nullptr};
         auto* process = SDL_CreateProcess(args, false);
         if (!process)

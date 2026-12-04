@@ -1,14 +1,48 @@
 #include "runner_options.h"
 #include "runner_network.h"
 #include <SDL3/SDL.h>
+#include <libretro.h>
+#include <filesystem>
 #include <iostream>
 #include <exception>
+#include <stdexcept>
+#include <string_view>
+
+static int probe_core(const char* path)
+{
+    auto* library = SDL_LoadObject(path);
+    if (!library)
+    {
+        return 2;
+    }
+    const auto get_info =
+        reinterpret_cast<decltype(&retro_get_system_info)>(SDL_LoadFunction(library, "retro_get_system_info"));
+    if (!get_info)
+    {
+        SDL_UnloadObject(library);
+        return 2;
+    }
+    retro_system_info info{};
+    get_info(&info);
+    const int result = info.need_fullpath ? 11 : 10;
+    SDL_UnloadObject(library);
+    return result;
+}
 
 int main(int argc, char** argv)
 {
     int result = 0;
     try
     {
+        if (argc > 1 && std::string_view(argv[1]) == "--internal-core-info")
+        {
+            if (argc != 3 || !*argv[2])
+            {
+                throw std::runtime_error("Usage: cabinet-runner --internal-core-info PATH");
+            }
+            restrict_runner_network();
+            return probe_core(std::filesystem::absolute(argv[2]).string().c_str());
+        }
         auto options = parse_runner_options(argc, argv);
         if (options.help)
         {

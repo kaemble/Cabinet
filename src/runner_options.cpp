@@ -356,8 +356,13 @@ void print_runner_help(std::ostream& out)
 
 Usage:
   cabinet-runner --core PATH [--rom PATH] [OPTIONS]
+  cabinet-runner --internal-core-info PATH
 
 Core and content:
+  --internal-core-info PATH
+                         Probe the core for ZIP imports with the Linux network
+                         filter active. Exit 10 for memory content or 11 for
+                         cores that require a file path.
   --allow-network        Skip the Linux network filter for this launch.
   --rom PATH             Optional game file. If omitted, the core must support
                          running without content (retro_load_game(nullptr)).
