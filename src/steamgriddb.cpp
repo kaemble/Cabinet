@@ -6,11 +6,53 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <string_view>
 
 namespace
 {
 const std::string api_url = "https://www.steamgriddb.com/api/v2";
 constexpr std::size_t maximum_response = 32 * 1024 * 1024;
+
+bool allowed_artwork_url(const std::string& url)
+{
+    std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> parsed(curl_url(), curl_url_cleanup);
+    if (!parsed || url.find('\0') != std::string::npos ||
+        curl_url_set(parsed.get(), CURLUPART_URL, url.c_str(), CURLU_DISALLOW_USER) != CURLUE_OK)
+    {
+        return false;
+    }
+    const auto part = [&](CURLUPart name, unsigned flags = 0)
+    {
+        char* value = nullptr;
+        if (curl_url_get(parsed.get(), name, &value, flags) != CURLUE_OK)
+        {
+            return std::string{};
+        }
+        std::unique_ptr<char, decltype(&curl_free)> text(value, curl_free);
+        return std::string(text.get());
+    };
+    if (part(CURLUPART_SCHEME) != "https" || part(CURLUPART_PORT, CURLU_DEFAULT_PORT) != "443")
+    {
+        return false;
+    }
+    const auto host = part(CURLUPART_HOST);
+    const auto path = part(CURLUPART_PATH);
+    // Keep the server from interpreting the path differently from libcurl.
+    if (path.find_first_of("%\\") != std::string::npos || path.find("//") != std::string::npos)
+    {
+        return false;
+    }
+    const auto under = [&](std::string_view prefix)
+    {
+        return path.starts_with(prefix) && path.size() > prefix.size();
+    };
+    if (SDL_strcasecmp(host.c_str(), "cdn2.steamgriddb.com") == 0)
+    {
+        return under("/grid/") || under("/icon/") ||
+               under("/file/sgdb-cdn/grid/") || under("/file/sgdb-cdn/icon/");
+    }
+    return SDL_strcasecmp(host.c_str(), "s3.amazonaws.com") == 0 && under("/steamgriddb/grid/");
+}
 
 std::string get(const std::string& url, const std::string& key)
 {
@@ -35,9 +77,7 @@ std::string get(const std::string& url, const std::string& key)
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "Cabinet/1.0");
     curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, "https");
-    curl_easy_setopt(curl.get(), CURLOPT_REDIR_PROTOCOLS_STR, "https");
-    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_MAXREDIRS, 3L);
+    curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 25L);
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
@@ -63,7 +103,7 @@ std::string get(const std::string& url, const std::string& key)
     const auto status = curl_easy_perform(curl.get());
     long code = 0;
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &code);
-    if (code == 401 || code == 403)
+    if (!key.empty() && (code == 401 || code == 403))
     {
         throw std::runtime_error("SteamGridDB rejected the API key. Update it in the Cabinet menu.");
     }
@@ -152,7 +192,7 @@ std::string SteamGridDB::image(std::int64_t game_id) const
                 continue;
             }
             const auto url = artwork["url"].get<std::string>();
-            if (!url.starts_with("https://"))
+            if (!allowed_artwork_url(url))
             {
                 continue;
             }

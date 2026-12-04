@@ -149,12 +149,34 @@ int main()
             {
                 require(url.ends_with("/grids/game/2?types=static&mimes=image/png,image/jpeg"),
                         "Final fallback did not request grids in supported formats");
-                return std::string(R"({"success":true,"data":[{"url":"https://cdn.example/art.png"}]})");
+                return std::string(R"({"success":true,"data":[{"url":"https://s3.amazonaws.com/steamgriddb/grid/art.png"}]})");
             }
-            require(key.empty() && url == "https://cdn.example/art.png", "CDN request leaked the API key");
+            require(key.empty() && url == "https://s3.amazonaws.com/steamgriddb/grid/art.png", "CDN request leaked the API key");
             return std::string("image bytes");
         });
         require(client.import_image("Test & Game") == "image bytes" && requests == 6, "Fallback download failed");
+        SteamGridDB filtered("testkey", [](const std::string& url, const std::string& key)
+        {
+            if (key.empty())
+            {
+                require(url == "https://cdn2.steamgriddb.com/grid/art.png", "An unapproved artwork URL was requested");
+                return std::string("approved image");
+            }
+            return std::string(R"({"success":true,"data":[
+                {"url":"http://cdn2.steamgriddb.com/grid/art.png"},
+                {"url":"https://cdn2.steamgriddb.com.example/grid/art.png"},
+                {"url":"https://cdn2.steamgriddb.com@example.com/grid/art.png"},
+                {"url":"https://user@cdn2.steamgriddb.com/grid/art.png"},
+                {"url":"https://cdn2.steamgriddb.com:444/grid/art.png"},
+                {"url":"https://cdn2.steamgriddb.com/other/art.png"},
+                {"url":"https://s3.amazonaws.com/other/grid/art.png"},
+                {"url":"https://s3.amazonaws.com/steamgriddb/grid/../../other/art.png"},
+                {"url":"https://s3.amazonaws.com/steamgriddb/grid/%2e%2e/%2e%2e/other/art.png"},
+                {"url":"https://cdn2.steamgriddb.com/grid/art.png"}
+            ]})");
+        });
+        require(filtered.image(2) == "approved image", "No approved artwork URL was selected");
+
         for (const auto* response : {"broken", R"({"success":false,"data":[]})", R"({"success":true,"data":{}})"})
         {
             bool rejected = false;
@@ -204,7 +226,7 @@ int main()
             }
             if (url.find("/icons/game/") != std::string::npos)
             {
-                return std::string(R"({"success":true,"data":[{"url":"https://cdn.example/cover.png"}]})");
+                return std::string(R"({"success":true,"data":[{"url":"https://cdn2.steamgriddb.com/file/sgdb-cdn/icon/cover.png"}]})");
             }
             require(key.empty(), "Image request included credentials");
             return bytes;
