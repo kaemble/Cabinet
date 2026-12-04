@@ -59,8 +59,11 @@ int main() {
             rejects({"--rom", "game.gbc", "--core", "core.so", "--playtime", value});
         require(parse({"--rom", "game.gbc", "--core", "core.so", "--scale", "integer"}).scaling == 3, "Integer scaling CLI ignored");
         auto defaults = parse({"--rom", "game.gbc", "--core", "core.so"});
-        require(!defaults.allow_network, "Network access must require an explicit opt-out");
-        require(parse({"--allow-network", "--core", "core.so"}).allow_network, "Network opt-out ignored");
+        require(!defaults.allow_network && !defaults.allow_filesystem, "Sandboxes must default to enabled");
+        const auto network = parse({"--allow-network", "--core", "core.so"});
+        const auto filesystem = parse({"--allow-filesystem", "--core", "core.so"});
+        require(network.allow_network && !network.allow_filesystem, "Network override changed filesystem policy");
+        require(filesystem.allow_filesystem && !filesystem.allow_network, "Filesystem override changed network policy");
         require(defaults.runahead_frames == 0, "Run-ahead must default to off");
         require(defaults.scaling == 2, "Default scaling must be Sharp Bilinear");
         require(parse({"--rom", "game.sfc", "--core", "core.so", "--scale", "bilinear"}).scaling == 1, "Bilinear CLI ignored");

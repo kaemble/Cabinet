@@ -54,6 +54,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             result.show_menu_hint = true;
             continue;
         }
+        if (arg == "--allow-filesystem")
+        {
+            result.allow_filesystem = true;
+            continue;
+        }
         if (arg == "--allow-network")
         {
             result.allow_network = true;
@@ -360,9 +365,10 @@ Usage:
 
 Core and content:
   --internal-core-info PATH
-                         Probe the core for ZIP imports with the Linux network
-                         filter active. Exit 10 for memory content or 11 for
+                         Probe the core for ZIP imports with both Linux
+                         sandboxes active. Exit 10 for memory content or 11 for
                          cores that require a file path.
+  --allow-filesystem     Skip Linux filesystem write restrictions for this launch.
   --allow-network        Skip the Linux network filter for this launch.
   --rom PATH             Optional game file. If omitted, the core must support
                          running without content (retro_load_game(nullptr)).
@@ -443,7 +449,7 @@ Examples:
   cabinet-runner --core 2048_libretro.so
   cabinet-runner --rom game.gbc --core core.so --data-dir ./profile --no-audio
   cabinet-runner --rom game.gbc --core core.so --system-dir /firmware
-  cabinet-runner --rom game.gbc --core core.so --frames 120 --screenshot game.bmp
+  cabinet-runner --rom game.gbc --core core.so --frames 120 --screenshot ~/.local/share/cabinet/game.bmp
 
 Relative paths are resolved from the working directory. No library database,
 home window, external font/icon files, or configuration files are required.

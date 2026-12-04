@@ -1,5 +1,7 @@
 #include "runner_options.h"
 #include "runner_network.h"
+#include "runner_filesystem.h"
+#include "app_paths.h"
 #include <SDL3/SDL.h>
 #include <libretro.h>
 #include <filesystem>
@@ -41,6 +43,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("Usage: cabinet-runner --internal-core-info PATH");
             }
             restrict_runner_network();
+            restrict_runner_filesystem({});
             return probe_core(std::filesystem::absolute(argv[2]).string().c_str());
         }
         auto options = parse_runner_options(argc, argv);
@@ -53,6 +56,21 @@ int main(int argc, char** argv)
         {
             restrict_runner_network();
         }
+#ifdef __linux__
+        if (!options.allow_filesystem)
+        {
+            const auto data = application_data(options.data_dir);
+            const auto config = application_config(options.data_dir);
+            if (config == data / "config")
+            {
+                restrict_runner_filesystem({data});
+            }
+            else
+            {
+                restrict_runner_filesystem({data, config});
+            }
+        }
+#endif
         result = run_game(options);
     }
     catch (const std::exception& error)

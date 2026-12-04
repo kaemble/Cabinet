@@ -29,7 +29,7 @@ struct RunnerOptions
     int width = 640, height = 576, volume = 80;
     int audio_latency_ms = 0;
     int core_log_level = 2; // libretro: debug=0, info=1, warn=2, error=3; off=4
-    bool allow_network = false;
+    bool allow_network = false, allow_filesystem = false;
     bool show_menu_hint = false;
     bool timing_stats = false, vsync = true, vrr = false;
     bool hdr = false;

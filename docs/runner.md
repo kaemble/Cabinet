@@ -2,9 +2,13 @@
 
 `cabinet-runner` runs independently of Home, SQLite, and the library database. It embeds SDL and font/icon assets, and requires FreeType, the Vulkan loader, and the selected core's runtime libraries. See [building](building.md) for a runner-only build.
 
-On x86-64 and ARM64 Linux, the runner installs a seccomp filter before starting SDL or loading the core. It permits UNIX and netlink sockets for local services and device discovery, blocks creation of other socket families, and disables io_uring. Startup fails if the filter cannot be installed. Inherited sockets and filesystem access remain available.
+On x86-64 and ARM64 Linux, the runner installs a seccomp filter before starting SDL or loading the core. It permits UNIX and netlink sockets for local services and device discovery, blocks creation of other socket families, and disables io_uring. Startup fails if the filter cannot be installed. Inherited sockets remain available.
 
 If a core requires network sockets to initialize, launch it with `cabinet-runner --allow-network --core PATH [--rom PATH]` to skip the filter for that run.
+
+The runner also requires Landlock ABI 3 or newer on Linux. It allows reads under normal OS permissions and confines file writes, truncation, creation, removal, and renames to `~/.local/share/cabinet/` and `~/.config/cabinet/`. A custom `--data-dir` replaces both roots with that profile, which includes its config directory. ZIP core probes run with both filters and no writable directories.
+
+Use `--allow-filesystem` to skip Landlock sandboxing. External save, state, and screenshot destinations and drivers that require writable device nodes may require this override. Startup fails if an enabled sandbox cannot be installed. Previously opened writable files and metadata operations such as chmod are outside this Landlock policy.
 
 ## Launch content
 
