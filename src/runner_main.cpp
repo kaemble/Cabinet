@@ -59,15 +59,16 @@ int main(int argc, char** argv)
 #ifdef __linux__
         if (!options.allow_filesystem)
         {
+            const std::filesystem::path devices = "/dev";
             const auto data = application_data(options.data_dir);
             const auto config = application_config(options.data_dir);
             if (config == data / "config")
             {
-                restrict_runner_filesystem({data});
+                restrict_runner_filesystem({data, devices});
             }
             else
             {
-                restrict_runner_filesystem({data, config});
+                restrict_runner_filesystem({data, config, devices});
             }
         }
 #endif
