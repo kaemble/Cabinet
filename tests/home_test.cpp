@@ -304,6 +304,7 @@ int main(int argc, char** argv) {
         require(argc == 4, "Expected scratch directory, test core, and runner");
         fs::path dir = fs::path(argv[1]) / ("home-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir);
+        require(SDL_setenv_unsafe("HOME", dir.c_str(), 1) == 0, "Could not isolate the ROM cache");
         auto rom = dir / "A test game.gbc";
         std::ofstream(rom) << "metadata test only";
         isolate_virtual_gamepads();
@@ -548,13 +549,17 @@ int main(int argc, char** argv) {
             auto saved = *inspect.game(id);
             require(saved.path == multiple && saved.archive_member == "Second.gbc",
                     "The primary action for a missing game did not save the replacement ZIP member");
+            const auto cached = rom_cache::prepare(saved).path;
+            require(fs::is_regular_file(cached), "ROM fixture did not enter the cache");
             edit_locate();
             locate(3);
-            require(inspect.game(id)->path == multiple, "Locating a ROM in Edit details saved an unconfirmed edit");
+            require(inspect.game(id)->path == multiple && fs::is_regular_file(cached),
+                    "Locating a ROM in Edit details changed an unconfirmed entry");
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             saved = *inspect.game(id);
             require(saved.path == single && saved.archive_member == "renamed/Only.gbc",
                     "Relocating to a single-member ZIP did not select its renamed ROM automatically");
+            require(!fs::exists(cached), "Relinking the ZIP did not invalidate the cached ROM");
             edit_locate();
             locate(1);
             locate(2);
@@ -817,6 +822,61 @@ int main(int argc, char** argv) {
             home.draw(); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             finish_zip_import();
             require(inspect.games().size() == 2 && inspect.games()[1].archive_member == "Second.gbc", "ZIP member chooser did not retain selection");
+        }
+        {
+            const auto profile = dir / "rom-cache";
+            fs::create_directories(profile);
+            const auto zip = profile / "game.zip";
+            write_zip(zip, {{"folder/Game.gbc", "ROM fixture"}});
+            Library library(profile / "library.sqlite3");
+            Game game{0, zip.string(), "Offline game", "gb", argv[2]};
+            game.archive_member = "folder/Game.gbc";
+            game.runner_flags = "--frames 4 --no-audio";
+            game = *library.game(library.add(game).id);
+            const auto cached = rom_cache::prepare(game).path;
+            const auto root = dir / ".cache/cabinet";
+            const auto older = root / std::string(32, 'a') / "Older.gbc";
+            const auto oldest = root / std::string(32, 'b') / "Oldest.gbc";
+            for (const auto& rom : {older, oldest})
+            {
+                fs::create_directories(rom.parent_path());
+                std::ofstream(rom).close();
+                fs::resize_file(rom, 600ull * 1024 * 1024);
+            }
+            const auto now = fs::file_time_type::clock::now();
+            fs::last_write_time(older, now - std::chrono::hours(1));
+            fs::last_write_time(oldest, now - std::chrono::hours(2));
+            fs::rename(zip, profile / "offline.zip");
+            std::ostringstream log;
+            Home home(window, renderer, profile, argv[3], {HomeLogLevel::Debug, &log});
+            require(!fs::exists(oldest) && fs::is_regular_file(older) && fs::is_regular_file(cached),
+                    "Home startup did not evict the least recently used ROM to reach 1 GiB");
+            home.select_system("gb");
+            key(home, SDL_SCANCODE_RIGHT);
+            key(home, SDL_SCANCODE_RETURN);
+            key(home, SDL_SCANCODE_RETURN);
+            const auto deadline = SDL_GetTicks() + 5000;
+            while (log.str().find("exited with status 0") == std::string::npos && SDL_GetTicks() < deadline)
+            {
+                home.tick();
+                SDL_Delay(1);
+            }
+            require(log.str().find("exited with status 0") != std::string::npos,
+                    "Home opened Locate file instead of playing the offline cached game");
+            const auto config = dir / ".config/cabinet/home.conf";
+            fs::create_directories(config.parent_path());
+            std::ofstream(config) << "rom_cache_limit_mib 1junk\n";
+            {
+                Home invalid(window, renderer, profile, argv[3], {HomeLogLevel::Warn, &log});
+                require(fs::is_regular_file(older) && log.str().find("Invalid rom_cache_limit_mib") != std::string::npos,
+                        "An invalid cache limit did not fall back to 1024 MiB");
+            }
+            std::ofstream(config) << "rom_cache_limit_mib 1\n";
+            {
+                Home configured(window, renderer, profile, argv[3]);
+                require(!fs::exists(older) && fs::is_regular_file(cached),
+                        "Home did not apply the cache limit from the shared configuration file");
+            }
         }
         // Exercise the same edit/confirm flow used after file chooser selection.
         for (const auto* filename : {"PSP test.cso", "PSP test.CSO", "PSP test.chd", "PSP God of War - Chains of Olympus (USA).cso"}) {

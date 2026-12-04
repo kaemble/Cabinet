@@ -17,6 +17,9 @@
 #include <cstdlib>
 #include <algorithm>
 #include <cctype>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 namespace fs = std::filesystem;
 namespace rom_archive
 {
@@ -49,24 +52,39 @@ bool safe(const std::string& name)
 }
 struct Reader
 {
-    archive* handle = archive_read_new();
+    archive* handle;
+    int fd;
     explicit Reader(const fs::path& file)
     {
+        fd = open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        struct stat status{};
+        if (fd < 0 || fstat(fd, &status) != 0 || !S_ISREG(status.st_mode))
+        {
+            if (fd >= 0)
+            {
+                close(fd);
+            }
+            throw SourceUnavailable("Cannot open ZIP. Use Locate file in game details.");
+        }
+        handle = archive_read_new();
+        if (!handle)
+        {
+            close(fd);
+            throw std::runtime_error("Cannot allocate ZIP reader");
+        }
         archive_read_support_format_zip(handle);
-        if (archive_read_open_filename(handle, file.c_str(), 65536) != ARCHIVE_OK)
+        if (archive_read_open_fd(handle, fd, 65536) != ARCHIVE_OK)
         {
             std::string error = archive_error_string(handle) ? archive_error_string(handle) : "Cannot open ZIP";
             archive_read_free(handle);
-            handle = nullptr;
+            close(fd);
             throw std::runtime_error(error);
         }
     }
     ~Reader()
     {
-        if (handle)
-        {
-            archive_read_free(handle);
-        }
+        archive_read_free(handle);
+        close(fd);
     }
 };
 std::string sha256(const fs::path& file)
@@ -157,7 +175,7 @@ std::vector<std::string> members(const fs::path& path)
     std::sort(result.begin(), result.end());
     return result;
 }
-fs::path extract(const fs::path& path, const std::string& member)
+fs::path extract(const fs::path& path, const std::string& member, const fs::path& parent)
 {
     if (!safe(member))
     {
@@ -176,16 +194,20 @@ fs::path extract(const fs::path& path, const std::string& member)
         {
             continue;
         }
-        std::string pattern = (fs::temp_directory_path() / "cabinet-rom-XXXXXX").string();
+        std::string pattern = (parent / "cabinet-rom-XXXXXX").string();
         char* directory = mkdtemp(pattern.data());
         if (!directory)
         {
-            throw std::runtime_error("Cannot create temporary ROM directory");
+            throw ExtractionWriteError("Cannot create temporary ROM directory");
         }
         const fs::path dir(directory);
         try
         {
             std::ofstream out(dir / fs::path(member).filename(), std::ios::binary);
+            if (!out)
+            {
+                throw ExtractionWriteError("Cannot open extracted ROM for writing");
+            }
             std::array<char, 65536> buffer;
             std::int64_t total = 0;
             la_ssize_t n;
@@ -199,7 +221,7 @@ fs::path extract(const fs::path& path, const std::string& member)
                 out.write(buffer.data(), n);
                 if (!out)
                 {
-                    throw std::runtime_error("Cannot write extracted ROM");
+                    throw ExtractionWriteError("Cannot write extracted ROM");
                 }
             }
             if (n < 0 || total != archive_entry_size(entry))
@@ -209,13 +231,14 @@ fs::path extract(const fs::path& path, const std::string& member)
             out.close();
             if (!out)
             {
-                throw std::runtime_error("Cannot finish extracting ROM");
+                throw ExtractionWriteError("Cannot finish extracting ROM");
             }
             return dir;
         }
         catch (...)
         {
-            fs::remove_all(dir);
+            std::error_code error;
+            fs::remove_all(dir, error);
             throw;
         }
     }

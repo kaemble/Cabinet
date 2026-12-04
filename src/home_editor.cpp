@@ -124,10 +124,12 @@ void Home::finish_locate(const fs::path& path, const fs::path& member)
     {
         return;
     }
-    Game changed = *game();
+    const auto before = *game();
+    auto changed = before;
     changed.path = file;
     changed.archive_member = archive_member;
     library.update(changed);
+    process.source_changed(before, changed);
     refresh(changed.id);
     modal = Modal::Details;
     choice = 0;
@@ -234,7 +236,12 @@ void Home::finish_import()
     if (editing)
     {
         parse_runner_flags(draft.runner_flags);
+        const auto before = library.game(draft.id);
         library.update(draft, disc_order_changed ? std::span<const fs::path>(draft.disc_order) : std::span<const fs::path>{});
+        if (before)
+        {
+            process.source_changed(*before, draft);
+        }
     }
     else
     {

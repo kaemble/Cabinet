@@ -235,7 +235,7 @@ private:
     {
         std::error_code error;
         return (game.disc_order.empty() || !disc_playlist::supports(game.system)) &&
-               !game.path.empty() && !fs::is_regular_file(game.path, error);
+               !game.path.empty() && rom_cache::find(game).empty() && !fs::is_regular_file(game.path, error);
     }
     enum class EditAction
     {

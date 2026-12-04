@@ -1,5 +1,34 @@
 #include "home_window.h"
+#include "app_paths.h"
 #include "save_storage.h"
+#include <charconv>
+#include <limits>
+
+static void trim_rom_cache(HomeLogger logger)
+{
+    const char* home = SDL_getenv("HOME");
+    if (!home || !*home)
+    {
+        return;
+    }
+    constexpr std::uintmax_t bytes_per_mib = 1024 * 1024;
+    constexpr std::uintmax_t default_limit_mib = 1024;
+    std::uintmax_t limit_mib = default_limit_mib;
+    const auto settings = save_storage::read(application_config() / "home.conf");
+    if (const auto setting = settings.find("rom_cache_limit_mib"); setting != settings.end())
+    {
+        const auto& value = setting->second;
+        const auto end = value.data() + value.size();
+        const auto result = std::from_chars(value.data(), end, limit_mib);
+        if (result.ec != std::errc{} || result.ptr != end || limit_mib == 0 ||
+            limit_mib > std::numeric_limits<std::uintmax_t>::max() / bytes_per_mib)
+        {
+            logger.write(HomeLogLevel::Warn, "Invalid rom_cache_limit_mib in home.conf. Using 1024 MiB.");
+            limit_mib = default_limit_mib;
+        }
+    }
+    rom_cache::trim(limit_mib * bytes_per_mib);
+}
 
 Home::Home(SDL_Window* window, SDL_Renderer* renderer, const fs::path& data, std::string executable,
            HomeLogger logger, SteamGridDB::Request artwork_request)
@@ -8,6 +37,7 @@ Home::Home(SDL_Window* window, SDL_Renderer* renderer, const fs::path& data, std
       data_dir(data.string()), browser(data, logger)
 {
     this->artwork_request = std::move(artwork_request);
+    trim_rom_cache(logger);
     const auto credentials = save_storage::read(data / "steamgriddb" / "key.conf");
     if (credentials.contains("api_key"))
     {
@@ -213,6 +243,10 @@ void Home::tick()
             }
             notify(process.stopping() ? "Game stopped."
                    : (*exit == 0) ? "Game closed. Welcome back." : process.error(*exit));
+            if (process.missing_source() && modal == Modal::Details && game() && game()->id == launched_id)
+            {
+                start_browse(BrowsePurpose::Locate);
+            }
             SDL_RaiseWindow(window);
         }
     }

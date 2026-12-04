@@ -57,8 +57,28 @@ std::vector<std::string> parse_runner_flags(std::string_view flags)
     return args;
 }
 
+void GameProcess::source_changed(const Game& before, const Game& after)
+{
+    if (before.archive_member.empty() || (before.path == after.path && before.archive_member == after.archive_member))
+    {
+        return;
+    }
+    if (active() && pending_game.id == before.id)
+    {
+        discard_cached_rom = true;
+        return;
+    }
+    rom_cache::invalidate(before);
+}
+
 void GameProcess::cleanup()
 {
+    if (discard_cached_rom)
+    {
+        rom_cache::invalidate(pending_game);
+        discard_cached_rom = false;
+    }
+    pending_game = {};
     if (!temporary_content.empty())
     {
         std::error_code error;
@@ -72,7 +92,7 @@ GameProcess::~GameProcess()
     {
         try
         {
-            temporary_content = preparation.get();
+            temporary_content = preparation.get().temporary_directory;
         }
         catch (...)
         {
@@ -100,12 +120,13 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
         throw std::runtime_error("A game is already running. Close its window before launching another.");
     }
     stop_deadline.reset();
+    source_unavailable = false;
     auto arguments = extra;
     const auto flags = parse_runner_flags(game.runner_flags);
     arguments.insert(arguments.end(), flags.begin(), flags.end());
     const bool supports_discs = disc_playlist::supports(game.system);
     const bool edited_discs = supports_discs && !game.disc_order.empty();
-    if (!edited_discs && rom_archive::is_zip(game.path) && game.system != "generic")
+    if (rom_cache::uses_extraction(game))
     {
         if (game.archive_member.empty())
         {
@@ -117,10 +138,9 @@ void GameProcess::start(const std::string& executable, const Game& game, const s
         log.clear();
         started = false;
         logger.write(HomeLogLevel::Info, "Preparing game from ZIP: " + game.path + " / " + game.archive_member);
-        preparation = std::async(std::launch::async,
-                                 [path = game.path, member = game.archive_member]
+        preparation = std::async(std::launch::async, [game]
                                  {
-                                     return rom_archive::extract(path, member);
+                                     return rom_cache::prepare(game);
                                  });
         return;
     }
@@ -255,14 +275,15 @@ std::optional<int> GameProcess::poll()
         }
         try
         {
-            temporary_content = preparation.get();
+            auto prepared = preparation.get();
+            temporary_content = std::move(prepared.temporary_directory);
             if (stopping())
             {
                 cleanup();
                 return 0;
             }
             auto game = pending_game;
-            game.path = (temporary_content / std::filesystem::path(game.archive_member).filename()).string();
+            game.path = prepared.path.string();
             launch(pending_executable, game, pending_extra);
         }
         catch (const std::exception& error)
@@ -272,6 +293,7 @@ std::optional<int> GameProcess::poll()
             {
                 return 0;
             }
+            source_unavailable = dynamic_cast<const rom_archive::SourceUnavailable*>(&error) != nullptr;
             log = std::string("Cabinet: ") + error.what() + "\n";
             logger.write(HomeLogLevel::Error, error.what());
             return 1;

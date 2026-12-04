@@ -133,7 +133,7 @@ if(CABINET_BUILD_HOME)
   find_package(SQLite3 REQUIRED)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)
   add_library(cabinet_home STATIC src/library.cpp src/game_process.cpp src/disc_playlist.cpp src/file_browser.cpp src/home.cpp
-    src/home_actions.cpp src/home_app.cpp src/home_editor.cpp src/home_input.cpp src/home_render.cpp src/text_edit.cpp src/boxart.cpp src/steamgriddb.cpp src/firmware.cpp src/rom_archive.cpp)
+    src/home_actions.cpp src/home_app.cpp src/home_editor.cpp src/home_input.cpp src/home_render.cpp src/text_edit.cpp src/boxart.cpp src/steamgriddb.cpp src/firmware.cpp src/rom_archive.cpp src/rom_cache.cpp)
   target_compile_features(cabinet_home PUBLIC cxx_std_20)
   target_include_directories(cabinet_home PUBLIC src PRIVATE third_party/libretro)
   if(TARGET SQLite3::SQLite3)

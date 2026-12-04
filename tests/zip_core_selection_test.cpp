@@ -24,8 +24,9 @@ int main(int argc, char** argv)
     try
     {
         require(argc == 4, "Expected runner, memory core, and path core");
-        require(SDL_Init(0), SDL_GetError());
         TestDirectory directory("cabinet-zip-core");
+        require(SDL_setenv_unsafe("HOME", directory.path.c_str(), 1) == 0, "Could not isolate the ROM cache");
+        require(SDL_Init(0), SDL_GetError());
         const auto zip = directory.path / "game.zip";
         write_zip(zip, {{"nested/Game.sfc", "ROM fixture"}});
         Library library(directory.path / "library.sqlite3");
@@ -59,27 +60,55 @@ int main(int argc, char** argv)
         require(rejected, "A file-based disc core must still require unpacked content");
         std::ostringstream diagnostics;
         GameProcess process({HomeLogLevel::Info, &diagnostics});
-        process.start(argv[1], saved, {"--no-audio", "--data-dir", directory.path.string()});
-        std::optional<int> status;
-        const auto deadline = SDL_GetTicks() + 10000;
-        while (!status && SDL_GetTicks() < deadline)
+        auto wait_for_exit = [&]
         {
-            status = process.poll();
-            SDL_Delay(5);
-        }
-        if (!status || *status != 0)
-        {
-            throw std::runtime_error("ZIP launch with a file-based core failed: " + process.output());
-        }
-        require(process.ready(), "File-based core did not load the extracted ROM");
+            const auto deadline = SDL_GetTicks() + 10000;
+            while (SDL_GetTicks() < deadline)
+            {
+                if (const auto status = process.poll())
+                {
+                    return *status;
+                }
+                SDL_Delay(5);
+            }
+            throw std::runtime_error("Runner did not exit: " + process.output());
+        };
+        const std::vector<std::string> arguments{"--no-audio", "--data-dir", directory.path.string()};
+        process.start(argv[1], saved, arguments);
+        require(wait_for_exit() == 0 && process.ready(), "File-based core did not load the extracted ROM");
         require(fs::is_regular_file(screenshot), "Quoted screenshot path did not reach the runner as one argument");
-        require(diagnostics.str().find("Game.sfc") != std::string::npos, "Extracted ROM basename was lost");
         require(fs::is_regular_file(zip), "Playing a ZIP changed the original archive");
-        const auto prefix = (fs::temp_directory_path() / "cabinet-rom-").string();
-        const auto begin = diagnostics.str().find(prefix);
-        require(begin != std::string::npos, "Extracted ROM path was not logged");
-        const auto end = diagnostics.str().find('/', begin + prefix.size());
-        require(!fs::exists(diagnostics.str().substr(begin, end - begin)), "Temporary extracted ROM was not cleaned up");
+        const auto cached = directory.path / ".cache/cabinet" / saved.save_id / "Game.sfc";
+        require(fs::is_regular_file(cached) && diagnostics.str().find(cached.string()) != std::string::npos,
+                "Runner did not use the cached ROM path");
+        const auto manifest_path = directory.path / "saves/snes" / saved.save_name / "cabinet-game.txt";
+        require(fs::is_regular_file(manifest_path), "Cache miss used the wrong save directory");
+        const auto old_time = fs::file_time_type::clock::now() - std::chrono::hours(24);
+        fs::last_write_time(cached, old_time);
+        fs::rename(zip, directory.path / "offline.zip");
+        fs::remove(manifest_path);
+        process.start(argv[1], saved, arguments);
+        require(wait_for_exit() == 0 && process.ready(), "File-based core did not launch with the ZIP offline");
+        require(fs::is_regular_file(manifest_path), "Cache hit used a different save directory");
+        require(fs::last_write_time(cached) > old_time, "Cache hit did not refresh the ROM's last-use time");
+        auto relinked = saved;
+        relinked.path = (directory.path / "replacement.zip").string();
+        process.start(argv[1], saved, arguments);
+        process.source_changed(saved, relinked);
+        require(fs::is_regular_file(cached), "Relinking removed the cached ROM during preparation");
+        require(wait_for_exit() == 0 && !fs::exists(cached), "Relinking did not discard the ROM after the runner exited");
+        process.start(argv[1], saved, arguments);
+        require(wait_for_exit() != 0 && process.missing_source(), "Cache miss with offline ZIP did not request relocation");
+        std::ofstream(zip) << "broken archive";
+        process.start(argv[1], saved, arguments);
+        require(wait_for_exit() != 0 && !process.missing_source() && !fs::exists(cached),
+                "Corrupt ZIP prompted relocation or published a cached ROM");
+        fs::rename(directory.path / "offline.zip", zip);
+        const auto cache_root = cached.parent_path().parent_path();
+        fs::remove(cache_root);
+        std::ofstream(cache_root) << "cache unavailable";
+        process.start(argv[1], saved, arguments);
+        require(wait_for_exit() == 0 && process.ready(), "Unavailable cache prevented launching from a readable ZIP");
         selected.core = argv[2];
         selected.runner_flags.clear();
         library.update(selected);
@@ -94,17 +123,10 @@ int main(int argc, char** argv)
         library.update(custom);
         process.start(argv[1], *library.game(custom_id),
                       {"--frames", "4", "--no-audio", "--data-dir", directory.path.string()});
-        status.reset();
-        const auto custom_deadline = SDL_GetTicks() + 10000;
-        while (!status && SDL_GetTicks() < custom_deadline)
-        {
-            status = process.poll();
-            SDL_Delay(5);
-        }
-        require(status && *status == 0 && process.ready(), "Custom ZIP was not passed directly to its core");
+        require(wait_for_exit() == 0 && process.ready(), "Custom ZIP was not passed directly to its core");
         require(custom.archive_member.empty() && fs::is_regular_file(custom_zip), "Custom ZIP was treated as an extracted import");
         SDL_Quit();
-        std::cout << "ZIP core selection, extracted file launch, and cleanup passed\n";
+        std::cout << "ZIP core selection, cached launches, and offline handling passed\n";
         return 0;
     }
     catch (const std::exception& error)
