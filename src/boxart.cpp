@@ -1,14 +1,156 @@
 #include "boxart.h"
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <fstream>
 #include <cctype>
 #include <cstdio>
 #include <csetjmp>
 #include <jpeglib.h>
+#include <jxl/decode.h>
+#include <jxl/encode.h>
+#include <png.h>
 #include <stdexcept>
 
 namespace
 {
 using Image = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+constexpr int stored_side = 1024;
+constexpr JxlPixelFormat rgba_format{4, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 4};
+
+void check_size(std::uint32_t width, std::uint32_t height)
+{
+    constexpr std::uint32_t maximum_side = 8192;
+    constexpr std::uint32_t maximum_pixels = 16 * 1024 * 1024;
+    if (!width || !height || width > maximum_side || height > maximum_side || width * height > maximum_pixels)
+    {
+        throw std::runtime_error("Box art must fit within 8192 pixels per side and 16 megapixels");
+    }
+}
+
+struct PngImage
+{
+    png_image header{};
+    ~PngImage()
+    {
+        png_image_free(&header);
+    }
+};
+
+Image load_png(const std::filesystem::path& path, const std::string* data = nullptr)
+{
+    PngImage png;
+    png.header.version = PNG_IMAGE_VERSION;
+    if (!(data ? png_image_begin_read_from_memory(&png.header, data->data(), data->size())
+               : png_image_begin_read_from_file(&png.header, path.c_str())))
+    {
+        throw std::runtime_error(std::string("Could not read PNG: ") + png.header.message);
+    }
+    check_size(png.header.width, png.header.height);
+    png.header.format = PNG_FORMAT_RGBA;
+    Image image(SDL_CreateSurface(png.header.width, png.header.height, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+    if (!image)
+    {
+        throw std::runtime_error(SDL_GetError());
+    }
+    if (!png_image_finish_read(&png.header, nullptr, image->pixels, image->pitch, nullptr))
+    {
+        throw std::runtime_error(std::string("Could not read PNG: ") + png.header.message);
+    }
+    return image;
+}
+
+void save_jxl(SDL_Surface* source, const std::filesystem::path& path)
+{
+    Image image(SDL_ConvertSurfaceAndColorspace(source, SDL_PIXELFORMAT_RGBA32, nullptr, SDL_COLORSPACE_SRGB, 0),
+                SDL_DestroySurface);
+    std::unique_ptr<JxlEncoder, decltype(&JxlEncoderDestroy)> encoder(JxlEncoderCreate(nullptr), JxlEncoderDestroy);
+    if (!image || !encoder)
+    {
+        throw std::runtime_error("Could not initialize JPEG XL encoding");
+    }
+    JxlBasicInfo info;
+    JxlEncoderInitBasicInfo(&info);
+    info.xsize = image->w;
+    info.ysize = image->h;
+    info.bits_per_sample = 8;
+    info.num_extra_channels = 1;
+    info.alpha_bits = 8;
+    JxlColorEncoding color;
+    JxlColorEncodingSetToSRGB(&color, JXL_FALSE);
+    auto* frame = JxlEncoderFrameSettingsCreate(encoder.get(), nullptr);
+    if (!frame || JxlEncoderSetBasicInfo(encoder.get(), &info) != JXL_ENC_SUCCESS ||
+        JxlEncoderSetColorEncoding(encoder.get(), &color) != JXL_ENC_SUCCESS ||
+        JxlEncoderFrameSettingsSetOption(frame, JXL_ENC_FRAME_SETTING_EFFORT, 4) != JXL_ENC_SUCCESS ||
+        JxlEncoderSetFrameDistance(frame, 1.0f) != JXL_ENC_SUCCESS ||
+        JxlEncoderSetExtraChannelDistance(frame, 0, 0.0f) != JXL_ENC_SUCCESS ||
+        JxlEncoderAddImageFrame(frame, &rgba_format, image->pixels, static_cast<std::size_t>(image->pitch) * image->h) !=
+            JXL_ENC_SUCCESS)
+    {
+        throw std::runtime_error("Could not encode JPEG XL box art");
+    }
+    JxlEncoderCloseInput(encoder.get());
+    std::ofstream output(path, std::ios::binary);
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    std::array<std::uint8_t, 16384> buffer;
+    JxlEncoderStatus status;
+    do
+    {
+        auto* next = buffer.data();
+        auto remaining = buffer.size();
+        status = JxlEncoderProcessOutput(encoder.get(), &next, &remaining);
+        if (status != JXL_ENC_SUCCESS && status != JXL_ENC_NEED_MORE_OUTPUT)
+        {
+            throw std::runtime_error("Could not write JPEG XL box art");
+        }
+        output.write(reinterpret_cast<const char*>(buffer.data()), buffer.size() - remaining);
+    }
+    while (status == JXL_ENC_NEED_MORE_OUTPUT);
+    output.close();
+}
+
+Image load_jxl(const std::filesystem::path& path)
+{
+    Image image(nullptr, SDL_DestroySurface);
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    const auto size = input.tellg();
+    if (size <= 0 || size > 8 * 1024 * 1024)
+    {
+        return image;
+    }
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    input.seekg(0);
+    if (!input.read(bytes.data(), bytes.size()))
+    {
+        return image;
+    }
+    std::unique_ptr<JxlDecoder, decltype(&JxlDecoderDestroy)> decoder(JxlDecoderCreate(nullptr), JxlDecoderDestroy);
+    JxlBasicInfo info{};
+    if (!decoder || JxlDecoderSubscribeEvents(decoder.get(), JXL_DEC_BASIC_INFO | JXL_DEC_FULL_IMAGE) != JXL_DEC_SUCCESS ||
+        JxlDecoderSetInput(decoder.get(), reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()) != JXL_DEC_SUCCESS)
+    {
+        return image;
+    }
+    JxlDecoderCloseInput(decoder.get());
+    if (JxlDecoderProcessInput(decoder.get()) != JXL_DEC_BASIC_INFO ||
+        JxlDecoderGetBasicInfo(decoder.get(), &info) != JXL_DEC_SUCCESS ||
+        !info.xsize || !info.ysize || info.xsize > stored_side || info.ysize > stored_side ||
+        info.have_animation || info.preview.xsize || info.preview.ysize ||
+        JxlDecoderProcessInput(decoder.get()) != JXL_DEC_NEED_IMAGE_OUT_BUFFER)
+    {
+        return image;
+    }
+    image.reset(SDL_CreateSurface(info.xsize, info.ysize, SDL_PIXELFORMAT_RGBA32));
+    if (!image || JxlDecoderSetImageOutBuffer(decoder.get(), &rgba_format, image->pixels,
+                                              static_cast<std::size_t>(image->pitch) * image->h) != JXL_DEC_SUCCESS ||
+        JxlDecoderProcessInput(decoder.get()) != JXL_DEC_FULL_IMAGE ||
+        JxlDecoderProcessInput(decoder.get()) != JXL_DEC_SUCCESS)
+    {
+        image.reset();
+    }
+    return image;
+}
+
 
 Image fit_image(Image image, int maximum)
 {
@@ -82,10 +224,7 @@ SDL_Surface* load_jpeg(const std::filesystem::path& path, const std::string* dat
         jpeg_stdio_src(&image->decoder, image->input);
     }
     jpeg_read_header(&image->decoder, TRUE);
-    if (image->decoder.image_width > 8192 || image->decoder.image_height > 8192)
-    {
-        throw std::runtime_error("Box-art images must be at most 8192 pixels on each side");
-    }
+    check_size(image->decoder.image_width, image->decoder.image_height);
     image->decoder.out_color_space = JCS_RGB;
     jpeg_start_decompress(&image->decoder);
     image->surface = SDL_CreateSurface(image->decoder.output_width, image->decoder.output_height, SDL_PIXELFORMAT_RGB24);
@@ -136,7 +275,7 @@ std::filesystem::path BoxArt::file(const std::string& game_id) const
     {
         throw std::runtime_error("Invalid game identity for box art");
     }
-    return directory / (game_id + ".png");
+    return directory / (game_id + ".jxl");
 }
 
 void BoxArt::select(const std::filesystem::path& source)
@@ -146,8 +285,8 @@ void BoxArt::select(const std::filesystem::path& source)
         throw std::runtime_error("Choose a PNG, JPEG, or BMP image");
     }
     const auto suffix = extension(source);
-    Surface image(suffix == ".png" ? SDL_LoadPNG(source.c_str())
-                  : suffix == ".bmp" ? SDL_LoadBMP(source.c_str()) : load_jpeg(source), SDL_DestroySurface);
+    Surface image = suffix == ".png" ? load_png(source) :
+        Surface(suffix == ".bmp" ? SDL_LoadBMP(source.c_str()) : load_jpeg(source), SDL_DestroySurface);
     stage(image.release());
 }
 
@@ -155,7 +294,7 @@ void BoxArt::select_data(const std::string& data)
 {
     const bool jpeg = data.size() >= 2 && static_cast<unsigned char>(data[0]) == 0xff &&
                       static_cast<unsigned char>(data[1]) == 0xd8;
-    stage(jpeg ? load_jpeg({}, &data) : SDL_LoadPNG_IO(SDL_IOFromConstMem(data.data(), data.size()), true));
+    stage(jpeg ? load_jpeg({}, &data) : load_png({}, &data).release());
 }
 
 void BoxArt::stage(SDL_Surface* surface)
@@ -165,11 +304,8 @@ void BoxArt::stage(SDL_Surface* surface)
     {
         throw std::runtime_error(std::string("Could not read box-art image: ") + SDL_GetError());
     }
-    if (image->w <= 0 || image->h <= 0 || image->w > 8192 || image->h > 8192)
-    {
-        throw std::runtime_error("Box-art images must be at most 8192 pixels on each side");
-    }
-    image = fit_image(std::move(image), 1024);
+    check_size(image->w, image->h);
+    image = fit_image(std::move(image), stored_side);
     Texture texture(SDL_CreateTextureFromSurface(renderer, image.get()), SDL_DestroyTexture);
     if (!texture)
     {
@@ -191,10 +327,7 @@ void BoxArt::save(const std::string& game_id)
     std::filesystem::create_directories(directory);
     try
     {
-        if (!SDL_SavePNG(selected.get(), temporary.c_str()))
-        {
-            throw std::runtime_error(std::string("Could not save box art: ") + SDL_GetError());
-        }
+        save_jxl(selected.get(), temporary);
         std::filesystem::rename(temporary, destination);
     }
     catch (...)
@@ -230,7 +363,19 @@ SDL_Texture* BoxArt::texture_for(const std::string& game_id, bool preview)
             {
                 textures.clear();
             }
-            Surface image(SDL_LoadPNG(file(game_id).c_str()), SDL_DestroySurface);
+            auto path = file(game_id);
+            auto image = load_jxl(path);
+            if (!image)
+            {
+                try
+                {
+                    image = load_png(path.replace_extension(".png"));
+                }
+                catch (const std::runtime_error&)
+                {
+                    // Missing or invalid cached artwork uses the placeholder.
+                }
+            }
             if (image)
             {
                 image = fit_image(std::move(image), 512);

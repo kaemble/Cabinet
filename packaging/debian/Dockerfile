@@ -12,7 +12,7 @@ RUN set -eu; \
     apt-get update && apt-get install -y --no-install-recommends \
     "$@" ca-certificates nlohmann-json3-dev build-essential clang cmake mold ninja-build python3 pkg-config nasm git glslang-tools \
     wayland-protocols libwayland-bin xvfb \
-    libfreetype-dev:$TARGET_ARCH libarchive-dev:$TARGET_ARCH libsqlite3-dev:$TARGET_ARCH libjpeg-dev:$TARGET_ARCH \
+    libfreetype-dev:$TARGET_ARCH libarchive-dev:$TARGET_ARCH libsqlite3-dev:$TARGET_ARCH libjpeg-dev:$TARGET_ARCH libjxl-dev:$TARGET_ARCH \
     libssl-dev:$TARGET_ARCH libvulkan-dev:$TARGET_ARCH libdrm-dev:$TARGET_ARCH \
     libgbm-dev:$TARGET_ARCH libegl-dev:$TARGET_ARCH libgl-dev:$TARGET_ARCH libgles-dev:$TARGET_ARCH libglu1-mesa-dev:$TARGET_ARCH \
     libwayland-dev:$TARGET_ARCH libx11-dev:$TARGET_ARCH libxext-dev:$TARGET_ARCH \

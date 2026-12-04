@@ -39,10 +39,15 @@ static int check_details_artwork(SDL_Renderer* renderer, float aspect_ratio)
         require(SDL_ReadSurfacePixel(image.get(), x, y, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
         return color.g;
     };
+    auto matches = [&](int x, int y, Uint8 green)
+    {
+        const auto value = shade(x, y);
+        return green == 220 ? std::abs(value - green) <= 8 : value == green;
+    };
     const int x = image->w * 3 / 4;
     auto find_row = [&](int y, Uint8 green)
     {
-        while (y < image->h && shade(x, y) != green)
+        while (y < image->h && !matches(x, y, green))
         {
             ++y;
         }
@@ -56,11 +61,11 @@ static int check_details_artwork(SDL_Renderer* renderer, float aspect_ratio)
     auto row_width = [&](int y, Uint8 green)
     {
         int left = x, right = x;
-        while (left > 0 && shade(left - 1, y) == green)
+        while (left > 0 && matches(left - 1, y, green))
         {
             --left;
         }
-        while (right < image->w && shade(right, y) == green)
+        while (right < image->w && matches(right, y, green))
         {
             ++right;
         }
@@ -851,7 +856,7 @@ int main(int argc, char** argv) {
             Library seed(profile / "library.sqlite3");
             const auto id = seed.add({0, rom.string(), "Box-art fixture", "gb", bundled_core(systems()[system_index("gb")]).string()}).id;
             const auto game = *seed.game(id);
-            const auto owned = profile / "boxart" / (game.save_id + ".png");
+            const auto owned = profile / "boxart" / (game.save_id + ".jxl");
             save_storage::write(profile / "browser.conf", {{"boxart", images.string()}});
             require(SDL_SetWindowSize(window, 560, 600), SDL_GetError());
             Home home(window, renderer, profile, "/unused");

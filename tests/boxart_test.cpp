@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 namespace fs = std::filesystem;
 
@@ -79,13 +80,34 @@ int main()
                 return color;
             };
             require(!art.draw(id, area), "Missing art should use the placeholder");
+            auto png_cache = art.file(id);
+            png_cache.replace_extension(".png");
+            fs::create_directories(png_cache.parent_path());
+            fs::copy_file(png, png_cache);
+            BoxArt existing(renderer, directory.path);
+            require(pixel(existing, false, 40, 40).r == 220, "Existing PNG cache did not render");
+            constexpr char oversized_png[] =
+                "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
+                "\x00\x00\x13\x88\x00\x00\x13\x88\x08\x06\x00\x00\x00\x5d\x98\x87"
+                "\xcb\x00\x00\x00\x00\x49\x44\x41\x54\x35\xaf\x06\x1e\x00\x00\x00"
+                "\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+            bool oversized_rejected = false;
+            try
+            {
+                art.select_data(std::string(oversized_png, sizeof(oversized_png) - 1));
+            }
+            catch (const std::runtime_error& error)
+            {
+                oversized_rejected = std::string_view(error.what()).find("16 megapixels") != std::string_view::npos;
+            }
+            require(oversized_rejected && !art.pending(), "Oversized PNG did not fail the header size check");
             art.select(png);
             require(art.pending() && !fs::exists(art.file(id)), "Selection persisted before confirmation");
             require(pixel(art, true, 40, 40).r == 220, "Preview did not use the selected image");
             require(pixel(art, true, 40, 5).r == 0, "Box art was stretched instead of preserving its aspect ratio");
             art.save(id);
             require(fs::exists(png) && fs::is_regular_file(art.file(id)), "Owned copy or original image missing");
-            require(!art.pending() && pixel(art, false, 40, 40).r == 220, "Saved image did not invalidate the placeholder cache");
+            require(!art.pending() && pixel(art, false, 40, 40).r > 210, "Saved image did not invalidate the placeholder cache");
             std::ifstream jpeg_input(jpeg, std::ios::binary);
             const std::string jpeg_bytes{std::istreambuf_iterator<char>(jpeg_input), std::istreambuf_iterator<char>()};
             art.select_data(jpeg_bytes);
@@ -93,13 +115,13 @@ int main()
             art.select(jpeg);
             require(pixel(art, true, 40, 40).g > 210, "JPEG preview did not decode");
             art.reset();
-            require(!art.pending() && pixel(art, false, 40, 40).r == 220, "Cancelled edit replaced existing box art");
+            require(!art.pending() && pixel(art, false, 40, 40).r > 210, "Cancelled edit replaced existing box art");
             art.select(bmp);
             art.save(id);
-            require(pixel(art, false, 40, 40).b == 220, "Replacement left a stale cached image");
+            require(pixel(art, false, 40, 40).b > 210, "Replacement left a stale cached image");
             fs::remove(bmp);
             BoxArt reopened(renderer, directory.path);
-            require(pixel(reopened, false, 40, 40).b == 220, "Box art depended on the original file or Home instance");
+            require(pixel(reopened, false, 40, 40).b > 210, "Box art depended on the original file or Home instance");
             for (const auto suffix : {".png", ".jpg", ".bmp", ".txt"})
             {
                 const auto invalid = directory.path / (std::string("Invalid") + suffix);
@@ -115,7 +137,18 @@ int main()
                 }
                 require(rejected && !art.pending(), "Invalid image was accepted or changed the draft");
             }
-            require(pixel(art, false, 40, 40).b == 220, "Invalid selection damaged the stored image");
+            require(pixel(art, false, 40, 40).b > 210, "Invalid selection damaged the stored image");
+            const auto transparent_png = directory.path / "Transparent.png";
+            auto* transparent = SDL_CreateSurface(32, 16, SDL_PIXELFORMAT_RGBA32);
+            require(transparent, SDL_GetError());
+            require(SDL_FillSurfaceRect(transparent, nullptr, SDL_MapSurfaceRGBA(transparent, 220, 0, 0, 128)),
+                    SDL_GetError());
+            require(SDL_SavePNG(transparent, transparent_png.c_str()), SDL_GetError());
+            SDL_DestroySurface(transparent);
+            art.select(transparent_png);
+            art.save(id);
+            const auto blended = pixel(art, false, 40, 40).r;
+            require(blended >= 105 && blended <= 115, "JPEG XL did not preserve partial transparency");
             const auto blocked = directory.path / "blocked";
             fs::create_directories(blocked);
             std::ofstream(blocked / "boxart") << "Not a directory";

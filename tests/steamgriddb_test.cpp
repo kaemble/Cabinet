@@ -49,10 +49,15 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
         require(SDL_ReadSurfacePixel(image.get(), x, y, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
         return color.g;
     };
+    auto matches = [&](int x, int y, Uint8 green)
+    {
+        const auto value = shade(x, y);
+        return green == 220 ? std::abs(value - green) <= 8 : value == green;
+    };
     int x = image->w * 5 / 6;
     auto find_row = [&](int y, Uint8 green)
     {
-        while (y < image->h && shade(x, y) != green)
+        while (y < image->h && !matches(x, y, green))
         {
             ++y;
         }
@@ -62,7 +67,7 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
     auto right_edge = [&](int y, Uint8 green)
     {
         int right = x;
-        while (right < image->w && shade(right, y) == green)
+        while (right < image->w && matches(right, y, green))
         {
             ++right;
         }
@@ -73,7 +78,7 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
     int preview_top = panel_top;
     for (; preview_top < image->h; ++preview_top)
     {
-        for (x = image->w / 2; x < panel_right && shade(x, preview_top) != 220; ++x)
+        for (x = image->w / 2; x < panel_right && !matches(x, preview_top, 220); ++x)
         {
         }
         if (x < panel_right)
@@ -84,7 +89,7 @@ static std::pair<int, int> check_editor_preview(SDL_Renderer* renderer)
     require(preview_top < image->h, "Editor preview did not render");
     const int preview_bottom = find_row(preview_top, 32);
     int preview_left = x;
-    while (preview_left > 0 && shade(preview_left - 1, preview_top) == 220)
+    while (preview_left > 0 && matches(preview_left - 1, preview_top, 220))
     {
         --preview_left;
     }
@@ -262,7 +267,7 @@ int main()
             down(home, 5);
             key(home, SDL_SCANCODE_RETURN);
             require(library.games().size() == 1, "Import did not save after artwork arrived");
-            const auto owned = profile / "boxart" / (library.games()[0].save_id + ".png");
+            const auto owned = profile / "boxart" / (library.games()[0].save_id + ".jxl");
             require(fs::is_regular_file(owned), "Imported artwork was not persisted");
             // Reopen the picker and choose a game through the real UI handlers.
             down(home, 1);
@@ -298,7 +303,7 @@ int main()
             require(library.games().size() == 2 && searches == 3, "Cancelling a queued lookup still sent a search");
             const auto games = library.games();
             const auto other = std::find_if(games.begin(), games.end(), [&](const Game& game) { return game.path == other_rom; });
-            require(other != games.end() && !fs::exists(profile / "boxart" / (other->save_id + ".png")),
+            require(other != games.end() && !fs::exists(profile / "boxart" / (other->save_id + ".jxl")),
                     "Cancelled artwork leaked into another import");
             key(home, SDL_SCANCODE_ESCAPE);
             key(home, SDL_SCANCODE_ESCAPE);

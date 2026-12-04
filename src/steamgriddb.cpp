@@ -11,7 +11,11 @@
 namespace
 {
 const std::string api_url = "https://www.steamgriddb.com/api/v2";
-constexpr std::size_t maximum_response = 32 * 1024 * 1024;
+struct Response
+{
+    std::string body;
+    std::size_t limit;
+};
 
 bool allowed_artwork_url(const std::string& url)
 {
@@ -72,7 +76,7 @@ std::string get(const std::string& url, const std::string& key)
     {
         throw std::runtime_error("Cannot authorize SteamGridDB request");
     }
-    std::string response;
+    Response response{{}, (key.empty() ? 32 : 2) * 1024u * 1024u};
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "Cabinet/1.0");
@@ -83,15 +87,15 @@ std::string get(const std::string& url, const std::string& key)
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, +[](char* data, std::size_t size, std::size_t count, void* target) -> std::size_t
     {
-        auto& result = *static_cast<std::string*>(target);
+        auto& result = *static_cast<Response*>(target);
         const auto bytes = size * count;
-        if (bytes > maximum_response - result.size())
+        if (bytes > result.limit - result.body.size())
         {
             return 0;
         }
         try
         {
-            result.append(data, bytes);
+            result.body.append(data, bytes);
             return bytes;
         }
         catch (...)
@@ -111,7 +115,7 @@ std::string get(const std::string& url, const std::string& key)
     {
         throw std::runtime_error("SteamGridDB request failed. Check your connection and try again.");
     }
-    return response;
+    return std::move(response.body);
 }
 
 nlohmann::json data(const std::string& response)
