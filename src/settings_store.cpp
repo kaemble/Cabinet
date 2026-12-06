@@ -1,6 +1,7 @@
 #include "settings_store.h"
 #include "app_paths.h"
 #include "save_storage.h"
+#include "staged_file.h"
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -261,66 +262,57 @@ static void write_advanced_config(std::ostream& out, const SettingsSnapshot& sna
 }
 void settings_store::write_game(const fs::path& directory, const SettingsSnapshot& snapshot)
 {
-    fs::create_directories(directory);
-    const auto temporary = directory / "settings.conf.tmp";
-    std::ofstream out(temporary);
-    const auto& ui = snapshot.values;
-    out << "wii_controller " << ui.wii_controller << '\n';
-    out << "rumble " << ui.rumble << '\n';
-    out << "stick_deadzone " << ui.stick_deadzone << "\ntrigger_deadzone " << ui.trigger_deadzone << '\n';
-    out << "fullscreen " << ui.fullscreen << "\naspect_ratio " << ui.aspect_mode << "\nscaling " << ui.scaling
-        << "\nvolume " << ui.volume << '\n';
-    write_advanced_config(out, snapshot);
-    if (!snapshot.resolution_key.empty())
-    {
-        out << "resolution " << std::quoted(snapshot.resolution_key) << ' ' << std::quoted(snapshot.resolution_value)
-            << '\n';
-    }
-    out.close();
-    if (!out)
-    {
-        throw std::runtime_error("Cannot save game configuration");
-    }
-    fs::rename(temporary, directory / "settings.conf");
+    const StagedFile file(directory / "settings.conf");
+    file.write([&](std::ostream& out)
+               {
+                   const auto& ui = snapshot.values;
+                   out << "wii_controller " << ui.wii_controller << '\n';
+                   out << "rumble " << ui.rumble << '\n';
+                   out << "stick_deadzone " << ui.stick_deadzone << "\ntrigger_deadzone " << ui.trigger_deadzone << '\n';
+                   out << "fullscreen " << ui.fullscreen << "\naspect_ratio " << ui.aspect_mode << "\nscaling " << ui.scaling
+                       << "\nvolume " << ui.volume << '\n';
+                   write_advanced_config(out, snapshot);
+                   if (!snapshot.resolution_key.empty())
+                   {
+                       out << "resolution " << std::quoted(snapshot.resolution_key) << ' '
+                           << std::quoted(snapshot.resolution_value) << '\n';
+                   }
+               }, "Cannot save game configuration");
+    file.commit();
 }
 
 void settings_store::write_global(const fs::path& config, const SettingsSnapshot& snapshot)
 {
-    fs::create_directories(config);
-    {
-        const auto temporary = config / "runner.conf.tmp";
-        std::ofstream settings(temporary);
-        if (snapshot.game_config)
-        {
-            // Keep the global volume when saving Interface changes from a game profile.
-            std::ifstream previous_settings(config / "runner.conf");
-            std::string key;
-            int value;
-            while (previous_settings >> key >> value)
-            {
-                if (key == "volume" && value >= 0 && value <= 100)
-                {
-                    settings << "volume " << value << '\n';
-                }
-            }
-        }
-        else
-        {
-            settings << "volume " << snapshot.values.volume << '\n';
-        }
-        settings << "swap_confirm_cancel " << snapshot.values.swap_confirm_cancel << "\nstick_shortcut "
-                 << snapshot.values.stick_shortcut << "\nhome_shortcut " << snapshot.values.home_shortcut
-                 << "\npause_on_focus_loss " << snapshot.values.pause_on_focus_loss << "\nhide_cursor "
-                 << static_cast<int>(snapshot.values.cursor_mode)
-                 << "\nconfirm_save_states " << snapshot.values.confirm_save_states
-                 << "\nshow_stats " << snapshot.values.show_stats << '\n';
-        settings.close();
-        if (!settings)
-        {
-            throw std::runtime_error("Cannot save runner configuration");
-        }
-        fs::rename(temporary, config / "runner.conf");
-    }
+    const auto path = config / "runner.conf";
+    const StagedFile file(path);
+    file.write([&](std::ostream& settings)
+               {
+                   if (snapshot.game_config)
+                   {
+                       // Keep the global volume when saving Interface changes from a game profile.
+                       std::ifstream previous_settings(path);
+                       std::string key;
+                       int value;
+                       while (previous_settings >> key >> value)
+                       {
+                           if (key == "volume" && value >= 0 && value <= 100)
+                           {
+                               settings << "volume " << value << '\n';
+                           }
+                       }
+                   }
+                   else
+                   {
+                       settings << "volume " << snapshot.values.volume << '\n';
+                   }
+                   settings << "swap_confirm_cancel " << snapshot.values.swap_confirm_cancel << "\nstick_shortcut "
+                            << snapshot.values.stick_shortcut << "\nhome_shortcut " << snapshot.values.home_shortcut
+                            << "\npause_on_focus_loss " << snapshot.values.pause_on_focus_loss << "\nhide_cursor "
+                            << static_cast<int>(snapshot.values.cursor_mode)
+                            << "\nconfirm_save_states " << snapshot.values.confirm_save_states
+                            << "\nshow_stats " << snapshot.values.show_stats << '\n';
+               }, "Cannot save runner configuration");
+    file.commit();
 }
 
 void settings_store::write_system(const fs::path& config, const std::string& system, const SettingsSnapshot& snapshot)
@@ -334,23 +326,17 @@ void settings_store::write_system(const fs::path& config, const std::string& sys
         save_storage::write(config / "input" / "wii-device.conf",
                             {{"wii_controller", std::to_string(snapshot.values.wii_controller)}});
     }
-    const auto video_dir = config / "video";
-    fs::create_directories(video_dir);
-    const auto video_file = video_dir / (system + ".conf");
-    const auto video_temporary = video_file.string() + ".tmp";
-    std::ofstream video_settings(video_temporary);
-    video_settings << "fullscreen " << snapshot.values.fullscreen << "\naspect_ratio " << snapshot.values.aspect_mode
-                   << "\nscaling " << snapshot.values.scaling << '\n';
-    write_advanced_config(video_settings, snapshot);
-    if (!snapshot.resolution_key.empty())
-    {
-        video_settings << "resolution " << std::quoted(snapshot.resolution_key) << ' '
-                       << std::quoted(snapshot.resolution_value) << '\n';
-    }
-    video_settings.close();
-    if (!video_settings)
-    {
-        throw std::runtime_error("Cannot save system video configuration");
-    }
-    fs::rename(video_temporary, video_file);
+    const StagedFile file(config / "video" / (system + ".conf"));
+    file.write([&](std::ostream& out)
+               {
+                   out << "fullscreen " << snapshot.values.fullscreen << "\naspect_ratio " << snapshot.values.aspect_mode
+                       << "\nscaling " << snapshot.values.scaling << '\n';
+                   write_advanced_config(out, snapshot);
+                   if (!snapshot.resolution_key.empty())
+                   {
+                       out << "resolution " << std::quoted(snapshot.resolution_key) << ' '
+                           << std::quoted(snapshot.resolution_value) << '\n';
+                   }
+               }, "Cannot save system video configuration");
+    file.commit();
 }

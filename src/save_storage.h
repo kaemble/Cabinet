@@ -1,4 +1,5 @@
 #pragma once
+#include "staged_file.h"
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -71,25 +72,14 @@ inline void backup(const fs::path& path)
     {
         return;
     }
-    const fs::path destination = path.string() + ".bak";
-    const fs::path temporary = destination.string() + ".tmp";
-    try
+    const StagedFile backup_file(path.string() + ".bak");
+    std::error_code error;
+    fs::create_hard_link(path, backup_file.path(), error);
+    if (error)
     {
-        fs::remove(temporary);
-        std::error_code error;
-        fs::create_hard_link(path, temporary, error);
-        if (error)
-        {
-            fs::copy_file(path, temporary);
-        }
-        fs::rename(temporary, destination);
+        fs::copy_file(path, backup_file.path());
     }
-    catch (...)
-    {
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        throw;
-    }
+    backup_file.commit();
 }
 inline void commit_with_backup(const fs::path& temporary, const fs::path& path)
 {
@@ -98,27 +88,19 @@ inline void commit_with_backup(const fs::path& temporary, const fs::path& path)
 }
 inline void write(const fs::path& path, const Metadata& values, bool retain_backup = false)
 {
-    fs::create_directories(path.parent_path());
-    auto temporary = path;
-    temporary += ".tmp";
-    std::ofstream out(temporary);
-    for (const auto& [key, value] : values)
-    {
-        out << key << ' ' << std::quoted(value) << '\n';
-    }
-    out.close();
-    if (!out)
-    {
-        throw std::runtime_error("Cannot write save metadata: " + path.string());
-    }
+    const StagedFile file(path);
+    file.write([&](std::ostream& out)
+               {
+                   for (const auto& [key, value] : values)
+                   {
+                       out << key << ' ' << std::quoted(value) << '\n';
+                   }
+               }, "Cannot write save metadata");
     if (retain_backup)
     {
-        commit_with_backup(temporary, path);
+        backup(path);
     }
-    else
-    {
-        fs::rename(temporary, path);
-    }
+    file.commit();
 }
 inline void copy_file_if_missing(const fs::path& from, const fs::path& to)
 {

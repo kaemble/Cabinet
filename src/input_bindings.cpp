@@ -1,4 +1,5 @@
 #include "input_bindings.h"
+#include "staged_file.h"
 #include <cstdint>
 #include <cstddef>
 #include <libretro.h>
@@ -451,31 +452,26 @@ void InputBindings::save(const std::vector<InputBinding>& values) const
     {
         return;
     }
-    std::filesystem::create_directories(path.parent_path());
-    auto temp = path;
-    temp += ".tmp";
-    std::ofstream out(temp);
-    out << "cabinet-input 2\n";
-    for (const auto& b : values)
-    {
-        out << b.target << ' ' << b.pad << ' ' << b.key << ' ' << b.extra_pads.size();
-        for (int source : b.extra_pads)
-        {
-            out << ' ' << source;
-        }
-        out << ' ' << b.extra_keys.size();
-        for (int source : b.extra_keys)
-        {
-            out << ' ' << source;
-        }
-        out << '\n';
-    }
-    out.close();
-    if (!out)
-    {
-        throw std::runtime_error("Cannot save input profile: " + path.string());
-    }
-    std::filesystem::rename(temp, path);
+    const StagedFile file(path);
+    file.write([&](std::ostream& out)
+               {
+                   out << "cabinet-input 2\n";
+                   for (const auto& b : values)
+                   {
+                       out << b.target << ' ' << b.pad << ' ' << b.key << ' ' << b.extra_pads.size();
+                       for (int source : b.extra_pads)
+                       {
+                           out << ' ' << source;
+                       }
+                       out << ' ' << b.extra_keys.size();
+                       for (int source : b.extra_keys)
+                       {
+                           out << ' ' << source;
+                       }
+                       out << '\n';
+                   }
+               }, "Cannot save input profile");
+    file.commit();
 }
 void InputBindings::assign(std::size_t row, bool keyboard, int source)
 {

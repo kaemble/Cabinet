@@ -30,6 +30,34 @@ int main() {
         TestDirectory directory("cabinet-state-failures");
         require(SDL_Init(0), SDL_GetError());
         {
+            const auto parent = directory.path / "staged";
+            const auto destination = parent / "settings.conf";
+            save_storage::write(destination, {{"value", "original"}});
+            {
+                const StagedFile first(destination), second(destination);
+                first.write([](std::ostream& out) { out << "value first\n"; }, "Cannot write fixture");
+                second.write([](std::ostream& out) { out << "value second\n"; }, "Cannot write fixture");
+                require(first.path() != second.path(), "Overlapping writers shared a staging path");
+                first.commit();
+                require(save_storage::read(destination).at("value") == "first", "First writer committed the wrong data");
+                second.commit();
+            }
+            require(save_storage::read(destination).at("value") == "second", "Second writer committed the wrong data");
+            rejects([&]
+            {
+                const StagedFile failed(destination);
+                failed.write([](std::ostream& out)
+                             {
+                                 out << "value partial\n";
+                                 out.setstate(std::ios::badbit);
+                             }, "Cannot write fixture");
+                failed.commit();
+            }, "Cannot write fixture");
+            require(save_storage::read(destination).at("value") == "second", "Failed write replaced the destination");
+            require(std::distance(fs::directory_iterator(parent), fs::directory_iterator{}) == 1,
+                    "Staged writes left temporary files or directories");
+        }
+        {
             const auto binary = directory.path / "fixture_libretro.so";
             const auto state_directory = directory.path / "deferred";
             std::ofstream(binary) << "hello";
@@ -141,12 +169,20 @@ int main() {
                 !fs::exists(rtc_file.string() + ".bak"), "Unchanged autosave rotated a backup");
             rtc[0] = 2; saves.battery(core, false);
             require(read_content(rtc_file.string() + ".bak") == initial_ram, "RTC backup missing");
-            const auto blocker = fs::path(ram_file.string() + ".bak.tmp");
-            fs::create_directory(blocker); std::ofstream(blocker / "keep") << "sentinel";
+            const auto blocker = fs::path(ram_file.string() + ".bak");
+            const auto previous_backup = fs::path(saves.directory) / "previous-backup";
+            fs::rename(blocker, previous_backup);
+            fs::create_directory(blocker);
+            fs::rename(previous_backup, blocker / "keep");
             ram[0] = 3;
             rejects([&] { saves.battery(core, false); }, "");
-            require(read_content(ram_file)[0] == 1 && read_content(ram_file.string() + ".bak") == initial_ram,
+            require(read_content(ram_file)[0] == 1 && read_content(blocker / "keep") == initial_ram,
                 "Failed backup damaged the live save or previous backup");
+            for (const auto& entry : fs::directory_iterator(saves.directory))
+            {
+                require(!entry.path().filename().string().starts_with(".cabinet-write-"),
+                        "Failed backup left a staging directory");
+            }
             fs::remove_all(blocker); saves.battery(core, false);
             require(read_content(ram_file)[0] == 3 && read_content(ram_file.string() + ".bak")[0] == 1,
                 "Failed battery write was incorrectly marked saved");
