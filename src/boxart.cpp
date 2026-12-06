@@ -16,6 +16,7 @@ namespace
 {
 using Image = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
 constexpr int stored_side = 1024;
+constexpr std::size_t texture_cache_capacity = 64;
 constexpr JxlPixelFormat rgba_format{4, JXL_TYPE_UINT8, JXL_NATIVE_ENDIAN, 4};
 
 void check_size(std::uint32_t width, std::uint32_t height)
@@ -359,10 +360,6 @@ SDL_Texture* BoxArt::texture_for(const std::string& game_id, bool preview)
         auto found = textures.find(game_id);
         if (found == textures.end())
         {
-            if (textures.size() >= 64)
-            {
-                textures.clear();
-            }
             auto path = file(game_id);
             auto image = load_jxl(path);
             if (!image)
@@ -385,9 +382,18 @@ SDL_Texture* BoxArt::texture_for(const std::string& game_id, bool preview)
             {
                 SDL_SetTextureScaleMode(loaded.get(), SDL_SCALEMODE_LINEAR);
             }
-            found = textures.emplace(game_id, std::move(loaded)).first;
+            found = textures.emplace(game_id, CacheEntry{std::move(loaded), 0}).first;
         }
-        texture = found->second.get();
+        found->second.last_used = ++access_count;
+        if (textures.size() > texture_cache_capacity)
+        {
+            const auto oldest = std::ranges::min_element(textures, {}, [](const auto& entry)
+                                                         {
+                                                             return entry.second.last_used;
+                                                         });
+            textures.erase(oldest);
+        }
+        texture = found->second.texture.get();
     }
     return texture;
 }

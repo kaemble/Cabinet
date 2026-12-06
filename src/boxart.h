@@ -1,5 +1,6 @@
 #pragma once
 #include <SDL3/SDL.h>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -22,11 +23,17 @@ private:
     SDL_Texture* texture_for(const std::string& game_id, bool preview);
     using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
     using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+    struct CacheEntry
+    {
+        Texture texture;
+        std::uint64_t last_used;
+    };
     SDL_Renderer* renderer;
     std::filesystem::path directory;
     Surface selected{nullptr, SDL_DestroySurface};
     Texture preview_texture{nullptr, SDL_DestroyTexture};
-    std::map<std::string, Texture> textures;
+    std::map<std::string, CacheEntry> textures;
+    std::uint64_t access_count = 0;
 };
 
 bool boxart_image(const std::filesystem::path& path);

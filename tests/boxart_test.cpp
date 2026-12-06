@@ -86,6 +86,23 @@ int main()
             fs::copy_file(png, png_cache);
             BoxArt existing(renderer, directory.path);
             require(pixel(existing, false, 40, 40).r == 220, "Existing PNG cache did not render");
+            BoxArt cache(renderer, directory.path);
+            auto recent_cover = cache.file("recent");
+            auto oldest_cover = cache.file("oldest");
+            fs::copy_file(png, recent_cover.replace_extension(".png"));
+            fs::copy_file(png, oldest_cover.replace_extension(".png"));
+            require(cache.draw("recent", area) && cache.draw("oldest", area), "Cache fixtures did not render");
+            for (int i = 0; i < 62; ++i)
+            {
+                require(!cache.draw("missing-" + std::to_string(i), area), "Missing art should use the placeholder");
+            }
+            require(cache.draw("recent", area), "Cache hit did not render");
+            // Removing the source files lets us distinguish a hit from a reload.
+            fs::remove(recent_cover);
+            fs::remove(oldest_cover);
+            require(!cache.draw("cache-overflow", area), "Missing art should use the placeholder");
+            require(cache.draw("recent", area), "Cache overflow evicted recently drawn art");
+            require(!cache.draw("oldest", area), "Cache overflow retained the least recently used art");
             constexpr char oversized_png[] =
                 "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
                 "\x00\x00\x13\x88\x00\x00\x13\x88\x08\x06\x00\x00\x00\x5d\x98\x87"
