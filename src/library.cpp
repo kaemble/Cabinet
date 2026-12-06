@@ -291,33 +291,6 @@ void validate(const Game& g)
     }
 }
 
-void validate_archive(const Game& game, const fs::path& core_cache)
-{
-    if (!rom_archive::is_zip(game.path) || game.system == "generic")
-    {
-        if (!game.archive_member.empty())
-        {
-            throw std::runtime_error("This entry requires a ZIP archive");
-        }
-        return;
-    }
-    if (game.archive_member.empty())
-    {
-        throw std::runtime_error("Choose a ROM inside the ZIP first");
-    }
-    const auto members = rom_archive::members(game.path);
-    if (std::find(members.begin(), members.end(), game.archive_member) == members.end())
-    {
-        throw std::runtime_error("Selected ROM is missing from ZIP");
-    }
-    const auto candidates = identify_systems(game.archive_member);
-    if (std::find(candidates.begin(), candidates.end(), system_index(game.system)) == candidates.end())
-    {
-        throw std::runtime_error("Selected ROM does not match this system");
-    }
-    rom_archive::validate_core(game.core, core_cache, game.system);
-}
-
 void save_runner_flags(sqlite3* db, std::int64_t id, const std::string& flags)
 {
     if (flags.empty())
@@ -553,10 +526,64 @@ std::optional<Game> Library::game(std::int64_t id) const
     }
     return read_game(db, q.stmt);
 }
-Library::AddResult Library::add(Game game)
+bool Library::source_changed(const Game& game, const Game& previous)
+{
+    return game.system != previous.system || game.path != previous.path ||
+           game.archive_member != previous.archive_member ||
+           (game.core != previous.core && core_reference(game.core) != core_reference(previous.core));
+}
+
+Library::ArchiveValidation Library::inspect_archive(const Game& game,
+                                                     std::shared_ptr<const rom_archive::Listing> listing) const
+{
+    if (!rom_archive::is_zip(game.path) || game.system == "generic")
+    {
+        if (!game.archive_member.empty())
+        {
+            throw std::runtime_error("This entry requires a ZIP archive");
+        }
+        return {};
+    }
+    if (game.archive_member.empty())
+    {
+        throw std::runtime_error("Choose a ROM inside the ZIP first");
+    }
+    if (!listing || !listing->matches(game.path))
+    {
+        listing = std::make_shared<rom_archive::Listing>(rom_archive::list(game.path));
+    }
+    const auto& members = listing->members();
+    if (!std::binary_search(members.begin(), members.end(), game.archive_member))
+    {
+        throw std::runtime_error("Selected ROM is missing from ZIP");
+    }
+    const auto candidates = identify_systems(game.archive_member);
+    if (std::find(candidates.begin(), candidates.end(), system_index(game.system)) == candidates.end())
+    {
+        throw std::runtime_error("Selected ROM does not match this system");
+    }
+    rom_archive::validate_core(game.core, core_cache, game.system);
+    ArchiveValidation result;
+    result.game = game;
+    result.listing = std::move(listing);
+    return result;
+}
+
+void Library::verify_archive(const Game& game, const ArchiveValidation* archive) const
+{
+    const auto inspected = archive ? ArchiveValidation{} : inspect_archive(game);
+    const auto& result = archive ? *archive : inspected;
+    if ((archive && !result.listing) ||
+        (result.listing && (source_changed(game, result.game) || !result.listing->matches(game.path))))
+    {
+        throw std::runtime_error("ZIP or game selection changed during validation. Try again.");
+    }
+}
+
+Library::AddResult Library::add(Game game, const ArchiveValidation* archive)
 {
     validate(game);
-    validate_archive(game, core_cache);
+    verify_archive(game, archive);
     if (!game.path.empty() && !fs::is_regular_file(game.path))
     {
         throw std::runtime_error("Game file not found. Choose an existing file.");
@@ -615,56 +642,65 @@ Library::AddResult Library::add(Game game)
         throw;
     }
 }
-void Library::update(const Game& game, std::span<const fs::path> disc_order)
+void Library::update(const Game& game, std::span<const fs::path> disc_order, const ArchiveValidation* archive)
 {
     validate(game);
+    Game previous;
+    {
+        Statement existing(db, "SELECT system,save_id,save_name,path,archive_member,core FROM games WHERE id=?");
+        existing.number(1, game.id);
+        if (sqlite3_step(existing.stmt) != SQLITE_ROW)
+        {
+            throw std::runtime_error("Game not found");
+        }
+        previous.system = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 0));
+        previous.save_id = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 1));
+        previous.save_name = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 2));
+        previous.path = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 3));
+        previous.archive_member = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 4));
+        previous.core = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 5));
+    }
+    auto path = game.path;
+    if (source_changed(game, previous))
+    {
+        verify_archive(game, archive);
+        path = path.empty() ? "" : fs::weakly_canonical(path).string();
+    }
+    const auto core = core_reference(game.core);
     sql(db, "BEGIN IMMEDIATE");
     try
     {
-        std::string save_id, save_name, path;
-        bool content_changed = false;
-        {
-            Statement existing(db, "SELECT system,save_id,save_name,path,archive_member,core FROM games WHERE id=?");
-            existing.number(1, game.id);
-            if (sqlite3_step(existing.stmt) != SQLITE_ROW)
-            {
-                throw std::runtime_error("Game not found");
-            }
-            save_id = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 1));
-            if (game.system == reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 0)))
-            {
-                save_name = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 2));
-            }
-            path = reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 3));
-            content_changed =
-                game.path != path ||
-                game.archive_member != reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 4)) ||
-                core_reference(game.core) != core_reference(reinterpret_cast<const char*>(sqlite3_column_text(existing.stmt, 5)));
-        }
-        if (content_changed)
-        {
-            validate_archive(game, core_cache);
-            path = game.path.empty() ? "" : fs::weakly_canonical(game.path).string();
-        }
+        auto save_name = game.system == previous.system ? previous.save_name : std::string{};
         if (save_name.empty())
         {
             auto copy = game;
-            copy.save_id = save_id;
+            copy.save_id = previous.save_id;
             save_name = reserve_save_name(db, copy);
         }
         Statement q(
             db,
-            "UPDATE games SET path=?,title=?,system=?,core=?,favorite=?,save_id=?,save_name=?,archive_member=? WHERE id=?");
+            "UPDATE games SET path=?,title=?,system=?,core=?,favorite=?,save_id=?,save_name=?,archive_member=? WHERE id=? "
+            "AND system=? AND path=? AND archive_member=? AND core=? AND save_id=? AND save_name=?");
         q.text(1, path);
         q.text(2, game.title);
         q.text(3, game.system);
-        q.text(4, core_reference(game.core));
+        q.text(4, core);
         q.number(5, game.favorite);
-        q.text(6, save_id);
+        q.text(6, previous.save_id);
         q.text(7, save_name);
         q.text(8, game.archive_member);
         q.number(9, game.id);
+        q.text(10, previous.system);
+        q.text(11, previous.path);
+        q.text(12, previous.archive_member);
+        q.text(13, previous.core);
+        q.text(14, previous.save_id);
+        q.text(15, previous.save_name);
         q.finish();
+        if (sqlite3_changes(db) != 1)
+        {
+            throw std::runtime_error("Game source changed while saving. Reopen the game details and try again.");
+        }
         save_runner_flags(db, game.id, game.runner_flags);
         if (!disc_order.empty())
         {

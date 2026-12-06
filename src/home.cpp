@@ -159,7 +159,7 @@ int Home::wait_timeout() const
             timeout = delay;
         }
     };
-    if (browser.loading() || artwork_task.valid() || !queued_artwork.empty())
+    if (browser.loading() || artwork_task.valid() || !queued_artwork.empty() || archive_task.valid())
     {
         sooner(50);
     }
@@ -186,6 +186,7 @@ int Home::wait_timeout() const
 void Home::tick()
 {
     poll_artwork();
+    poll_archive();
     if (text_field != TextField::None && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
         SDL_GetTicks() >= next_caret)
     {

@@ -50,10 +50,17 @@ bool safe(const std::string& name)
     }
     return true;
 }
+std::array<std::uintmax_t, 7> file_identity(const struct stat& status)
+{
+    return {status.st_dev, status.st_ino, static_cast<std::uintmax_t>(status.st_size),
+            static_cast<std::uintmax_t>(status.st_mtim.tv_sec), static_cast<std::uintmax_t>(status.st_mtim.tv_nsec),
+            static_cast<std::uintmax_t>(status.st_ctim.tv_sec), static_cast<std::uintmax_t>(status.st_ctim.tv_nsec)};
+}
 struct Reader
 {
     archive* handle;
     int fd;
+    std::array<std::uintmax_t, 7> opened_identity;
     explicit Reader(const fs::path& file)
     {
         fd = open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
@@ -66,6 +73,7 @@ struct Reader
             }
             throw SourceUnavailable("Cannot open ZIP. Use Locate file in game details.");
         }
+        opened_identity = file_identity(status);
         handle = archive_read_new();
         if (!handle)
         {
@@ -79,6 +87,14 @@ struct Reader
             archive_read_free(handle);
             close(fd);
             throw std::runtime_error(error);
+        }
+    }
+    void verify_unchanged() const
+    {
+        struct stat status{};
+        if (fstat(fd, &status) != 0 || file_identity(status) != opened_identity)
+        {
+            throw std::runtime_error("ZIP changed while reading it. Try again.");
         }
     }
     ~Reader()
@@ -130,11 +146,12 @@ bool is_zip(const fs::path& path)
 {
     return lower(path.extension().string()) == ".zip";
 }
-std::vector<std::string> members(const fs::path& path)
+namespace
 {
-    Reader reader(path);
+template <class UseMember>
+void scan(Reader& reader, UseMember use_member)
+{
     archive_entry* entry = nullptr;
-    std::vector<std::string> result;
     std::set<std::string> names;
     int status, count = 0;
     while ((status = archive_read_next_header(reader.handle, &entry)) == ARCHIVE_OK)
@@ -166,83 +183,115 @@ std::vector<std::string> members(const fs::path& path)
         {
             throw std::runtime_error("ZIP ROM is encrypted, empty, or larger than 512 MiB");
         }
-        result.push_back(name);
+        use_member(entry, name);
     }
     if (status != ARCHIVE_EOF)
     {
         throw std::runtime_error("Cannot read ZIP directory");
     }
-    std::sort(result.begin(), result.end());
+    reader.verify_unchanged();
+}
+
+void extract_member(Reader& reader, archive_entry* entry, const std::string& member, const fs::path& parent,
+                    fs::path& dir)
+{
+    std::string pattern = (parent / "cabinet-rom-XXXXXX").string();
+    char* directory = mkdtemp(pattern.data());
+    if (!directory)
+    {
+        throw ExtractionWriteError("Cannot create temporary ROM directory");
+    }
+    dir = directory;
+    std::ofstream out(dir / fs::path(member).filename(), std::ios::binary);
+    if (!out)
+    {
+        throw ExtractionWriteError("Cannot open extracted ROM for writing");
+    }
+    std::array<char, 65536> buffer;
+    std::int64_t total = 0;
+    la_ssize_t n;
+    while ((n = archive_read_data(reader.handle, buffer.data(), buffer.size())) > 0)
+    {
+        total += n;
+        if (total > limit)
+        {
+            throw std::runtime_error("ZIP ROM exceeds 512 MiB");
+        }
+        out.write(buffer.data(), n);
+        if (!out)
+        {
+            throw ExtractionWriteError("Cannot write extracted ROM");
+        }
+    }
+    if (n < 0 || total != archive_entry_size(entry))
+    {
+        throw std::runtime_error("ZIP ROM is corrupt or incomplete");
+    }
+    out.close();
+    if (!out)
+    {
+        throw ExtractionWriteError("Cannot finish extracting ROM");
+    }
+}
+}
+
+bool Listing::matches(const fs::path& path) const
+{
+    struct stat status{};
+    return stat(path.c_str(), &status) == 0 && S_ISREG(status.st_mode) &&
+           file_identity(status) == identity;
+}
+
+Listing list(const fs::path& path)
+{
+    Reader reader(path);
+    Listing result;
+    result.identity = reader.opened_identity;
+    scan(reader, [&](archive_entry*, const std::string& name)
+         {
+             result.names.push_back(name);
+         });
+    std::sort(result.names.begin(), result.names.end());
     return result;
 }
+
+std::vector<std::string> members(const fs::path& path)
+{
+    return list(path).names;
+}
+
 fs::path extract(const fs::path& path, const std::string& member, const fs::path& parent)
 {
     if (!safe(member))
     {
         throw std::runtime_error("Unsafe ZIP member");
     }
-    const auto entries = members(path);
-    if (std::find(entries.begin(), entries.end(), member) == entries.end())
-    {
-        throw std::runtime_error("Selected ROM is missing from ZIP. Reimport the archive to select another member.");
-    }
     Reader reader(path);
-    archive_entry* entry = nullptr;
-    while (archive_read_next_header(reader.handle, &entry) == ARCHIVE_OK)
+    fs::path dir;
+    try
     {
-        if (member != archive_entry_pathname(entry))
+        scan(reader, [&](archive_entry* entry, const std::string& name)
+             {
+                 if (name == member)
+                 {
+                     extract_member(reader, entry, member, parent, dir);
+                 }
+             });
+        if (dir.empty())
         {
-            continue;
+            throw std::runtime_error("Selected ROM is missing from ZIP. Reimport the archive to select another member.");
         }
-        std::string pattern = (parent / "cabinet-rom-XXXXXX").string();
-        char* directory = mkdtemp(pattern.data());
-        if (!directory)
-        {
-            throw ExtractionWriteError("Cannot create temporary ROM directory");
-        }
-        const fs::path dir(directory);
-        try
-        {
-            std::ofstream out(dir / fs::path(member).filename(), std::ios::binary);
-            if (!out)
-            {
-                throw ExtractionWriteError("Cannot open extracted ROM for writing");
-            }
-            std::array<char, 65536> buffer;
-            std::int64_t total = 0;
-            la_ssize_t n;
-            while ((n = archive_read_data(reader.handle, buffer.data(), buffer.size())) > 0)
-            {
-                total += n;
-                if (total > limit)
-                {
-                    throw std::runtime_error("ZIP ROM exceeds 512 MiB");
-                }
-                out.write(buffer.data(), n);
-                if (!out)
-                {
-                    throw ExtractionWriteError("Cannot write extracted ROM");
-                }
-            }
-            if (n < 0 || total != archive_entry_size(entry))
-            {
-                throw std::runtime_error("ZIP ROM is corrupt or incomplete");
-            }
-            out.close();
-            if (!out)
-            {
-                throw ExtractionWriteError("Cannot finish extracting ROM");
-            }
-            return dir;
-        }
-        catch (...)
+        return dir;
+    }
+    catch (...)
+    {
+        if (!dir.empty())
         {
             std::error_code error;
             fs::remove_all(dir, error);
-            throw;
         }
+        throw;
     }
-    throw std::runtime_error("Selected ROM is missing from ZIP");
 }
 void validate_core(const fs::path& core, const fs::path& cache, std::string_view system_id)
 {

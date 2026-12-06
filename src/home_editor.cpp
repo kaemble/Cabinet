@@ -55,6 +55,7 @@ void Home::import_file(const fs::path& path, bool custom)
     queued_artwork.clear();
     boxart.reset();
     draft = {};
+    draft_archive.reset();
     draft.path = fs::canonical(path).string();
     draft.title = path.stem().string();
     const auto& selected_system = systems()[custom ? system_index("generic") : sidebar - 3];
@@ -102,6 +103,7 @@ void Home::finish_locate(const fs::path& path, const fs::path& member)
     const auto file = path.string(), archive_member = member.generic_string();
     if (locate_from_editor)
     {
+        draft_archive = member.empty() ? nullptr : browser.archive_listing();
         dirty = dirty || draft.path != file || draft.archive_member != archive_member;
         if (draft.path != file && disc_playlist::is_image(path, draft.system))
         {
@@ -128,12 +130,16 @@ void Home::finish_locate(const fs::path& path, const fs::path& member)
     auto changed = before;
     changed.path = file;
     changed.archive_member = archive_member;
-    library.update(changed);
-    process.source_changed(before, changed);
-    refresh(changed.id);
-    modal = Modal::Details;
-    choice = 0;
-    notify("Game file located.");
+    check_archive(changed, &before, member.empty() ? nullptr : browser.archive_listing(),
+                  [this, before, changed](const Library::ArchiveValidation* archive)
+                  {
+                      library.update(changed, {}, archive);
+                      process.source_changed(before, changed);
+                      refresh(changed.id);
+                      modal = Modal::Details;
+                      choice = 0;
+                      notify("Game file located.");
+                  });
 }
 void Home::choose_file(const fs::path& path)
 {
@@ -145,6 +151,7 @@ void Home::choose_file(const fs::path& path)
             return;
         }
         draft.archive_member = path.generic_string();
+        draft_archive = browser.archive_listing();
         draft.title = path.stem().string();
         editing = false;
         dirty = false;
@@ -175,6 +182,7 @@ void Home::choose_file(const fs::path& path)
         queued_artwork.clear();
         boxart.reset();
         draft = {};
+        draft_archive.reset();
         draft.system = "generic";
         draft.core = fs::canonical(path).string();
         draft.title = path.stem().string();
@@ -232,12 +240,67 @@ void Home::finish_import()
         notify("Artwork is loading. Select the SteamGridDB row to cancel, or wait before saving.");
         return;
     }
-    bool save_artwork = true;
     if (editing)
     {
         parse_runner_flags(draft.runner_flags);
+    }
+    const auto before = editing ? library.game(draft.id) : std::nullopt;
+    check_archive(draft, before ? &*before : nullptr, draft_archive,
+                  [this](const Library::ArchiveValidation* archive) { save_import(archive); });
+}
+
+void Home::check_archive(const Game& game, const Game* previous,
+                         std::shared_ptr<const rom_archive::Listing> listing, ArchiveCommit commit)
+{
+    if (game.system == "generic" || !rom_archive::is_zip(game.path) ||
+        (previous && !Library::source_changed(game, *previous)))
+    {
+        commit(nullptr);
+        return;
+    }
+    if (archive_task.valid())
+    {
+        notify("Waiting for the previous ZIP check to finish. Try again shortly.");
+        return;
+    }
+    archive_task = std::async(std::launch::async, [library = &library, game, listing = std::move(listing)]
+                              {
+                                  return library->inspect_archive(game, listing);
+                              });
+    archive_commit = std::move(commit);
+    archive_return = modal;
+    modal = Modal::CheckArchive;
+    stop_text();
+    hits.clear();
+    needs_redraw = true;
+}
+
+void Home::poll_archive()
+{
+    if (!archive_task.valid() || archive_task.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+    {
+        return;
+    }
+    auto commit = std::exchange(archive_commit, {});
+    if (!commit)
+    {
+        archive_task = {};
+        return;
+    }
+    modal = archive_return;
+    needs_redraw = true;
+    const auto archive = archive_task.get();
+    commit(&archive);
+}
+
+void Home::save_import(const Library::ArchiveValidation* archive)
+{
+    bool save_artwork = true;
+    if (editing)
+    {
         const auto before = library.game(draft.id);
-        library.update(draft, disc_order_changed ? std::span<const fs::path>(draft.disc_order) : std::span<const fs::path>{});
+        library.update(draft, disc_order_changed ? std::span<const fs::path>(draft.disc_order) : std::span<const fs::path>{},
+                       archive);
         if (before)
         {
             process.source_changed(*before, draft);
@@ -245,7 +308,7 @@ void Home::finish_import()
     }
     else
     {
-        const auto [id, inserted] = library.add(draft);
+        const auto [id, inserted] = library.add(draft, archive);
         draft.id = id;
         save_artwork = inserted;
     }
@@ -492,6 +555,7 @@ void Home::edit_game()
         return;
     }
     draft = *game();
+    draft_archive.reset();
     disc_order_changed = false;
     ++artwork_generation;
     queued_artwork.clear();
@@ -507,6 +571,7 @@ void Home::close_editor()
     ++artwork_generation;
     queued_artwork.clear();
     boxart.reset();
+    draft_archive.reset();
     modal = editing ? Modal::Details : Modal::None;
     choice = 0;
 }

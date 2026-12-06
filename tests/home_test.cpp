@@ -546,6 +546,12 @@ int main(int argc, char** argv) {
             locate(2);
             key(home, SDL_SCANCODE_DOWN);
             key(home, SDL_SCANCODE_RETURN);
+            require(inspect.game(id)->path == missing, "ZIP relink committed before the background check completed");
+            key(home, SDL_SCANCODE_ESCAPE);
+            settle();
+            require(inspect.game(id)->path == missing, "Cancelled ZIP check committed a relink");
+            key(home, SDL_SCANCODE_RETURN);
+            settle();
             auto saved = *inspect.game(id);
             require(saved.path == multiple && saved.archive_member == "Second.gbc",
                     "The primary action for a missing game did not save the replacement ZIP member");
@@ -556,6 +562,7 @@ int main(int argc, char** argv) {
             require(inspect.game(id)->path == multiple && fs::is_regular_file(cached),
                     "Locating a ROM in Edit details changed an unconfirmed entry");
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
+            settle();
             saved = *inspect.game(id);
             require(saved.path == single && saved.archive_member == "renamed/Only.gbc",
                     "Relocating to a single-member ZIP did not select its renamed ROM automatically");
@@ -808,6 +815,7 @@ int main(int argc, char** argv) {
                 key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
                 for (int i = 0; i < 2; ++i) key(home, SDL_SCANCODE_DOWN);
                 key(home, SDL_SCANCODE_RETURN);
+                for (int i = 0; i < 100; ++i) { home.tick(); SDL_Delay(1); }
             };
             home.select_system("gb");
             home.import_file(zip);

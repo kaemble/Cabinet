@@ -264,6 +264,13 @@ void Home::back()
                  : intent == BrowsePurpose::Custom ? 1 : 0;
         return;
     }
+    if (modal == Modal::CheckArchive)
+    {
+        archive_commit = {};
+        modal = archive_return;
+        needs_redraw = true;
+        return;
+    }
     if (modal == Modal::ApiKey)
     {
         key_draft.clear();
@@ -350,6 +357,10 @@ void Home::open_menu()
 }
 void Home::request_close()
 {
+    if (modal == Modal::CheckArchive)
+    {
+        back();
+    }
     if (process.active())
     {
         notify("Quit the game from its menu before closing the library.");
@@ -371,6 +382,10 @@ void Home::request_close()
 }
 void Home::activate(bool with_controller)
 {
+    if (modal == Modal::CheckArchive)
+    {
+        return;
+    }
     if (modal == Modal::Menu)
     {
         if (choice == 0)

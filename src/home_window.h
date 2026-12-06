@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <map>
 #include <utility>
@@ -32,6 +33,7 @@ class Home
         MultiDisc,
         Edit,
         Browse,
+        CheckArchive,
         Bios,
         Remove,
         Stop,
@@ -146,6 +148,11 @@ private:
     bool editing = false, dirty = false, exit_after_discard = false;
     bool locate_from_editor = false;
     FileBrowser browser;
+    std::shared_ptr<const rom_archive::Listing> draft_archive;
+    using ArchiveCommit = std::function<void(const Library::ArchiveValidation*)>;
+    std::future<Library::ArchiveValidation> archive_task;
+    ArchiveCommit archive_commit;
+    Modal archive_return = Modal::None;
     float sidebar_scroll = 0;
     int sidebar_tracked = -1;
     float sidebar_view_height = 0;
@@ -194,6 +201,9 @@ private:
     void choose_file(const fs::path& path);
     void browse_archive(const fs::path& path, BrowsePurpose intent);
     void finish_locate(const fs::path& path, const fs::path& member = {});
+    void check_archive(const Game& game, const Game* previous,
+                       std::shared_ptr<const rom_archive::Listing> listing, ArchiveCommit commit);
+    void poll_archive();
     void edit_game();
     void open_discs();
     void add_disc(const fs::path& path);
@@ -203,6 +213,7 @@ private:
     void toggle_disc_move();
     void move_disc(int destination);
     void finish_import();
+    void save_import(const Library::ArchiveValidation* archive);
     void set_system(int direction);
     void stop_text();
     void start_text(TextField field);

@@ -1,8 +1,10 @@
 #pragma once
 #include "home_log.h"
+#include "rom_archive.h"
 #include "save_storage.h"
 #include <filesystem>
 #include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -50,6 +52,10 @@ public:
     {
         return entries;
     }
+    std::shared_ptr<const rom_archive::Listing> archive_listing() const
+    {
+        return archive;
+    }
     BrowsePurpose purpose() const
     {
         return current_purpose;
@@ -76,6 +82,7 @@ private:
     {
         std::vector<BrowserEntry> entries;
         std::string error;
+        std::shared_ptr<const rom_archive::Listing> archive;
     };
     std::filesystem::path settings_path;
     HomeLogger logger;
@@ -84,6 +91,7 @@ private:
     std::string disc_system;
     std::filesystem::path folder = std::filesystem::current_path();
     std::vector<BrowserEntry> entries;
+    std::shared_ptr<const rom_archive::Listing> archive;
     std::future<Listing> listing;
     bool browsing = false;
     int browse_selected = 0, browse_top = 0;

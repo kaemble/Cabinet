@@ -165,7 +165,8 @@ void FileBrowser::browse_archive(const fs::path& path, BrowsePurpose intent, con
                        Listing result;
                        try
                        {
-                           for (const auto& member : rom_archive::members(path))
+                           result.archive = std::make_shared<rom_archive::Listing>(rom_archive::list(path));
+                           for (const auto& member : result.archive->members())
                            {
                                const auto candidates = identify_systems(member);
                                if (std::find(candidates.begin(), candidates.end(), selected) != candidates.end())
@@ -199,6 +200,7 @@ std::optional<std::string> FileBrowser::poll()
     }
     auto result = listing.get();
     entries = std::move(result.entries);
+    archive = std::move(result.archive);
     browsing = false;
     return result.error;
 }

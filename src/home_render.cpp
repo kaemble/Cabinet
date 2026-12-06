@@ -466,11 +466,14 @@ void Home::draw()
     prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_south" : "controller_buttons_east")
                           : "keyboard_escape",
                        disc_move_origin && modal == Modal::MultiDisc ? "Cancel move"
-                           : modal == Modal::Browse ? "Cancel" : "Back", 5});
-    prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_east" : "controller_buttons_south")
-                          : "keyboard_enter",
-                       (text_field != TextField::None || (modal == Modal::MultiDisc && disc_move_origin))
-                           ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
+                           : (modal == Modal::Browse || modal == Modal::CheckArchive) ? "Cancel" : "Back", 5});
+    if (modal != Modal::CheckArchive)
+    {
+        prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_east" : "controller_buttons_south")
+                              : "keyboard_enter",
+                           (text_field != TextField::None || (modal == Modal::MultiDisc && disc_move_origin))
+                               ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
+    }
     auto prompt_width = [&](const Prompt& prompt)
     {
         return (*prompt.icon ? icon_size + gap : 0) + text.width(prompt.title, l.small);
@@ -583,6 +586,7 @@ void Home::draw_modal()
                                    : (purpose == BrowsePurpose::Content) ? "Choose a ROM"
                                    : (purpose == BrowsePurpose::Disc) ? "Choose a disc"
                                                                        : "Choose a file")
+                            : (modal == Modal::CheckArchive) ? "Checking ZIP and core…"
                             : editor ? editing ? "Details" : "Add to library"
                             : (modal == Modal::Remove) ? "Remove this game?"
                             : (modal == Modal::Stop) ? "Stop this game?"
