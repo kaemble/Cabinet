@@ -318,9 +318,12 @@ int main()
             unavailable = false;
             fail_save = true;
             const auto before_failed_save = value;
+            const auto requested = session.frontend.runahead_frames;
             run_core_frame(session, true);
             require(value == before_failed_save + 1 && session.frontend.runahead_frames == 0,
                     "Failed save did not safely disable run-ahead");
+            require(settings_snapshot(session).values.runahead_frames == requested,
+                    "Runtime run-ahead failure changed the saved preference");
             fail_save = false;
             run_core_frame(session, true);
             session.frontend.runahead_frames = 1;

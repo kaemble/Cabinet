@@ -6,6 +6,24 @@
 
 namespace fs = std::filesystem;
 
+void apply_profile_settings(Frontend& ui, const RunnerOptions& options)
+{
+    ui.fullscreen = options.fullscreen;
+    ui.scaling = options.scaling;
+    ui.shaders = options.shaders;
+    ui.wii_controller = options.wii_controller;
+    ui.aspect_mode = options.aspect_mode;
+    ui.volume = options.volume;
+    ui.rumble_enabled = options.rumble;
+    ui.stick_deadzone = options.stick_deadzone;
+    ui.trigger_deadzone = options.trigger_deadzone;
+    ui.vsync = options.vsync;
+    ui.vrr = options.vrr;
+    ui.runahead_frames = options.runahead_frames;
+    ui.preemptive = options.preemptive;
+    ui.failed_runahead_preference.reset();
+}
+
 void apply_session_settings(Session& session, RunnerOptions& options, const std::filesystem::path& game_config_dir,
                             const std::string& input_system, const char* library_name)
 {
@@ -27,19 +45,7 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
                                                                        {"citra_swap_screen", "Top"},
                                                                        {"citra_render_3d", "off"}};
     }
-    session.frontend.fullscreen = options.fullscreen;
-    session.frontend.scaling = options.scaling;
-    session.frontend.shaders = options.shaders;
-    session.frontend.wii_controller = options.wii_controller;
-    session.frontend.aspect_mode = options.aspect_mode;
-    session.frontend.volume = options.volume;
-    session.frontend.rumble_enabled = options.rumble;
-    session.frontend.stick_deadzone = options.stick_deadzone;
-    session.frontend.trigger_deadzone = options.trigger_deadzone;
-    session.frontend.vsync = options.vsync;
-    session.frontend.vrr = options.vrr;
-    session.frontend.runahead_frames = options.runahead_frames;
-    session.frontend.preemptive = options.preemptive;
+    apply_profile_settings(session.frontend, options);
     session.frontend.swap_confirm_cancel = options.swap_confirm_cancel;
     try
     {
@@ -115,13 +121,14 @@ SettingsSnapshot settings_snapshot(const Session& session)
     SettingsSnapshot snapshot;
     const auto& ui = session.frontend;
     capture_live_preferences(ui, snapshot.values);
-    snapshot.game_config = ui.game_config;
-    snapshot.core_options = session.core_options.persistent_values(ui);
-    snapshot.resolution_key = session.core_options.resolution_key;
-    if (!snapshot.resolution_key.empty())
+    if (ui.failed_runahead_preference)
     {
-        snapshot.resolution_value = ui.resolution_values[ui.resolution_index];
+        const auto [frames, preemptive] = *ui.failed_runahead_preference;
+        snapshot.values.runahead_frames = frames;
+        snapshot.values.preemptive = preemptive;
     }
+    snapshot.game_config = ui.game_config;
+    snapshot.values.core_options = session.core_options.persistent_values(ui);
     return snapshot;
 }
 

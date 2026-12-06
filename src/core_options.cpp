@@ -253,6 +253,10 @@ void CoreOptions::register_definitions(std::vector<Definition> definitions, Fron
     refresh_mupen_resolution(ui);
     sync_melonds_renderer(ui);
     project_values(ui);
+    for (const auto& option : ui.all_core_options)
+    {
+        initial_values.try_emplace(option.key, values.at(option.key));
+    }
     ui.mark_core_settings_changed();
 }
 
@@ -582,32 +586,28 @@ bool CoreOptions::sync_resolution(Frontend& ui)
     return false;
 }
 
-std::vector<std::pair<std::string, std::string>> CoreOptions::persistent_values(const Frontend& ui) const
+std::map<std::string, std::string> CoreOptions::persistent_values(const Frontend& ui) const
 {
-    std::vector<std::pair<std::string, std::string>> result;
+    std::map<std::string, std::string> result;
     for (const auto& option : ui.all_core_options)
     {
-        result.emplace_back(option.key, option.values[option.index]);
+        result[option.key] = option.values[option.index];
     }
     for (const auto& option : ui.core_choices)
     {
-        result.emplace_back(option.key, option.values[option.index]);
+        result[option.key] = option.values[option.index];
     }
     // Keep each N64 renderer's resolution preference when switching backends.
     for (const std::string key : {"mupen64plus-43screensize", "mupen64plus-parallel-rdp-upscaling"})
     {
         if (resolutions.contains(key) && values.contains(key))
         {
-            const auto& value = (key == resolution_key && !ui.resolution_values.empty())
-                                    ? ui.resolution_values[ui.resolution_index]
-                                    : values.at(key);
-            result.emplace_back(key, value);
+            result[key] = values.at(key);
         }
     }
-    std::map<std::string, std::string> unique;
-    for (const auto& [key, value] : result)
+    if (!resolution_key.empty() && !ui.resolution_values.empty())
     {
-        unique[key] = value;
+        result[resolution_key] = ui.resolution_values[ui.resolution_index];
     }
-    return {unique.begin(), unique.end()};
+    return result;
 }

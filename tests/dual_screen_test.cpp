@@ -114,7 +114,7 @@ int main() {
             require(!s.frontend.all_core_options[0].visible, "Temporary layout remained editable");
             require(!s.core_options.set_value({"melonds_screen_layout1", "left-right"}, s.frontend), "Core could replace the required layout");
             const auto saved = s.core_options.persistent_values(s.frontend);
-            require(std::find(saved.begin(), saved.end(), std::pair<std::string, std::string>{"melonds_screen_layout1", "left-right"}) != saved.end(), "Temporary layout replaced the saved preference");
+            require(saved.at("melonds_screen_layout1") == "left-right", "Temporary layout replaced the saved preference");
         }
         SDL_DestroySurface(surface);
         {

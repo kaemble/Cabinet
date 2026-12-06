@@ -1,3 +1,4 @@
+#include "system_catalog.h"
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <cstddef>
@@ -1124,6 +1125,8 @@ static void run_core_frame(Session& session, bool core_has_run)
     {
         session.frontend.notify(session.runahead.error);
         std::cerr << "Cabinet: " << session.runahead.error << '\n';
+        session.frontend.failed_runahead_preference =
+            std::pair{session.frontend.runahead_frames, session.frontend.preemptive};
         session.frontend.runahead_frames = 0;
         session.frontend.preemptive = false;
         session.runahead.error.clear();
@@ -1158,7 +1161,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     {
         throw std::runtime_error("Startup state file not found: " + options.load_state);
     }
-    const auto input_system = options.system.empty() ? InputBindings::identify(rom_path, core_path) : options.system;
+    const auto input_system = options.system.empty() ? infer_system(rom_path, core_path) : options.system;
     const bool dual_screen = options.dual_screen && (input_system == "nds" || input_system == "3ds");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 #ifdef CABINET_ARMADA_DRM
@@ -1464,6 +1467,9 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     // Establish the startup controller state silently. SDL also queues ADDED
     // events for existing devices; discover() then treats those as unchanged.
     session.frontend.discover();
+    const auto config = application_config(options.data_dir);
+    auto initial_global = settings_snapshot(session);
+    auto initial_profile = initial_global;
     const char* home_control = SDL_getenv("CABINET_HOME_CONTROL");
     bool stop_requested = false;
     while (running && (!frame_limit || ticks < frame_limit))
@@ -1610,7 +1616,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 try
                 {
                     session.frontend.hotkeys.copy_to(game_config_dir / "input");
-                    settings_store::write_game(game_config_dir, settings_snapshot(session));
+                    auto snapshot = settings_snapshot(session);
+                    snapshot.values.explicit_flags = options.explicit_flags;
+                    snapshot.values.explicit_core_options = options.explicit_core_options;
+                    settings_store::write_game(game_config_dir, snapshot, &initial_profile, true);
+                    initial_profile = std::move(snapshot);
                 }
                 catch (...)
                 {
@@ -1626,19 +1636,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 fs::remove(game_config_dir / "settings.conf");
                 session.frontend.game_config = false;
                 auto& ui = session.frontend;
-                ui.wii_controller = base.wii_controller;
-                ui.rumble_enabled = base.rumble;
-                ui.stick_deadzone = base.stick_deadzone;
-                ui.trigger_deadzone = base.trigger_deadzone;
-                ui.fullscreen = base.fullscreen;
-                ui.scaling = base.scaling;
-                ui.shaders = base.shaders;
-                ui.aspect_mode = base.aspect_mode;
-                ui.volume = base.volume;
-                ui.vsync = base.vsync;
-                ui.vrr = base.vrr;
-                ui.runahead_frames = base.runahead_frames;
-                ui.preemptive = base.preemptive;
+                apply_profile_settings(ui, base);
                 session.core_options.restore_values(base.core_options, ui);
                 ui.bindings.configure(input_system, application_config(options.data_dir) / "input",
                                       base.wii_controller);
@@ -1655,6 +1653,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                                               : static_cast<int>(entry - ui.resolution_values.begin());
                 }
                 ui.mark_core_settings_changed();
+                initial_profile = settings_snapshot(session);
                 ui.notify("Inherited settings restored");
             }
             else if (action == Action::Reset)
@@ -2029,16 +2028,18 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         session.hardware->make_current();
     }
     session.saves.battery(session.save_core(), false);
-    const auto config = application_config(options.data_dir);
     const auto snapshot = settings_snapshot(session);
-    settings_store::write_global(config, snapshot);
+    initial_global.values.volume = initial_profile.values.volume;
+    const auto& initial_options = session.core_options.initial_values;
+    initial_profile.values.core_options.insert(initial_options.begin(), initial_options.end());
+    settings_store::write_global(config, snapshot, &initial_global);
     if (session.frontend.game_config)
     {
-        settings_store::write_game(game_config_dir, snapshot);
+        settings_store::write_game(game_config_dir, snapshot, &initial_profile);
     }
     else
     {
-        settings_store::write_system(config, input_system, snapshot);
+        settings_store::write_system(config, input_system, snapshot, &initial_profile);
     }
     std::cout << "Presented " << session.frames << " video frames\n";
     return 0;

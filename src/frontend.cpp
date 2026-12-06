@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <utility>
-#include "system_names.h"
+#include "system_catalog.h"
 #include "ui_text.h"
 #include <libretro.h>
 #include <algorithm>
@@ -1157,6 +1157,7 @@ void Frontend::request_state(Action action)
 }
 void Frontend::cycle_runahead(int direction)
 {
+    failed_runahead_preference.reset();
     const int choices = preemptive_available ? 7 : 4;
     const int current = runahead_frames + ((preemptive_available && preemptive && runahead_frames) ? 3 : 0);
     const int next = (current + direction + choices) % choices;

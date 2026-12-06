@@ -22,7 +22,7 @@ Use `--allow-filesystem` to skip Landlock sandboxing. External save, state, and 
 
 Supply `--core PATH` and `--rom PATH`. For cores that support contentless sessions, omit `--rom` in a standalone launch or use **Add custom entry** in [Home](library.md#import-and-organize). Standalone contentless sessions default to the core name for the title and `Generic/core-<core filename stem>/` for saves and states.
 
-`--system ID` selects an input/settings profile; otherwise the runner infers one from the ROM/core. Use `--system wii` for Wii content with shared disc extensions such as ISO or RVZ. `--help` lists supported IDs and all options.
+`--system ID` selects an input/settings profile. When it is omitted, the runner uses the same supported extensions as Home and resolves shared formats using the selected core and format defaults. Use `--system wii` for Wii content with shared disc extensions such as ISO or RVZ. `--help` lists supported IDs and all options.
 
 ## Session options
 
@@ -49,7 +49,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--runahead-type single\|preemptive` | Choose the frontend run-ahead mode. Defaults to the saved mode or `single`. |
 | `--runahead-frames 1..3` | Set the frame count. Defaults to the saved count or Off. |
 
-Explicit command-line settings override saved preferences. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
+Explicit command-line settings override saved preferences for that launch. Settings you change while playing are saved to the active configuration. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
 
 For example, add `--runahead-type preemptive --runahead-frames 2` to use two preemptive frames. Add `--force-runahead` to try an unlisted core. Single-instance run-ahead can use software, OpenGL, or Vulkan rendering. Preemptive Frames uses software rendering and frame-based audio. Both modes require working save and restore callbacks.
 

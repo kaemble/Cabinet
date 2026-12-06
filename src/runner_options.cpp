@@ -2,7 +2,7 @@
 #include "playtime.h"
 #include "settings_store.h"
 #include "save_storage.h"
-#include "input_bindings.h"
+#include "system_catalog.h"
 #include <set>
 #include <charconv>
 #include <stdexcept>
@@ -270,7 +270,7 @@ RunnerOptions parse_runner_options(int argc, char** argv)
         }
         else if (arg == "--system")
         {
-            if (!InputBindings::valid_system(value))
+            if (system_index(value) < 0)
             {
                 throw std::runtime_error("Unknown --system: " + value + ". See --help.");
             }
@@ -363,7 +363,7 @@ RunnerOptions parse_runner_options(int argc, char** argv)
     {
         result.explicit_core_options.insert(key);
     }
-    const auto system = result.system.empty() ? InputBindings::identify(result.rom, result.core) : result.system;
+    const auto system = result.system.empty() ? infer_system(result.rom, result.core) : result.system;
     settings_store::read_system(system, result);
     return result;
 }
@@ -414,8 +414,16 @@ Storage and firmware:
                          Option names and values are core-specific.
 
 Window, video, audio, and input:
-  --system ID            3ds, dc, gb, gba, gc, wii, gg, nes, n64, nds, md, sms, saturn,
-                         psp, psx, ps2, snes, pce, or generic.
+  --system ID            )";
+    for (std::size_t i = 0; i < systems().size(); ++i)
+    {
+        if (i != 0)
+        {
+            out << (i % 10 == 0 ? ",\n                         " : ", ");
+        }
+        out << systems()[i].id;
+    }
+    out << R"(.
   --title TEXT           Window title. Default: ROM stem, or core name without content.
   --windowed             Start windowed, overriding this system's saved mode.
   --window-size WxH      Initial window size. Default: 640x576.

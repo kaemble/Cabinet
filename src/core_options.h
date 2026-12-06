@@ -13,6 +13,7 @@ class CoreOptions
 {
 public:
     std::map<std::string, std::string> values, defaults, boot_values;
+    std::map<std::string, std::string> initial_values;
     // Session-only presentation constraints; never written to user settings.
     std::map<std::string, std::string> runtime_overrides;
     std::map<std::string, std::vector<std::string>> resolutions;
@@ -34,7 +35,7 @@ public:
     void sync_choices(Frontend& ui);
     // True when a newly selected resolution needs a restart notification.
     bool sync_resolution(Frontend& ui);
-    std::vector<std::pair<std::string, std::string>> persistent_values(const Frontend& ui) const;
+    std::map<std::string, std::string> persistent_values(const Frontend& ui) const;
 
 private:
     struct Definition

@@ -1,3 +1,4 @@
+#include "system_catalog.h"
 #include "frontend.h"
 #include "ui_text.h"
 #include "virtual_gamepad.h"
@@ -227,11 +228,11 @@ int main(int argc,char** argv) {
         {
             require(input.rows()[row(input, label)].target == target, "Mega Drive six-button mapping incorrect");
         }
-        require(InputBindings::identify("game.bin", "/cores/picodrive_libretro.so") == "md",
+        require(infer_system("game.bin", "/cores/picodrive_libretro.so") == "md",
                 "PicoDrive shared extension inference failed");
         input.configure("3ds",{});
-        require(InputBindings::identify("game.3ds","custom.so") == "3ds" &&
-            InputBindings::identify("game.elf","azahar_libretro.so") == "3ds", "Nintendo 3DS inference failed");
+        require(infer_system("game.3ds","custom.so") == "3ds" &&
+            infer_system("game.elf","azahar_libretro.so") == "3ds", "Nintendo 3DS inference failed");
         require(input.rows()[row(input,"ZL")].target == RETRO_DEVICE_ID_JOYPAD_L2 &&
             input.rows()[row(input,"ZR")].target == RETRO_DEVICE_ID_JOYPAD_R2 &&
             input.rows()[row(input,"Circle Pad Left")].target == 16 &&
@@ -253,8 +254,8 @@ int main(int argc,char** argv) {
         axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER,0); axis(SDL_GAMEPAD_AXIS_LEFTX,0);
         for (const auto core : {"pcee2_libretro.so", "armsx2_libretro.so"})
         {
-            require(InputBindings::identify("game.cso", core) == "ps2", "PS2 CSO mistaken for PSP");
-            require(InputBindings::identify("game.iso", core) == "ps2", "PS2 core inference failed");
+            require(infer_system("game.cso", core) == "ps2", "PS2 CSO mistaken for PSP");
+            require(infer_system("game.iso", core) == "ps2", "PS2 core inference failed");
         }
         input.configure("ps2", dir);
         require(input.rows()[row(input, "Cross")].target == RETRO_DEVICE_ID_JOYPAD_B &&
@@ -267,15 +268,23 @@ int main(int argc,char** argv) {
                 value.pressure[RETRO_DEVICE_ID_JOYPAD_L2] > 0,
                 "PS2 analog sticks and pressure triggers must remain independent of the D-pad");
         axis(SDL_GAMEPAD_AXIS_LEFTX, 0); axis(SDL_GAMEPAD_AXIS_RIGHTX, 0); axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 0);
-        require(InputBindings::identify("game.cue", "/cores/mednafen_saturn_libretro.so") == "saturn",
+        require(infer_system("game.cue", "/cores/mednafen_saturn_libretro.so") == "saturn",
                 "Beetle Saturn core inference failed");
-        require(InputBindings::identify("game.bs", "/cores/bsnes_libretro.so") == "snes",
+        require(infer_system("game.bs", "/cores/bsnes_libretro.so") == "snes",
                 "bsnes core inference failed");
-        require(InputBindings::identify("game.GDI","custom.so")=="dc", "Dreamcast extension inference failed");
-        require(InputBindings::identify("game.cue","/cores/flycast_libretro.so")=="dc", "Dreamcast shared extension inference failed");
-        require(InputBindings::identify("game.GBA","/cores/mgba_libretro.so")=="gba","GBA inference failed");
-        require(InputBindings::identify("game.iso","/cores/ppsspp_libretro.so")=="psp","Ambiguous extension did not use core");
-        require(InputBindings::identify("game.GG","/cores/picodrive_libretro.so")=="gg","Shared core lost system");
+        require(infer_system("game.GDI","custom.so")=="dc", "Dreamcast extension inference failed");
+        require(infer_system("game.DMG", "custom.so") == "gb" && infer_system("game.unif", "custom.so") == "nes",
+                "Standalone inference ignored cartridge extensions in the shared catalog");
+        require(infer_system("game.iso", "custom.so") == "generic" &&
+                infer_system("game.RVZ", "custom.so") == "gc" && infer_system("game.cso", "custom.so") == "psp",
+                "Standalone disc format tie-breakers changed");
+        require(infer_system("game.iso", "dolphin_libretro.so") == "gc" &&
+                infer_system("game.bin", "blastem_libretro.so") == "md",
+                "Standalone core defaults or alternative core names changed");
+        require(infer_system("game.cue","/cores/flycast_libretro.so")=="dc", "Dreamcast shared extension inference failed");
+        require(infer_system("game.GBA","/cores/mgba_libretro.so")=="gba","GBA inference failed");
+        require(infer_system("game.iso","/cores/ppsspp_libretro.so")=="psp","Ambiguous extension did not use core");
+        require(infer_system("game.GG","/cores/picodrive_libretro.so")=="gg","Shared core lost system");
         {
             InputBindings multi; multi.configure("gba", dir / "multiple");
             const auto action = row(multi, "A");

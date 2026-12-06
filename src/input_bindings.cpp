@@ -1,27 +1,17 @@
 #include "input_bindings.h"
 #include "staged_file.h"
+#include "system_catalog.h"
 #include <cstdint>
 #include <cstddef>
 #include <libretro.h>
 #include <algorithm>
 #include <map>
-#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 
 namespace
 {
-const std::vector<std::string> ids{"generic", "3ds", "wii", "dc",  "gb",     "gba", "gc",  "gg",   "nes",
-                                   "n64",     "nds", "md",  "sms", "saturn", "psp", "psx", "ps2", "snes", "pce"};
-std::string lower(std::string s)
-{
-    for (char& c : s)
-    {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
 bool valid_pad(int source)
 {
     return source == 0 ||
@@ -78,47 +68,6 @@ std::int16_t InputSnapshot::state(unsigned port, unsigned device, unsigned index
     }
     return 0;
 }
-bool InputBindings::valid_system(const std::string& id)
-{
-    return std::find(ids.begin(), ids.end(), id) != ids.end();
-}
-std::string InputBindings::identify(const std::string& rom, const std::string& core)
-{
-    const auto core_name = lower(std::filesystem::path(core).stem().string());
-    if (core_name == "pcee2_libretro" || core_name == "armsx2_libretro")
-    {
-        return "ps2";
-    }
-    auto ext = lower(std::filesystem::path(rom).extension().string());
-    const std::vector<std::pair<std::string, std::string>> extensions{
-        {".wbfs", "wii"},  {".wad", "wii"},  {".gdi", "dc"},   {".cdi", "dc"},   {".gb", "gb"},    {".gbc", "gb"},
-        {".gba", "gba"},   {".nes", "nes"},  {".fds", "nes"},  {".z64", "n64"},  {".n64", "n64"},  {".v64", "n64"},
-        {".3ds", "3ds"},   {".3dsx", "3ds"}, {".app", "3ds"},  {".axf", "3ds"},  {".cci", "3ds"},  {".cxi", "3ds"},
-        {".z3dsx", "3ds"}, {".zcci", "3ds"}, {".zcxi", "3ds"}, {".nds", "nds"},  {".gg", "gg"},    {".sms", "sms"},
-        {".md", "md"},     {".gen", "md"},   {".smd", "md"},   {".smc", "snes"}, {".sfc", "snes"}, {".pce", "pce"},
-        {".gcm", "gc"},    {".rvz", "gc"},   {".cso", "psp"}};
-    for (const auto& [suffix, id] : extensions)
-    {
-        if (suffix == ext)
-        {
-            return id;
-        }
-    }
-    auto name = lower(std::filesystem::path(core).stem().string());
-    const std::vector<std::pair<std::string, std::string>> cores{
-        {"flycast", "dc"},    {"gambatte", "gb"},            {"mgba", "gba"},   {"dolphin", "gc"},
-        {"picodrive", "md"},  {"fceumm", "nes"},             {"azahar", "3ds"}, {"mupen64plus_next", "n64"},
-        {"melondsds", "nds"}, {"mednafen_saturn", "saturn"}, {"ppsspp", "psp"}, {"swanstation", "psx"},
-        {"bsnes", "snes"},    {"mednafen_pce", "pce"},       {"blastem", "md"}};
-    for (const auto& [prefix, id] : cores)
-    {
-        if (name == prefix + "_libretro")
-        {
-            return id;
-        }
-    }
-    return "generic";
-}
 InputBindings::InputBindings()
 {
     configure("generic", {});
@@ -142,7 +91,7 @@ void InputBindings::configure(const std::string& system, const std::filesystem::
     }
     const std::string id = (system == "wii" && wii_type == 3) ? "gc" : system;
     controller_type = wii_type;
-    if (!valid_system(id))
+    if (system_index(id) < 0)
     {
         throw std::runtime_error("Unknown input system: " + id);
     }

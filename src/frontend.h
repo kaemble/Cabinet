@@ -144,6 +144,7 @@ public:
     bool take_core_settings_changed();
     bool vsync = true, vrr = false;
     bool runahead_available = false;
+    std::optional<std::pair<int, bool>> failed_runahead_preference;
     bool preemptive_available = false, preemptive = false;
     int runahead_frames = 0;
     std::string runahead_option_key;

@@ -187,8 +187,8 @@ class BundleTests(unittest.TestCase):
 
     def test_system_catalog_is_fully_locked(self):
         lock = cores.load_lock(ROOT / "cores.lock.json")
-        catalog = (ROOT / "src/library.cpp").read_text()
-        pattern = r'\{\s*"[^"]+",\s*system_display_name\("[^"]+"\),\s*"[^"]+",\s*"([^"]+)"'
+        catalog = (ROOT / "src/system_catalog.cpp").read_text()
+        pattern = r'\{\s*"[^"]+",\s*"[^"]+",\s*"[^"]+",\s*"([^"]+)",\s*"[^"]+",\s*\{'
         names = set(re.findall(pattern, catalog))
         self.assertTrue(names)
         self.assertEqual(names, set(lock["cores"]))

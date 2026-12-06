@@ -1,5 +1,5 @@
 #include "disc_playlist.h"
-#include "library.h"
+#include "system_catalog.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdlib>

@@ -58,7 +58,7 @@ Disconnecting the active pad selects another available pad; if none remain, the 
 
 ## Settings scope
 
-Video, Input, Audio, and Advanced settings inherit from the selected system. **Configuration → Create game config** copies effective settings and bindings into a per-game configuration; subsequent edits affect that game. **Reset to inherited settings** removes its configuration reference after confirmation and restores system settings. Explicit CLI options take precedence.
+Video, Input, Audio, and Advanced settings inherit from the selected system. **Configuration → Create game config** copies settings and bindings into a per-game configuration, and subsequent edits affect that game. **Reset to inherited settings** removes its configuration reference after confirmation and restores system settings. CLI overrides apply to the current launch. A newly copied game configuration inherits the preferences for any untouched CLI overrides.
 
 **Video** controls fullscreen, scaling, aspect ratio, and advertised internal resolution. **Audio** controls volume. **Advanced** contains VSync, VRR, curated N64 controls, and **More Core options**. Core option submenus show accepted values and core-provided descriptions. Options requiring restart need **Restart game**; see [video and performance](video.md).
 

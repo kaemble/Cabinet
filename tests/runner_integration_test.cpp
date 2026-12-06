@@ -209,8 +209,7 @@ static void all_core_options(const fs::path& root, const std::string& core) {
         opts.frames = 4;
         require(run_game(opts) == 0, "Modern option registration failed"); SDL_Quit();
         require(std::string(core_read().resolution) == "second", "Modern enum default did not reach core");
-        auto restored = options(profile, core, {"--no-audio", "--fast-forward", "--core-option", "cabinet_test_options_api=" + api});
-        require(restored.core_options.at("fixture_enum") == "second", "Arbitrary enum option did not persist");
+        require(!fs::exists(profile / "config/video/gc.conf"), "Untouched core defaults were written to disk");
     }
 }
 
@@ -586,11 +585,43 @@ static void inheritance(const fs::path& root, const std::string& core) {
     // A game file deliberately disagrees with both the system and CLI.
     fs::create_directories(game.parent_path());
     std::ofstream(game) << "resolution \"dolphin_efb_scale\" \"2\"\nvolume 10\nscaling 1\nvsync 1\n";
-    run(options(root, core, {"--no-audio", "--core-option", "dolphin_efb_scale=3", "--volume", "42", "--scale", "integer", "--no-vsync"}), [&] {
-        require(std::string(core_read().resolution) == "3", "Game resolution overrode explicit CLI"); quit_game();
+    const auto game_settings = read_text(game);
+    const auto global = root / "config/runner.conf";
+    const auto global_settings = read_text(global);
+    const auto before = fs::file_time_type::clock::now() - std::chrono::hours(1);
+    fs::last_write_time(game, before);
+    fs::last_write_time(global, before);
+    const auto game_stamp = fs::last_write_time(game), global_stamp = fs::last_write_time(global);
+    const auto launch = options(root, core, {"--no-audio", "--core-option", "dolphin_efb_scale=3",
+                                "--volume", "42", "--scale", "integer", "--no-vsync"});
+    run(launch, [&] {
+        const auto& ui = current->frontend;
+        require(std::string(core_read().resolution) == "3" && ui.volume == 42 && ui.scaling == 3 && !ui.vsync,
+                "Game settings overrode explicit presentation/audio CLI options");
+        quit_game();
     });
-    RunnerOptions cli; settings_store::read_game(game, cli);
-    require(cli.volume == 42 && cli.scaling == 3 && !cli.vsync && cli.core_options.at("dolphin_efb_scale") == "3", "Game settings overrode explicit presentation/audio CLI options");
+    require(read_text(game) == game_settings && fs::last_write_time(game) == game_stamp &&
+            read_text(global) == global_settings && fs::last_write_time(global) == global_stamp,
+            "Unchanged session rewrote settings or persisted a launch override");
+    run(launch, [&] {
+        configuration(); down(2); enter(); press(SDL_SCANCODE_RIGHT); back(); back(); back();
+        frames(); quit_game();
+    });
+    RunnerOptions edited;
+    settings_store::read_game(game, edited);
+    require(edited.volume == 52 && edited.scaling == 1 && edited.vsync &&
+            edited.core_options.at("dolphin_efb_scale") == "2" && fs::last_write_time(global) == global_stamp,
+            "Editing volume persisted unrelated launch overrides or changed global settings");
+    fs::remove(game);
+    run(launch, [&] {
+        configuration(); down(4); enter();
+        wait_for([&] { return fs::exists(game); }, "Could not create game config under CLI overrides");
+        back(); back(); frames(); quit_game();
+    });
+    auto copied = options(root, core, {"--no-audio"});
+    settings_store::read_game(game, copied);
+    require(copied.scaling == 0 && copied.vsync && copied.volume == 80 &&
+            copied.core_options.at("dolphin_efb_scale") == "1", "Copying game settings captured CLI overrides");
 }
 static void renderer_restart(const fs::path& root, const std::string& core) {
     run(options(root, core, {"--no-audio"}), [&] {

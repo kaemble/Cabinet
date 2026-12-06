@@ -1,342 +1,245 @@
 #include "settings_store.h"
 #include "app_paths.h"
-#include "save_storage.h"
 #include "staged_file.h"
+#include <algorithm>
 #include <fstream>
-#include <sstream>
 #include <iomanip>
-#include <stdexcept>
-#include <charconv>
+#include <initializer_list>
+#include <sstream>
+#include <type_traits>
+#include <variant>
 
 namespace fs = std::filesystem;
 
-void settings_store::read_global(RunnerOptions& result)
+namespace
 {
-    const auto& supplied = result.explicit_flags;
-    // Interface preferences are global; explicit launch flags take precedence.
-    std::ifstream config(application_config(result.data_dir) / "runner.conf");
-    std::string key;
-    int value;
-    while (config >> key >> value)
+enum Scope { Global = 1, Input = 2, Device = 4, Video = 8, Game = 16 };
+struct Setting
+{
+    const char* key;
+    int scopes;
+    std::variant<bool RunnerOptions::*, int RunnerOptions::*, CursorMode RunnerOptions::*> field;
+    int maximum = 1;
+    std::initializer_list<const char*> flags{};
+
+    bool overridden(const RunnerOptions& options) const
     {
-        if (key == "volume" && !supplied.contains("--volume") && value >= 0 && value <= 100)
-        {
-            result.volume = value;
-        }
-        if (key == "hide_cursor" && value >= 0 && value < static_cast<int>(CursorMode::Count))
-        {
-            result.cursor_mode = static_cast<CursorMode>(value);
-        }
-        if (value != 0 && value != 1)
-        {
-            continue;
-        }
-        if (key == "swap_confirm_cancel" && !supplied.contains("--swap-confirm-cancel"))
-        {
-            result.swap_confirm_cancel = value;
-        }
-        if (key == "pause_on_focus_loss")
-        {
-            result.pause_on_focus_loss = value != 0;
-        }
-        if (key == "show_stats")
-        {
-            result.show_stats = value != 0;
-        }
-        if (key == "confirm_save_states")
-        {
-            result.confirm_save_states = value != 0;
-        }
-        if (key == "home_shortcut" && !supplied.contains("--menu-shortcut"))
-        {
-            result.home_shortcut = value;
-        }
-        if (key == "stick_shortcut" && !supplied.contains("--menu-shortcut"))
-        {
-            result.stick_shortcut = value;
-        }
+        return std::ranges::any_of(flags, [&](const char* flag) { return options.explicit_flags.contains(flag); });
     }
+
+    int get(const RunnerOptions& options) const
+    {
+        return std::visit([&](auto member) { return static_cast<int>(options.*member); }, field);
+    }
+
+    void set(RunnerOptions& options, int value) const
+    {
+        std::visit([&](auto member)
+                   {
+                       using Value = std::remove_reference_t<decltype(options.*member)>;
+                       options.*member = static_cast<Value>(value);
+                   }, field);
+    }
+};
+
+constexpr Setting settings[]{
+    {"volume", Global | Game, &RunnerOptions::volume, 100, {"--volume"}},
+    {"swap_confirm_cancel", Global, &RunnerOptions::swap_confirm_cancel, 1, {"--swap-confirm-cancel"}},
+    {"stick_shortcut", Global, &RunnerOptions::stick_shortcut, 1, {"--menu-shortcut"}},
+    {"home_shortcut", Global, &RunnerOptions::home_shortcut, 1, {"--menu-shortcut"}},
+    {"pause_on_focus_loss", Global, &RunnerOptions::pause_on_focus_loss},
+    {"hide_cursor", Global, &RunnerOptions::cursor_mode, static_cast<int>(CursorMode::Count) - 1},
+    {"confirm_save_states", Global, &RunnerOptions::confirm_save_states},
+    {"show_stats", Global, &RunnerOptions::show_stats},
+    {"wii_controller", Device | Game, &RunnerOptions::wii_controller, wii_controller::count - 1},
+    {"rumble", Input | Game, &RunnerOptions::rumble},
+    {"stick_deadzone", Input | Game, &RunnerOptions::stick_deadzone, 30},
+    {"trigger_deadzone", Input | Game, &RunnerOptions::trigger_deadzone, 30},
+    {"fullscreen", Video | Game, &RunnerOptions::fullscreen, 1, {"--windowed"}},
+    {"aspect_ratio", Video | Game, &RunnerOptions::aspect_mode, aspect_ratio::Count - 1,
+     {"--aspect-ratio", "--stretch", "--keep-aspect"}},
+    {"scaling", Video | Game, &RunnerOptions::scaling, 3, {"--scale"}},
+    {"vsync", Video | Game, &RunnerOptions::vsync, 1, {"--no-vsync"}},
+    {"vrr", Video | Game, &RunnerOptions::vrr, 1, {"--vrr"}},
+    {"runahead_frames", Video | Game, &RunnerOptions::runahead_frames, 3, {"--runahead-frames"}},
+    {"runahead_preemptive", Video | Game, &RunnerOptions::preemptive, 1, {"--runahead-type"}},
+};
+
+bool core_option(const std::string& key)
+{
+    return key == "core_option" || key == "resolution";
 }
 
-void settings_store::read_system(const std::string& system, RunnerOptions& result)
+void read_profile(const fs::path& path, Scope scope, RunnerOptions& options)
 {
-    const auto& supplied = result.explicit_flags;
-    std::string key;
-    int value;
-    if (system == "wii")
-    {
-        std::ifstream device(application_config(result.data_dir) / "input" / "wii-device.conf");
-        std::string key, value;
-        if (device >> key >> std::quoted(value); key == "wii_controller")
-        {
-            for (int i = 0; i < wii_controller::count; ++i)
-            {
-                if (value == std::to_string(i))
-                {
-                    result.wii_controller = i;
-                }
-            }
-        }
-    }
-    const auto input_settings =
-        save_storage::read(application_config(result.data_dir) / "input" / (system + "-settings.conf"));
-    if (const auto rumble = input_settings.find("rumble");
-        rumble != input_settings.end() && (rumble->second == "0" || rumble->second == "1"))
-    {
-        result.rumble = rumble->second == "1";
-    }
-    for (const auto& [key, target] :
-         {std::pair{"stick_deadzone", &result.stick_deadzone}, std::pair{"trigger_deadzone", &result.trigger_deadzone}})
-    {
-        const auto found = input_settings.find(key);
-        if (found == input_settings.end())
-        {
-            continue;
-        }
-        int percent;
-        const auto& text = found->second;
-        const auto parsed = std::from_chars(text.data(), text.data() + text.size(), percent);
-        if (parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && percent >= 0 && percent <= 30)
-        {
-            *target = percent;
-        }
-    }
-    std::ifstream video(application_config(result.data_dir) / "video" / (system + ".conf"));
-    for (std::string line; std::getline(video, line);)
-    {
-        std::istringstream entry(line);
-        if (!(entry >> key))
-        {
-            continue;
-        }
-        if (key == "shader")
-        {
-            result.shaders.read(entry);
-        }
-        else if (key == "resolution" || key == "core_option")
-        {
-            std::string option, resolution;
-            if (entry >> std::quoted(option) >> std::quoted(resolution))
-            {
-                result.core_options.try_emplace(option, resolution);
-            }
-        }
-        else if (entry >> value)
-        {
-            if (key == "aspect_ratio" && value >= 0 && value < aspect_ratio::Count &&
-                !supplied.contains("--aspect-ratio") && !supplied.contains("--stretch") &&
-                !supplied.contains("--keep-aspect"))
-            {
-                result.aspect_mode = value;
-            }
-            if (key == "runahead_frames" && value >= 0 && value <= 3 && !supplied.contains("--runahead-frames"))
-            {
-                result.runahead_frames = value;
-            }
-            if (key == "runahead_preemptive" && (value == 0 || value == 1) && !supplied.contains("--runahead-type"))
-            {
-                result.preemptive = value != 0;
-            }
-            if (key == "scaling" && value >= 0 && value <= 3 && !supplied.contains("--scale"))
-            {
-                result.scaling = value;
-            }
-            if (value != 0 && value != 1)
-            {
-                continue;
-            }
-            if (key == "vsync" && !supplied.contains("--no-vsync"))
-            {
-                result.vsync = value;
-            }
-            if (key == "vrr" && !supplied.contains("--vrr"))
-            {
-                result.vrr = value;
-            }
-            if (key == "fullscreen" && !supplied.contains("--windowed"))
-            {
-                result.fullscreen = value;
-            }
-        }
-    }
-}
-
-void settings_store::read_game(const fs::path& file, RunnerOptions& options)
-{
-    std::ifstream input(file);
+    std::ifstream input(path);
     for (std::string line; std::getline(input, line);)
     {
         std::istringstream entry(line);
         std::string key;
-        int value;
-        if (!(entry >> key))
-        {
-            continue;
-        }
-        if (key == "shader")
+        entry >> key;
+        if ((scope & (Video | Game)) && key == "shader")
         {
             options.shaders.read(entry);
         }
-        else if (key == "resolution" || key == "core_option")
+        else if ((scope & (Video | Game)) && core_option(key))
         {
-            std::string option, resolution;
-            if (entry >> std::quoted(option) >> std::quoted(resolution))
+            std::string option, value;
+            if ((entry >> std::quoted(option) >> std::quoted(value)) && !options.explicit_core_options.contains(option))
             {
-                if (!options.explicit_core_options.contains(option))
+                if (scope == Game)
                 {
-                    options.core_options[option] = resolution;
+                    options.core_options[option] = value;
+                }
+                else
+                {
+                    options.core_options.try_emplace(option, value);
                 }
             }
         }
-        else if (entry >> value)
+        else
         {
-            if (key == "volume" && value >= 0 && value <= 100 && !options.explicit_flags.contains("--volume"))
+            for (const auto& setting : settings)
             {
-                options.volume = value;
-            }
-            if (key == "aspect_ratio" && value >= 0 && value < aspect_ratio::Count &&
-                !options.explicit_flags.contains("--aspect-ratio") && !options.explicit_flags.contains("--stretch") &&
-                !options.explicit_flags.contains("--keep-aspect"))
-            {
-                options.aspect_mode = value;
-            }
-            if (key == "runahead_frames" && value >= 0 && value <= 3 &&
-                !options.explicit_flags.contains("--runahead-frames"))
-            {
-                options.runahead_frames = value;
-            }
-            if (key == "runahead_preemptive" && (value == 0 || value == 1) &&
-                !options.explicit_flags.contains("--runahead-type"))
-            {
-                options.preemptive = value != 0;
-            }
-            if (key == "wii_controller" && value >= 0 && value < wii_controller::count)
-            {
-                options.wii_controller = value;
-            }
-            if (key == "stick_deadzone" && value >= 0 && value <= 30)
-            {
-                options.stick_deadzone = value;
-            }
-            if (key == "trigger_deadzone" && value >= 0 && value <= 30)
-            {
-                options.trigger_deadzone = value;
-            }
-            if (key == "scaling" && value >= 0 && value <= 3 && !options.explicit_flags.contains("--scale"))
-            {
-                options.scaling = value;
-            }
-            if (value != 0 && value != 1)
-            {
-                continue;
-            }
-            if (key == "rumble")
-            {
-                options.rumble = value;
-            }
-            if (key == "vsync" && !options.explicit_flags.contains("--no-vsync"))
-            {
-                options.vsync = value;
-            }
-            if (key == "vrr" && !options.explicit_flags.contains("--vrr"))
-            {
-                options.vrr = value;
-            }
-            if (key == "fullscreen" && !options.explicit_flags.contains("--windowed"))
-            {
-                options.fullscreen = value;
+                if ((setting.scopes & scope) && key == setting.key && !setting.overridden(options))
+                {
+                    std::string token;
+                    int value;
+                    entry >> std::quoted(token);
+                    std::istringstream number(token);
+                    if ((number >> value) && (number >> std::ws).eof() && value >= 0 && value <= setting.maximum)
+                    {
+                        setting.set(options, value);
+                    }
+                    break;
+                }
             }
         }
     }
 }
-static void write_advanced_config(std::ostream& out, const SettingsSnapshot& snapshot)
+
+void write_profile(const fs::path& path, Scope scope, const SettingsSnapshot& snapshot,
+                   const SettingsSnapshot* baseline, bool copy = false)
 {
-    out << "vsync " << snapshot.values.vsync << "\nvrr " << snapshot.values.vrr << '\n';
-    snapshot.values.shaders.write(out);
-    out << "runahead_frames " << snapshot.values.runahead_frames << '\n';
-    out << "runahead_preemptive " << snapshot.values.preemptive << '\n';
-    for (const auto& [key, value] : snapshot.core_options)
+    const auto& options = snapshot.values;
+    std::map<std::string, std::string> updates, core_updates;
+    for (const auto& setting : settings)
     {
-        out << "core_option " << std::quoted(key) << ' ' << std::quoted(value) << '\n';
+        if (!(setting.scopes & scope) || (scope == Global && snapshot.game_config && setting.key == std::string_view("volume")))
+        {
+            continue;
+        }
+        const auto value = setting.get(options);
+        if (!baseline || value != setting.get(baseline->values) || (copy && !setting.overridden(options)))
+        {
+            updates.emplace(setting.key, std::to_string(value));
+        }
     }
-}
-void settings_store::write_game(const fs::path& directory, const SettingsSnapshot& snapshot)
-{
-    const StagedFile file(directory / "settings.conf");
+    const bool save_shaders = (scope & (Video | Game)) && (copy || !baseline || options.shaders != baseline->values.shaders);
+    if (scope & (Video | Game))
+    {
+        for (const auto& [key, value] : options.core_options)
+        {
+            if (!baseline || (copy && !options.explicit_core_options.contains(key)))
+            {
+                core_updates.emplace(key, value);
+                continue;
+            }
+            const auto before = baseline->values.core_options.find(key);
+            if (before != baseline->values.core_options.end() && before->second != value)
+            {
+                core_updates.emplace(key, value);
+            }
+        }
+    }
+    if (updates.empty() && core_updates.empty() && !save_shaders)
+    {
+        return;
+    }
+    const StagedFile file(path);
     file.write([&](std::ostream& out)
                {
-                   const auto& ui = snapshot.values;
-                   out << "wii_controller " << ui.wii_controller << '\n';
-                   out << "rumble " << ui.rumble << '\n';
-                   out << "stick_deadzone " << ui.stick_deadzone << "\ntrigger_deadzone " << ui.trigger_deadzone << '\n';
-                   out << "fullscreen " << ui.fullscreen << "\naspect_ratio " << ui.aspect_mode << "\nscaling " << ui.scaling
-                       << "\nvolume " << ui.volume << '\n';
-                   write_advanced_config(out, snapshot);
-                   if (!snapshot.resolution_key.empty())
+                   if (baseline && !copy)
                    {
-                       out << "resolution " << std::quoted(snapshot.resolution_key) << ' '
-                           << std::quoted(snapshot.resolution_value) << '\n';
-                   }
-               }, "Cannot save game configuration");
-    file.commit();
-}
-
-void settings_store::write_global(const fs::path& config, const SettingsSnapshot& snapshot)
-{
-    const auto path = config / "runner.conf";
-    const StagedFile file(path);
-    file.write([&](std::ostream& settings)
-               {
-                   if (snapshot.game_config)
-                   {
-                       // Keep the global volume when saving Interface changes from a game profile.
-                       std::ifstream previous_settings(path);
-                       std::string key;
-                       int value;
-                       while (previous_settings >> key >> value)
+                       std::ifstream input(path);
+                       for (std::string line; std::getline(input, line);)
                        {
-                           if (key == "volume" && value >= 0 && value <= 100)
+                           std::istringstream entry(line);
+                           std::string key, option;
+                           entry >> key;
+                           if (updates.contains(key) || (save_shaders && key == "shader") ||
+                               (core_option(key) && (entry >> std::quoted(option)) && core_updates.contains(option)))
                            {
-                               settings << "volume " << value << '\n';
+                               continue;
                            }
+                           out << line << '\n';
                        }
                    }
-                   else
+                   for (const auto& [key, value] : updates)
                    {
-                       settings << "volume " << snapshot.values.volume << '\n';
+                       out << key << ' ';
+                       if (scope == Input || scope == Device)
+                       {
+                           out << std::quoted(value);
+                       }
+                       else
+                       {
+                           out << value;
+                       }
+                       out << '\n';
                    }
-                   settings << "swap_confirm_cancel " << snapshot.values.swap_confirm_cancel << "\nstick_shortcut "
-                            << snapshot.values.stick_shortcut << "\nhome_shortcut " << snapshot.values.home_shortcut
-                            << "\npause_on_focus_loss " << snapshot.values.pause_on_focus_loss << "\nhide_cursor "
-                            << static_cast<int>(snapshot.values.cursor_mode)
-                            << "\nconfirm_save_states " << snapshot.values.confirm_save_states
-                            << "\nshow_stats " << snapshot.values.show_stats << '\n';
-               }, "Cannot save runner configuration");
+                   if (save_shaders)
+                   {
+                       options.shaders.write(out);
+                   }
+                   for (const auto& [key, value] : core_updates)
+                   {
+                       out << "core_option " << std::quoted(key) << ' ' << std::quoted(value) << '\n';
+                   }
+               }, "Cannot save configuration");
     file.commit();
 }
+}
 
-void settings_store::write_system(const fs::path& config, const std::string& system, const SettingsSnapshot& snapshot)
+void settings_store::read_global(RunnerOptions& options)
 {
-    save_storage::write(config / "input" / (system + "-settings.conf"),
-                        {{"rumble", snapshot.values.rumble ? "1" : "0"},
-                         {"stick_deadzone", std::to_string(snapshot.values.stick_deadzone)},
-                         {"trigger_deadzone", std::to_string(snapshot.values.trigger_deadzone)}});
+    read_profile(application_config(options.data_dir) / "runner.conf", Global, options);
+}
+
+void settings_store::read_system(const std::string& system, RunnerOptions& options)
+{
+    const auto config = application_config(options.data_dir);
     if (system == "wii")
     {
-        save_storage::write(config / "input" / "wii-device.conf",
-                            {{"wii_controller", std::to_string(snapshot.values.wii_controller)}});
+        read_profile(config / "input/wii-device.conf", Device, options);
     }
-    const StagedFile file(config / "video" / (system + ".conf"));
-    file.write([&](std::ostream& out)
-               {
-                   out << "fullscreen " << snapshot.values.fullscreen << "\naspect_ratio " << snapshot.values.aspect_mode
-                       << "\nscaling " << snapshot.values.scaling << '\n';
-                   write_advanced_config(out, snapshot);
-                   if (!snapshot.resolution_key.empty())
-                   {
-                       out << "resolution " << std::quoted(snapshot.resolution_key) << ' '
-                           << std::quoted(snapshot.resolution_value) << '\n';
-                   }
-               }, "Cannot save system video configuration");
-    file.commit();
+    read_profile(config / "input" / (system + "-settings.conf"), Input, options);
+    read_profile(config / "video" / (system + ".conf"), Video, options);
+}
+
+void settings_store::read_game(const fs::path& file, RunnerOptions& options)
+{
+    read_profile(file, Game, options);
+}
+
+void settings_store::write_global(const fs::path& config, const SettingsSnapshot& snapshot, const SettingsSnapshot* baseline)
+{
+    write_profile(config / "runner.conf", Global, snapshot, baseline);
+}
+
+void settings_store::write_system(const fs::path& config, const std::string& system, const SettingsSnapshot& snapshot,
+                                  const SettingsSnapshot* baseline)
+{
+    write_profile(config / "input" / (system + "-settings.conf"), Input, snapshot, baseline);
+    if (system == "wii")
+    {
+        write_profile(config / "input/wii-device.conf", Device, snapshot, baseline);
+    }
+    write_profile(config / "video" / (system + ".conf"), Video, snapshot, baseline);
+}
+
+void settings_store::write_game(const fs::path& directory, const SettingsSnapshot& snapshot,
+                                const SettingsSnapshot* baseline, bool copy)
+{
+    write_profile(directory / "settings.conf", Game, snapshot, baseline, copy);
 }

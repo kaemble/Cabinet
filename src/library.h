@@ -1,5 +1,6 @@
 #pragma once
 #include "rom_archive.h"
+#include "system_catalog.h"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -9,15 +10,6 @@
 #include <vector>
 
 struct sqlite3;
-struct SystemInfo
-{
-    std::string id, name, short_name, core, core_name;
-    std::vector<std::string> extensions;
-    bool memory_content = false;
-};
-const std::vector<SystemInfo>& systems();
-int system_index(const std::string& id);
-std::vector<int> identify_systems(const std::filesystem::path& path);
 std::filesystem::path bundled_core(const SystemInfo& system);
 
 struct Game

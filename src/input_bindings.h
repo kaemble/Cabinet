@@ -46,8 +46,6 @@ public:
     {
         return system_id;
     }
-    static std::string identify(const std::string& rom, const std::string& core);
-    static bool valid_system(const std::string& id);
     static int axis_source(SDL_GamepadAxis axis, bool positive)
     {
         return 100 + 2 * axis + positive;

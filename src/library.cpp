@@ -1,7 +1,6 @@
 #include "library.h"
 #include <cstdint>
 #include <cstddef>
-#include "system_names.h"
 #include "save_storage.h"
 #include "playtime.h"
 #include "rom_archive.h"
@@ -13,108 +12,6 @@
 #include <string_view>
 
 namespace fs = std::filesystem;
-const std::vector<SystemInfo>& systems()
-{
-    static const std::vector<SystemInfo> catalog = []
-    {
-        std::vector<SystemInfo> entries{
-            {"gb", system_display_name("gb"), "GB / GBC", "gambatte", "Gambatte", {"gb", "gbc", "dmg"}, true},
-            {"dc", system_display_name("dc"), "DC", "flycast", "Flycast", {"gdi", "cdi", "chd", "cue", "m3u", "elf"}},
-            {"gba", system_display_name("gba"), "GBA", "mgba", "mGBA", {"gba"}, true},
-            {"gc",
-             system_display_name("gc"),
-             "GC",
-             "dolphin",
-             "Dolphin",
-             {"iso", "gcm", "rvz", "gcz", "ciso", "wia", "tgc", "elf", "dol", "m3u"}},
-            {"wii",
-             system_display_name("wii"),
-             "Wii",
-             "dolphin",
-             "Dolphin",
-             {"iso", "rvz", "wbfs", "wad", "ciso", "gcz", "wia", "elf", "dol", "m3u"}},
-            {"gg", system_display_name("gg"), "GG", "picodrive", "PicoDrive", {"gg"}, true},
-            {"nes", system_display_name("nes"), "NES", "fceumm", "FCEUmm", {"nes", "fds", "unf", "unif"}, true},
-            {"n64",
-             system_display_name("n64"),
-             "N64",
-             "mupen64plus_next",
-             "Mupen64Plus-Next",
-             {"n64", "z64", "v64", "bin", "u1"},
-             true},
-            {"3ds",
-             system_display_name("3ds"),
-             "3DS",
-             "azahar",
-             "Azahar",
-             {"3ds", "3dsx", "app", "axf", "cci", "cxi", "elf", "z3dsx", "zcci", "zcxi"}},
-            {"nds", system_display_name("nds"), "NDS", "melondsds", "melonDS DS", {"nds", "ids", "dsi"}, true},
-            {"md", system_display_name("md"), "MD", "picodrive", "PicoDrive", {"md", "gen", "smd", "bin", "rom"}, true},
-            {"sms", system_display_name("sms"), "SMS", "picodrive", "PicoDrive", {"sms"}, true},
-            {"saturn",
-             system_display_name("saturn"),
-             "SAT",
-             "mednafen_saturn",
-             "Beetle Saturn",
-             {"cue", "ccd", "chd", "toc", "m3u"}},
-            {"psp", system_display_name("psp"), "PSP", "ppsspp", "PPSSPP", {"iso", "cso", "pbp", "chd", "elf", "prx"}},
-            {"psx",
-             system_display_name("psx"),
-             "PS1",
-             "swanstation",
-             "SwanStation",
-             {"cue", "chd", "m3u", "pbp", "bin", "img", "iso", "ecm", "mds", "exe", "psexe"}},
-#if defined(__aarch64__)
-            {"ps2",
-             system_display_name("ps2"),
-             "PS2",
-             "armsx2",
-             "ARMSX2",
-             {"elf", "iso", "ciso", "chd", "cso", "zso", "bin", "mdf", "nrg", "dump", "gz", "img", "irx", "m3u"}},
-#else
-            {"ps2",
-             system_display_name("ps2"),
-             "PS2",
-             "pcee2",
-             "PCEE2",
-             {"iso", "chd", "cso", "zso", "gz", "bin", "cue", "mdf", "nrg", "m3u", "elf", "irx", "gs", "acgame"}},
-#endif
-            {"snes",
-             system_display_name("snes"),
-             "SNES",
-             "bsnes",
-             "bsnes",
-             {"sfc", "smc", "bs"},
-             true},
-            {"pce",
-             system_display_name("pce"),
-             "PCE",
-             "mednafen_pce",
-             "Mednafen PCE",
-             {"pce", "cue", "chd", "sgx", "ccd", "toc", "m3u"}},
-        };
-        std::sort(entries.begin(), entries.end(),
-                  [](const SystemInfo& a, const SystemInfo& b)
-                  {
-                      return SDL_strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
-                  });
-        // Keep the custom category last so Home can hide it when empty.
-        entries.push_back({"generic", "Others", "Others", "", "", {}});
-        return entries;
-    }();
-    return catalog;
-}
-int system_index(const std::string& id)
-{
-    for (std::size_t i = 0; i < systems().size(); ++i)
-    {
-        if (systems()[i].id == id)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
 static std::string lower(std::string s)
 {
     for (char& c : s)
@@ -123,24 +20,7 @@ static std::string lower(std::string s)
     }
     return s;
 }
-std::vector<int> identify_systems(const fs::path& path)
-{
-    auto extension = lower(path.extension().string());
-    if (!extension.empty())
-    {
-        extension.erase(0, 1);
-    }
-    std::vector<int> result;
-    for (std::size_t i = 0; i < systems().size(); ++i)
-    {
-        const auto& exts = systems()[i].extensions;
-        if (std::find(exts.begin(), exts.end(), extension) != exts.end())
-        {
-            result.push_back(static_cast<int>(i));
-        }
-    }
-    return result;
-}
+
 static fs::path bundled_core_path(const std::string& name)
 {
     const auto filename = name + "_libretro" + CABINET_CORE_SUFFIX;
