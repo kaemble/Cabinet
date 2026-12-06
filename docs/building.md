@@ -104,7 +104,7 @@ Packaging requires Python 3, the checkout at its recorded path, the build image,
 
 The AppImage bundles both executables in `usr/bin` and cores in `usr/share/cabinet/cores`. On launch it copies bundled system assets into `~/.local/share/cabinet/system/` only when that directory is empty.
 
-The `ArmadaOS` launcher also evaluates `/usr/libexec/armada/device-env` before starting Cabinet. If `ARMADA_SECONDARY_CONNECTOR` is nonempty, it exports `CABINET_DUAL_SCREEN=1`, enabling dual-screen runner launches on supported devices.
+The `ArmadaOS` launcher evaluates `/usr/libexec/armada/device-env` and exports `CABINET_ALLOW_FILESYSTEM=1` before starting Cabinet so runner launches skip Landlock sandboxing. If `ARMADA_SECONDARY_CONNECTOR` is nonempty, it also exports `CABINET_DUAL_SCREEN=1`, enabling dual-screen runner launches on supported devices.
 
 The target system supplies glibc, compiler runtimes, graphics and window-system libraries, GPU drivers, and SDL's dynamically loaded display and audio backends. The Debian 13 runtime baseline still applies.
 

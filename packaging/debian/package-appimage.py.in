@@ -34,6 +34,7 @@ ARMADA_ENV = r'''eval "$(/usr/libexec/armada/device-env)"
 if [ -n "${ARMADA_SECONDARY_CONNECTOR:-}" ]; then
     export CABINET_DUAL_SCREEN=1
 fi
+export CABINET_ALLOW_FILESYSTEM=1
 '''
 
 

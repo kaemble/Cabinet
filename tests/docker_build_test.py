@@ -113,19 +113,22 @@ class AppImageTest(unittest.TestCase):
             launch()
             self.assertEqual(list(system.iterdir()), [system / ".keep"])
 
-    def test_armada_launcher_enables_dual_screen_from_device_environment(self):
+    def test_armada_launcher_environment(self):
         with tempfile.TemporaryDirectory(prefix="cabinet armada ") as temporary:
             root = Path(temporary)
             (root / "usr/bin").mkdir(parents=True)
             (root / "usr/share/cabinet/cores/system").mkdir(parents=True)
             cabinet = root / "usr/bin/cabinet"
-            cabinet.write_text('#!/bin/sh\nprintf "%s\\n" "${CABINET_DUAL_SCREEN:-unset}" "${ARMADA_DEVICE_TEST:-unset}" "$@"\n')
+            cabinet.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "${CABINET_DUAL_SCREEN:-unset}" "${ARMADA_DEVICE_TEST:-unset}" '
+                '"${CABINET_ALLOW_FILESYSTEM:-unset}" "$@"\n')
             cabinet.chmod(0o755)
             helper = root / "device-env"
             helper.touch(mode=0o755)
             launcher = root / "AppRun"
             env = dict(os.environ, HOME=str(root / "home"))
             env.pop("CABINET_DUAL_SCREEN", None)
+            env.pop("CABINET_ALLOW_FILESYSTEM", None)
             env.pop("ARMADA_SECONDARY_CONNECTOR", None)
             env.pop("ARMADA_DEVICE_TEST", None)
             for preset in ("ArmadaOS", "aarch64", "x86_64"):
@@ -141,7 +144,8 @@ class AppImageTest(unittest.TestCase):
                     expected = "1" if preset == "ArmadaOS" and connector else "unset"
                     self.assertEqual(result[0], expected)
                     self.assertEqual(result[1], "device settings" if preset == "ArmadaOS" else "unset")
-                    self.assertEqual(result[2:], ["--data-dir", "profile with spaces"])
+                    self.assertEqual(result[2], "1" if preset == "ArmadaOS" else "unset")
+                    self.assertEqual(result[3:], ["--data-dir", "profile with spaces"])
 
     def test_packaging_uses_host_tool_and_target_runtime_architecture(self):
         with tempfile.TemporaryDirectory() as temporary, \
