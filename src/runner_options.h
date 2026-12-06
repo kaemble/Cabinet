@@ -36,7 +36,7 @@ struct RunnerOptions
     bool fast_forward = false;
     bool dual_screen = false; // Present the DS/3DS bottom screen in a separate window.
     int runahead_frames = 0;
-    bool force_runahead = false, runahead_stats = false;
+    bool force_runahead = false, runahead_stats = false, preemptive = false;
     bool multi_disc = false;
     int wii_controller = 0;
     int aspect_mode = aspect_ratio::Auto;

@@ -29,6 +29,9 @@ struct Session
     bool runahead_active = false, speculative = false, output_enabled = true;
     std::uint64_t serialization_quirks = 0;
     RunAheadInput runahead_input;
+    bool preempting = false, preemptive_pointer = false, invalidate_preemptive_history = false;
+    InputSnapshot previous_preemptive_input;
+    InputRouter::Pointer previous_preemptive_pointer;
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* texture = nullptr;

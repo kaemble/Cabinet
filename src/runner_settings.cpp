@@ -39,6 +39,7 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
     session.frontend.vsync = options.vsync;
     session.frontend.vrr = options.vrr;
     session.frontend.runahead_frames = options.runahead_frames;
+    session.frontend.preemptive = options.preemptive;
     session.frontend.swap_confirm_cancel = options.swap_confirm_cancel;
     try
     {
@@ -96,6 +97,7 @@ static void capture_live_preferences(const Frontend& ui, RunnerOptions& values)
     values.vsync = ui.vsync;
     values.vrr = ui.vrr;
     values.runahead_frames = ui.runahead_option_key.empty() ? ui.runahead_frames : 0;
+    values.preemptive = values.runahead_frames && ui.preemptive;
     values.swap_confirm_cancel = ui.swap_confirm_cancel;
     values.stick_shortcut = ui.stick_shortcut;
     values.home_shortcut = ui.home_shortcut;

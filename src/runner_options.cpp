@@ -155,7 +155,8 @@ RunnerOptions parse_runner_options(int argc, char** argv)
                                  arg == "--save-name" || arg == "--game-id" || arg == "--system" || arg == "--title" ||
                                  arg == "--screenshot" || arg == "--frames" || arg == "--volume" || arg == "--audio-latency" ||
                                  arg == "--window-size" || arg == "--scale" || arg == "--menu-shortcut" ||
-                                 arg == "--core-option" || arg == "--core-log-level";
+                                 arg == "--core-option" || arg == "--core-log-level" ||
+                                 arg == "--runahead-type" || arg == "--runahead-frames";
         if (!takes_value)
         {
             throw std::runtime_error("Unknown option: " + arg);
@@ -286,6 +287,18 @@ RunnerOptions parse_runner_options(int argc, char** argv)
         else if (arg == "--frames")
         {
             result.frames = number(value, 1, 10000000, arg);
+        }
+        else if (arg == "--runahead-type")
+        {
+            if (value != "single" && value != "preemptive")
+            {
+                throw std::runtime_error("--runahead-type must be single or preemptive");
+            }
+            result.preemptive = value == "preemptive";
+        }
+        else if (arg == "--runahead-frames")
+        {
+            result.runahead_frames = number(value, 1, 3, arg);
         }
         else if (arg == "--volume")
         {
@@ -427,9 +440,11 @@ Window, video, audio, and input:
   --vrr                  Pace presentation at content rate for an enabled VRR display.
   --timing-stats         Print timing/audio summaries every five seconds and on exit.
   --fast-forward         Run uncapped with audio muted; disables VSync and timing waits.
-  --force-runahead       Offer Run-ahead in Advanced for cores outside the supported list.
+  --force-runahead       Override core and save-state eligibility for Run-ahead and Preemptive Frames.
                          Requires a core that can save and restore state.
   --runahead-stats       Print frontend run-ahead timings every five seconds and on exit.
+  --runahead-type TYPE   single or preemptive. Defaults to the saved type or single.
+  --runahead-frames N    Use 1..3 run-ahead frames. Defaults to the saved count or off.
   --core-log-level LEVEL Core messages: debug, info, warn (default), error, off.
   --menu-shortcut MODE   start-select (default), l3-r3 or home. Esc always opens menu.
   --swap-confirm-cancel  Swap the gamepad buttons for menu confirm and cancel.

@@ -24,6 +24,7 @@ public:
         std::int16_t x = 0, y = 0;
         bool pressed = false, offscreen = true;
         bool drag = false, down = false;
+        bool operator==(const Pointer&) const = default;
     };
     const Pointer& pointer() const
     {

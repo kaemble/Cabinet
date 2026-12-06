@@ -113,9 +113,14 @@ static bool environment(unsigned command, void* data)
         case RETRO_ENVIRONMENT_SET_VARIABLE:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
         case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+            return true;
         case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
         case RETRO_ENVIRONMENT_SET_GEOMETRY:
-            return true;
+            if (!current->preempting || current->runahead.state_operation)
+            {
+                return true;
+            }
+            break;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             if (data)
             {
@@ -200,20 +205,26 @@ static bool environment(unsigned command, void* data)
         current->support_no_game = *static_cast<const bool*>(data);
         return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+    {
+        SDL_PixelFormat format;
         switch (*static_cast<retro_pixel_format*>(data))
         {
         case RETRO_PIXEL_FORMAT_0RGB1555:
-            current->format = SDL_PIXELFORMAT_XRGB1555;
-            return true;
+            format = SDL_PIXELFORMAT_XRGB1555;
+            break;
         case RETRO_PIXEL_FORMAT_RGB565:
-            current->format = SDL_PIXELFORMAT_RGB565;
-            return true;
+            format = SDL_PIXELFORMAT_RGB565;
+            break;
         case RETRO_PIXEL_FORMAT_XRGB8888:
-            current->format = SDL_PIXELFORMAT_XRGB8888;
-            return true;
+            format = SDL_PIXELFORMAT_XRGB8888;
+            break;
         default:
             return false;
         }
+        current->invalidate_preemptive_history |= current->preempting && current->format != format;
+        current->format = format;
+        return true;
+    }
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
         return true;
     case RETRO_ENVIRONMENT_GET_CAN_DUPE:
@@ -336,6 +347,7 @@ static bool environment(unsigned command, void* data)
         }
         try
         {
+            current->invalidate_preemptive_history |= current->preempting;
             current->frame_rate = av.timing.fps;
             if (current->hardware && current->hw_ready && !current->rebuilding_video &&
                 (current->hw_width != av.geometry.max_width || current->hw_height != av.geometry.max_height))
@@ -404,8 +416,10 @@ static bool environment(unsigned command, void* data)
         {
             return false;
         }
-        current->aspect = (geometry.aspect_ratio > 0) ? geometry.aspect_ratio
-                                                      : static_cast<float>(geometry.base_width) / geometry.base_height;
+        const float aspect = (geometry.aspect_ratio > 0) ? geometry.aspect_ratio
+                                                         : static_cast<float>(geometry.base_width) / geometry.base_height;
+        current->invalidate_preemptive_history |= current->preempting && current->aspect != aspect;
+        current->aspect = aspect;
         return true;
     }
     case RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT:
@@ -709,7 +723,7 @@ static void audio_sample(std::int16_t left, std::int16_t right)
 }
 static void input_poll()
 {
-    if (current->speculative || current->runahead.state_operation)
+    if (current->speculative || current->runahead.state_operation || current->preempting)
     {
         return;
     }
@@ -798,7 +812,7 @@ static void sample_pointer()
 
 static std::int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-    if (current->speculative || current->runahead.state_operation)
+    if ((current->speculative && !current->preempting) || current->runahead.state_operation)
     {
         return current->runahead_input.get(port, device, index, id);
     }
@@ -841,6 +855,7 @@ static void save_state(Session& s)
 
 static void load_state(Session& s, const fs::path& source = {})
 {
+    s.runahead.clear_history();
     s.async_audio.set_enabled(false);
     if (s.vulkan)
     {
@@ -1005,9 +1020,15 @@ static void run_core_frame(Session& session, bool core_has_run)
     const bool compatible = session.frontend.runahead_option_key.empty() &&
                             session.frontend.runahead_available &&
                             (session.force_runahead || !(session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_INCOMPLETE));
-    const unsigned ahead = compatible && !session.fast_forward && core_has_run && !session.disc_swap
+    const bool preemptive = session.frontend.preemptive && session.frontend.preemptive_available;
+    const unsigned ahead = (compatible && !session.fast_forward && core_has_run && !session.disc_swap &&
+                            (!session.frontend.preemptive || (preemptive && !session.async_audio.registered())))
                                ? session.frontend.runahead_frames : 0;
-    session.runahead_active = ahead != 0;
+    session.runahead_active = ahead && !preemptive;
+    if (!ahead || !preemptive)
+    {
+        session.notify_frame_time(SDL_GetTicksNS());
+    }
     if (ahead && session.async_audio.registered())
     {
         session.async_audio.set_enabled(false);
@@ -1023,12 +1044,13 @@ static void run_core_frame(Session& session, bool core_has_run)
             session.speculative = false;
             session.output_enabled = true;
             session.runahead_active = false;
+            session.preempting = false;
         }
     } restore_execution{session, session.format};
     try
     {
         const bool variable_size = session.serialization_quirks & RETRO_SERIALIZATION_QUIRK_CORE_VARIABLE_SIZE;
-        session.runahead.run(session.save_core(), ahead, variable_size, [&](bool output, bool speculative)
+        const auto execute = [&](bool output, bool speculative)
         {
             session.output_enabled = output;
             session.speculative = speculative;
@@ -1036,17 +1058,51 @@ static void run_core_frame(Session& session, bool core_has_run)
             {
                 session.vulkan->begin_frame();
             }
-            if (speculative && session.frame_time.callback)
+            if (!speculative && session.preempting)
+            {
+                session.notify_frame_time(SDL_GetTicksNS());
+            }
+            else if (speculative && session.frame_time.callback)
             {
                 const auto duration = static_cast<retro_usec_t>(std::llround(1000000.0 / session.frame_rate));
                 session.frame_time.callback(session.frame_time.reference > 0 ? session.frame_time.reference : duration);
             }
             session.audio.collect_samples([&] { session.runahead.run_core(session.core.api.run, output, speculative); });
-            if (!speculative)
+            if (!speculative || session.preempting)
             {
                 restore_execution.retained_format = session.format;
             }
-        });
+        };
+        if (ahead && preemptive)
+        {
+            const auto& input = session.frontend.input();
+            const bool options_changed = session.core_options.changed;
+            if (options_changed)
+            {
+                session.runahead.clear_history();
+            }
+            input_poll();
+            session.preempting = true;
+            session.invalidate_preemptive_history = false;
+            if (session.preemptive_pointer)
+            {
+                sample_pointer();
+            }
+            const bool input_changed = input != session.previous_preemptive_input ||
+                                       session.input.pointer() != session.previous_preemptive_pointer;
+            session.runahead.preempt(session.save_core(), ahead, variable_size, input_changed, execute);
+            session.previous_preemptive_input = input;
+            session.previous_preemptive_pointer = session.input.pointer();
+            session.preemptive_pointer |= session.pointer_sampled;
+            if (options_changed || session.invalidate_preemptive_history)
+            {
+                session.runahead.clear_history();
+            }
+        }
+        else
+        {
+            session.runahead.run(session.save_core(), ahead, variable_size, execute);
+        }
     }
     catch (const StateRecoveryError&)
     {
@@ -1056,11 +1112,20 @@ static void run_core_frame(Session& session, bool core_has_run)
         session.frontend.stop_rumble();
         throw;
     }
+    catch (...)
+    {
+        if (session.preempting && session.speculative)
+        {
+            session.saves.battery_ready = false;
+        }
+        throw;
+    }
     if (!session.runahead.error.empty())
     {
         session.frontend.notify(session.runahead.error);
         std::cerr << "Cabinet: " << session.runahead.error << '\n';
         session.frontend.runahead_frames = 0;
+        session.frontend.preemptive = false;
         session.runahead.error.clear();
     }
 }
@@ -1365,6 +1430,24 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     {
         session.frontend.runahead_available = false;
     }
+    session.frontend.preemptive_available = session.frontend.runahead_available &&
+                                           session.frontend.runahead_option_key.empty() &&
+                                           !session.hardware && !session.vulkan && !session.async_audio.registered();
+    if (options.runahead_frames && (options.explicit_flags.contains("--runahead-type") ||
+                                    options.explicit_flags.contains("--runahead-frames")))
+    {
+        if (options.preemptive && !session.frontend.preemptive_available)
+        {
+            throw std::runtime_error("Preemptive Frames requires an eligible software core with frame audio. "
+                                     "--force-runahead bypasses the core list and incomplete-state check.");
+        }
+        if (!options.preemptive &&
+            (!session.frontend.runahead_available || !session.frontend.runahead_option_key.empty()))
+        {
+            throw std::runtime_error("Single-instance run-ahead requires an eligible core with frontend run-ahead. "
+                                     "--force-runahead bypasses the core list and incomplete-state check.");
+        }
+    }
     session.frame_rate = av.timing.fps;
     RunnerDiagnostics diagnostics(options.timing_stats);
     if (options.runahead_stats)
@@ -1550,6 +1633,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 ui.vsync = base.vsync;
                 ui.vrr = base.vrr;
                 ui.runahead_frames = base.runahead_frames;
+                ui.preemptive = base.preemptive;
                 session.core_options.restore_values(base.core_options, ui);
                 ui.bindings.configure(input_system, application_config(options.data_dir) / "input",
                                       base.wii_controller);
@@ -1588,6 +1672,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             break;
         }
         const bool paused = session.frontend.paused();
+        if (paused)
+        {
+            session.runahead.clear_history();
+        }
         session.async_audio.set_enabled(session.core.loaded() && session.audio && !paused && !session.fast_forward);
         diagnostics.update_overlay(session.frontend.show_stats, paused, session.frontend.stats_text);
         const bool playing = session.frames > 0 && !paused;
@@ -1687,7 +1775,6 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 const double audio_before = session.audio.produced_ms();
                 const auto core_started =
                     diagnostics.begin_core(session.fast_forward, pacing.core_deadline(), pacing.core_period());
-                session.notify_frame_time(SDL_GetTicksNS());
                 run_core_frame(session, core_has_run);
                 if (!core_has_run && session.multi_disc)
                 {

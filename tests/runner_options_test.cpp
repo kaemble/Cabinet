@@ -44,6 +44,11 @@ int main() {
         require(!timing.runahead_stats && runahead_timing.runahead_stats && !runahead_timing.timing_stats &&
                     !runahead_timing.force_runahead && runahead_timing.runahead_frames == 0,
                 "Run-ahead timing flag did not parse independently of timing and run-ahead settings");
+        const auto preemptive = parse({"--core", "core.so", "--runahead-type", "preemptive", "--runahead-frames", "2"});
+        require(preemptive.preemptive && preemptive.runahead_frames == 2, "Preemptive Frames flag lost");
+        for (const char* count : {"0", "4", "-1", "two"})
+            rejects({"--core", "core.so", "--runahead-frames", count});
+        rejects({"--core", "core.so", "--runahead-type", "dual"});
         require(parse({"--rom", "game.gbc", "--core", "core.so", "--fast-forward"}).fast_forward,
                 "Uncapped fast-forward flag ignored");
         require(parse({"--rom", "game.iso", "--core", "core.so", "--game-id", "library-42"}).game_id == "library-42", "Stable game ID lost");
@@ -181,6 +186,7 @@ int main() {
         {
             SettingsSnapshot snapshot;
             snapshot.values.runahead_frames = ahead;
+            snapshot.values.preemptive = ahead == 3;
             settings_store::write_system(profile / "config", "gb", snapshot);
             RunnerOptions system;
             system.data_dir = profile.string();
@@ -191,6 +197,20 @@ int main() {
             settings_store::read_game(profile / "game/settings.conf", game);
             require(game.runahead_frames == ahead, "Game run-ahead setting did not roundtrip");
         }
+        auto frames_override = parse({"--rom", "game.gbc", "--core", "core.so", "--data-dir", profile.string(),
+                                      "--runahead-frames", "1"});
+        require(frames_override.preemptive && frames_override.runahead_frames == 1,
+                "Frame count override replaced the saved mode or lost to system settings");
+        settings_store::read_game(profile / "game/settings.conf", frames_override);
+        require(frames_override.preemptive && frames_override.runahead_frames == 1,
+                "Game settings overrode the explicit frame count");
+        auto type_override = parse({"--rom", "game.gbc", "--core", "core.so", "--data-dir", profile.string(),
+                                    "--runahead-type", "single"});
+        require(!type_override.preemptive && type_override.runahead_frames == 3,
+                "Mode override replaced the saved count or lost to system settings");
+        settings_store::read_game(profile / "game/settings.conf", type_override);
+        require(!type_override.preemptive && type_override.runahead_frames == 3,
+                "Game settings overrode the explicit run-ahead mode");
         for (const auto value : {"-1", "4", "999"})
         {
             std::ofstream invalid(profile / "game/settings.conf");

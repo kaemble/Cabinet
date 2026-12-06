@@ -817,8 +817,10 @@ std::vector<Frontend::SettingRow> Frontend::settings_rows() const
             const std::string value = runahead_frames
                                           ? std::to_string(runahead_frames) + (runahead_frames == 1 ? " frame" : " frames")
                                           : "off";
-            result.push_back({SettingAction::RunAhead, "Run-ahead: " + value,
-                              "Reduce input latency by running ahead up to three frames. Requires more processing power."});
+            const bool preempting = preemptive_available && preemptive;
+            result.push_back({SettingAction::RunAhead, (preempting ? "Preemptive Frames: " : "Run-ahead: ") + value,
+                              preempting ? "Replay recent frames when input changes."
+                                         : "Reduce input latency by running ahead up to three frames."});
         }
         for (int index : visible_core_choices())
         {
@@ -1141,7 +1143,11 @@ void Frontend::request_state(Action action)
 }
 void Frontend::cycle_runahead(int direction)
 {
-    runahead_frames = (runahead_frames + direction + 4) % 4;
+    const int choices = preemptive_available ? 7 : 4;
+    const int current = runahead_frames + ((preemptive_available && preemptive && runahead_frames) ? 3 : 0);
+    const int next = (current + direction + choices) % choices;
+    preemptive = next > 3;
+    runahead_frames = preemptive ? next - 3 : next;
     if (!runahead_option_key.empty())
     {
         pending_core_option = std::pair{runahead_option_key, runahead_values[runahead_frames]};

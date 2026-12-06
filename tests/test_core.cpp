@@ -93,6 +93,11 @@ unsigned retro_api_version() { return RETRO_API_VERSION; }
 void retro_init() {
     contentless = std::strcmp(option("cabinet_test_contentless"), "enabled") == 0;
     callback_audio = std::strcmp(option("cabinet_test_async_audio"), "enabled") == 0;
+    if (std::strcmp(option("cabinet_test_incomplete_state"), "enabled") == 0)
+    {
+        uint64_t quirks = RETRO_SERIALIZATION_QUIRK_INCOMPLETE;
+        environment(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks);
+    }
     unloaded = false;
     register_discs();
     environment(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &contentless);

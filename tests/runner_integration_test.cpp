@@ -144,6 +144,35 @@ static void runahead_settings(const fs::path& root, const std::string& core)
         wait_for([&] { return core_read().loads > before_override; }, "Run-ahead override did not expose a working menu option");
         quit_game();
     });
+    std::vector<std::string> flags{"--no-audio", "--runahead-type", "preemptive", "--runahead-frames", "2",
+                                   "--core-option", "cabinet_test_incomplete_state=enabled"};
+    bool needs_override = false;
+    try
+    {
+        run_game(options(root, core, flags));
+    }
+    catch (const std::runtime_error& error)
+    {
+        needs_override = std::string_view(error.what()).find("--force-runahead") != std::string_view::npos;
+    }
+    SDL_Quit();
+    require(needs_override, "Unlisted core accepted Preemptive Frames without the override");
+    flags.push_back("--force-runahead");
+    const auto before_preemptive = core_read();
+    run(options(root, core, flags), [&]
+    {
+        frames(8);
+        const auto after = core_read();
+        require(after.saves > before_preemptive.saves && after.loads == before_preemptive.loads,
+                "Forced Preemptive Frames did not checkpoint the unlisted core");
+        quit_game();
+    });
+    const auto before_single = core_read().loads;
+    run(options(root, core, {"--no-audio", "--force-runahead", "--runahead-type", "single"}), [&]
+    {
+        wait_for([&] { return core_read().loads > before_single; }, "Single-instance override lost the saved frame count");
+        quit_game();
+    });
 }
 
 static void idle_menu(const fs::path& root, const std::string& core) {

@@ -128,9 +128,13 @@ void settings_store::read_system(const std::string& system, RunnerOptions& resul
             {
                 result.aspect_mode = value;
             }
-            if (key == "runahead_frames" && value >= 0 && value <= 3)
+            if (key == "runahead_frames" && value >= 0 && value <= 3 && !supplied.contains("--runahead-frames"))
             {
                 result.runahead_frames = value;
+            }
+            if (key == "runahead_preemptive" && (value == 0 || value == 1) && !supplied.contains("--runahead-type"))
+            {
+                result.preemptive = value != 0;
             }
             if (key == "scaling" && value >= 0 && value <= 3 && !supplied.contains("--scale"))
             {
@@ -195,9 +199,15 @@ void settings_store::read_game(const fs::path& file, RunnerOptions& options)
             {
                 options.aspect_mode = value;
             }
-            if (key == "runahead_frames" && value >= 0 && value <= 3)
+            if (key == "runahead_frames" && value >= 0 && value <= 3 &&
+                !options.explicit_flags.contains("--runahead-frames"))
             {
                 options.runahead_frames = value;
+            }
+            if (key == "runahead_preemptive" && (value == 0 || value == 1) &&
+                !options.explicit_flags.contains("--runahead-type"))
+            {
+                options.preemptive = value != 0;
             }
             if (key == "wii_controller" && value >= 0 && value < wii_controller::count)
             {
@@ -243,6 +253,7 @@ static void write_advanced_config(std::ostream& out, const SettingsSnapshot& sna
     out << "vsync " << snapshot.values.vsync << "\nvrr " << snapshot.values.vrr << '\n';
     snapshot.values.shaders.write(out);
     out << "runahead_frames " << snapshot.values.runahead_frames << '\n';
+    out << "runahead_preemptive " << snapshot.values.preemptive << '\n';
     for (const auto& [key, value] : snapshot.core_options)
     {
         out << "core_option " << std::quoted(key) << ' ' << std::quoted(value) << '\n';

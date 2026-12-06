@@ -1,4 +1,5 @@
 #include "../src/runner.cpp"
+#include "virtual_gamepad.h"
 #include <cstring>
 
 static std::uint64_t value = 0;
@@ -71,11 +72,100 @@ static void check_input_replay(Session& session)
     session.runahead_active = false;
 }
 
+static void check_preemptive_frames()
+{
+    Session session;
+    current = &session;
+    value = runs = saves = loads = displayed = 0;
+    fail_load = fail_save = false;
+    session.frontend.runahead_available = session.frontend.preemptive_available = true;
+    session.frontend.preemptive = true;
+    session.frontend.runahead_frames = 2;
+    session.frontend.bindings.configure("nes", {});
+    SDL_AudioSpec format{SDL_AUDIO_S16, 2, 48000};
+    session.audio = AudioOutput(SDL_CreateAudioStream(&format, &format));
+    require(static_cast<bool>(session.audio), SDL_GetError());
+
+    session.core.api.serialize_size = []() -> std::size_t { return sizeof(value); };
+    session.core.api.serialize = [](void* data, std::size_t size)
+    {
+        require(current->runahead.state_operation && size == sizeof(value), "History checkpoint lost state context");
+        ++saves;
+        std::memcpy(data, &value, size);
+        return !fail_save;
+    };
+    session.core.api.unserialize = [](const void* data, std::size_t size)
+    {
+        ++loads;
+        std::memcpy(&value, data, size);
+        return !fail_load;
+    };
+    session.core.api.run = []
+    {
+        ++runs;
+        input_poll();
+        value += input_state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A) ? 10 : 1;
+        audio_sample(0, 0);
+        if (current->output_enabled)
+        {
+            ++displayed;
+        }
+    };
+
+    SDL_VirtualJoystickDesc desc{};
+    SDL_INIT_INTERFACE(&desc);
+    identify_virtual_gamepad(desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
+    const auto id = SDL_AttachVirtualJoystick(&desc);
+    require(id != 0, SDL_GetError());
+    auto* joystick = SDL_OpenJoystick(id);
+    require(joystick, SDL_GetError());
+    require(session.frontend.discover(), "Could not select virtual gamepad");
+    const auto step = [&](bool pressed)
+    {
+        require(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_EAST, pressed), SDL_GetError());
+        SDL_UpdateJoysticks();
+        session.frontend.update(true, SDL_GetTicks());
+        session.frontend.sample_gameplay(true);
+        run_core_frame(session, true);
+    };
+    const double audio_before = session.audio.produced_ms();
+    for (unsigned frame = 0; frame < 3; ++frame)
+    {
+        step(false);
+    }
+    require(value == 3 && runs == 3 && saves == 3 && loads == 0, "Steady input triggered history replay");
+    step(true);
+    require(value == 31 && runs == 6 && saves == 5 && loads == 1,
+            "Changed input did not replay two frames from the oldest state");
+    step(true);
+    require(value == 41 && runs == 7 && loads == 1, "Held input triggered another replay");
+    step(false);
+    require(value == 24 && runs == 10 && saves == 8 && loads == 2, "Release did not use the rebuilt ring");
+    require(displayed == 6 && std::abs(session.audio.produced_ms() - audio_before - 6000.0 / 44100) < .0001,
+            "Replay leaked audio or video");
+    session.runahead.clear_history();
+    step(true);
+    require(value == 34 && loads == 2, "Cleared history allowed rollback");
+    step(true);
+    fail_save = true;
+    step(false);
+    fail_save = false;
+    require(value == 27 && loads == 3 && !session.frontend.preemptive && session.frontend.runahead_frames == 0,
+            "Failed checkpoint interrupted replay or left the mode enabled");
+    SDL_CloseJoystick(joystick);
+    SDL_DetachVirtualJoystick(id);
+    current = nullptr;
+}
+
 int main()
 {
     try
     {
-        require(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO), SDL_GetError());
+        isolate_virtual_gamepads();
+        require(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD), SDL_GetError());
         {
             Session session;
             current = &session;
@@ -248,7 +338,7 @@ int main()
             require(rejected && !session.saves.battery_ready, "Failed rollback could persist speculative saves");
             require(!session.speculative && session.output_enabled, "Failed rollback leaked callback modes");
         }
-        current = nullptr;
+        check_preemptive_frames();
         for (const auto name : {"gambatte", "mgba", "fceumm", "mednafen_pce", "mednafen_saturn", "picodrive"})
         {
             require(deterministic_core(std::string(name) + "_libretro.so"), "Deterministic metadata missing");
@@ -274,6 +364,11 @@ int main()
         require(ui.page == Page::CoreOptions, "Run-ahead displaced More Core options incorrectly");
         press(ui, SDL_SCANCODE_ESCAPE);
         require(ui.page == Page::Advanced && ui.selected == 3, "Back lost the Advanced selection");
+        ui.preemptive_available = true;
+        ui.cycle_runahead(1);
+        require(ui.preemptive && ui.runahead_frames == 1, "Menu did not switch from run-ahead to Preemptive Frames");
+        ui.cycle_runahead(-1);
+        require(!ui.preemptive && ui.runahead_frames == 3, "Menu did not switch back to run-ahead");
         SDL_Quit();
         std::cout << "Run-ahead progression, callbacks, failures, eligibility and navigation passed\n";
         return 0;

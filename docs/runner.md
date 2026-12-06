@@ -44,14 +44,18 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--swap-confirm-cancel` | Swap menu confirm/back buttons. |
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
 | `--fast-forward` | Run uncapped with muted audio; disables VSync and pacing waits. |
-| `--force-runahead` | Offer Run-ahead in **Configuration → Advanced** for cores outside the supported list. |
+| `--force-runahead` | Override the core list and incomplete-state check for Run-ahead and Preemptive Frames. |
 | `--runahead-stats` | Print frontend run-ahead timings to standard output every five seconds and on exit. |
+| `--runahead-type single\|preemptive` | Choose the frontend run-ahead mode. Defaults to the saved mode or `single`. |
+| `--runahead-frames 1..3` | Set the frame count. Defaults to the saved count or Off. |
 
 Explicit command-line settings override saved preferences. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
 
-With `--force-runahead`, the frame count still comes from your saved settings and defaults to Off. The runner can use software, OpenGL, or Vulkan rendering and requires working save and restore callbacks. Results depend on the core's save-state accuracy.
+For example, add `--runahead-type preemptive --runahead-frames 2` to use two preemptive frames. Add `--force-runahead` to try an unlisted core. Single-instance run-ahead can use software, OpenGL, or Vulkan rendering. Preemptive Frames uses software rendering and frame-based audio. Both modes require working save and restore callbacks.
 
 With `--runahead-stats`, each `[runahead]` summary shows the last and largest snapshot sizes in bytes, plus call counts and average and maximum elapsed milliseconds for `retro_serialize_size()`, `retro_serialize()`, `retro_unserialize()`, and `retro_run()` on retained and speculative frames. Speculative times are per core call. This flag works independently of `--timing-stats` and reports only frontend run-ahead activity. Enable Run-ahead in **Configuration → Advanced** to collect samples.
+
+On supported software cores, continue cycling the Run-ahead setting in **Configuration → Advanced** to reach Preemptive Frames. It keeps up to three recent states and replays those frames with the latest input after a change, muting replay audio and video. With steady input it saves one state and runs one frame per step. The two modes are mutually exclusive. With `--runahead-stats`, `[preemptive]` reports show replay calls instead of speculative calls.
 
 For a multi-disc game, pass the core's playlist as content with `--rom "/games/My Game.m3u" --multi-disc`. When the game requests another disc, open the in-game menu, choose **Select Disc**, and select the requested disc. The runner resumes the same session and closes the virtual tray after the game has had time to see it open.
 

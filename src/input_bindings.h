@@ -20,6 +20,7 @@ struct InputSnapshot
     std::array<std::int16_t, 16> buttons{};
     std::array<std::int16_t, 16> pressure{};
     std::array<std::int16_t, 4> axes{};
+    bool operator==(const InputSnapshot&) const = default;
     std::int16_t state(unsigned port, unsigned device, unsigned index, unsigned id) const;
 };
 class InputBindings
