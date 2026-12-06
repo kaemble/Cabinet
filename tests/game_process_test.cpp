@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
         TestDirectory directory("cabinet-process");
         require(SDL_Init(0), SDL_GetError());
         require(std::filesystem::equivalent(sibling_runner(), argv[1]), "Default runner must resolve beside the home executable");
-        Game game{42, argv[2], "Test game", "gb", bundled_core(systems()[0]).string()};
+        Game game{42, argv[2], "Test game", "gb", bundled_core(systems().at(system_index("gb"))).string()};
         game.save_id = "TESTGAMEGB00000000000000";
         game.save_name = "Test game";
         std::ostringstream diagnostics;

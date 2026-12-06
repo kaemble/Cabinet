@@ -23,6 +23,54 @@ static void press(Frontend& ui, SDL_Scancode scancode)
     ui.event(event);
 }
 
+static void check_input_replay(Session& session)
+{
+    const unsigned custom_joypad = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0);
+    const unsigned button = RETRO_DEVICE_ID_JOYPAD_A;
+    const struct Query
+    {
+        unsigned device, index, id;
+        std::int16_t value;
+    } queries[]{
+        {RETRO_DEVICE_JOYPAD, 0, button, 32767},
+        {RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK, 1 << button},
+        {RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, -3000},
+        {RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, 6000},
+        {RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, button, 9000},
+    };
+    InputSnapshot input;
+    input.buttons[button] = queries[0].value;
+    input.axes[0] = queries[2].value;
+    input.axes[3] = queries[3].value;
+    input.pressure[button] = queries[4].value;
+    session.input.begin_poll(input);
+    session.runahead_active = true;
+    session.runahead_input.next_frame();
+    for (const auto& query : queries)
+    {
+        require(input_state(0, query.device, query.index, query.id) == query.value, "Retained input changed");
+    }
+    session.speculative = true;
+    require(input_state(0, custom_joypad, 0, button) == 0, "Custom device aliased cached joypad input");
+    session.speculative = false;
+    require(input_state(0, custom_joypad, 0, button) == queries[0].value, "Retained custom input changed");
+    session.input.begin_poll({});
+    session.speculative = true;
+    for (const auto& query : queries)
+    {
+        require(input_state(0, query.device, query.index, query.id) == query.value, "Speculative input was resampled");
+    }
+    require(input_state(0, custom_joypad, 0, button) == queries[0].value, "Custom input was not replayed");
+    session.runahead_input.next_frame();
+    for (const auto& query : queries)
+    {
+        require(input_state(0, query.device, query.index, query.id) == 0, "Stale input escaped into a new frame");
+    }
+    require(input_state(0, custom_joypad, 0, button) == 0, "Stale custom input escaped into a new frame");
+    session.speculative = false;
+    session.runahead_active = false;
+}
+
 int main()
 {
     try
@@ -31,6 +79,7 @@ int main()
         {
             Session session;
             current = &session;
+            check_input_replay(session);
             session.window = SDL_CreateWindow("Run-ahead test", 64, 64, SDL_WINDOW_HIDDEN);
             require(session.window, SDL_GetError());
             session.renderer = SDL_CreateRenderer(session.window, nullptr);

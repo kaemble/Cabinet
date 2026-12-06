@@ -17,6 +17,60 @@ bool deterministic_core(const std::filesystem::path& core)
     return false;
 }
 
+template<class Ports>
+auto RunAheadInput::dense_slot(Ports& ports, unsigned port, unsigned device, unsigned index, unsigned id)
+    -> decltype(&ports.front().mask)
+{
+    if (port >= ports.size())
+    {
+        return nullptr;
+    }
+    auto& input = ports[port];
+    if (device == RETRO_DEVICE_JOYPAD && index == 0)
+    {
+        if (id < input.buttons.size())
+        {
+            return &input.buttons[id];
+        }
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK)
+        {
+            return &input.mask;
+        }
+    }
+    if (device == RETRO_DEVICE_ANALOG)
+    {
+        if (index < input.sticks.size() && id < input.sticks[index].size())
+        {
+            return &input.sticks[index][id];
+        }
+        if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON && id < input.pressure.size())
+        {
+            return &input.pressure[id];
+        }
+    }
+    return nullptr;
+}
+
+std::int16_t RunAheadInput::get(unsigned port, unsigned device, unsigned index, unsigned id) const
+{
+    if (const auto* entry = dense_slot(ports, port, device, index, id))
+    {
+        return entry->frame == frame ? entry->value : 0;
+    }
+    const auto found = other.find(Key{port, device, index, id});
+    return found != other.end() && found->second.frame == frame ? found->second.value : 0;
+}
+
+void RunAheadInput::set(unsigned port, unsigned device, unsigned index, unsigned id, std::int16_t value)
+{
+    if (auto* entry = dense_slot(ports, port, device, index, id))
+    {
+        *entry = {frame, value};
+        return;
+    }
+    other[Key{port, device, index, id}] = {frame, value};
+}
+
 template<class Operation>
 auto RunAhead::measure(TimingSample TimingWindow::*sample, Operation operation)
 {

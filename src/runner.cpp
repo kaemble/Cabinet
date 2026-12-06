@@ -9,7 +9,6 @@
 #include "runner_options.h"
 #include "app_paths.h"
 #include "save_storage.h"
-#include <tuple>
 #include "runner_pacing.h"
 #include "runner_diagnostics.h"
 #include "dual_screen.h"
@@ -799,12 +798,9 @@ static void sample_pointer()
 
 static std::int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-    const auto key = std::tuple{port, device, index, id};
     if (current->speculative || current->runahead.state_operation)
     {
-        const auto found = current->runahead_input.find(key);
-        return found == current->runahead_input.end() || found->second.first != current->runahead_input_frame
-                   ? 0 : found->second.second;
+        return current->runahead_input.get(port, device, index, id);
     }
     if (device == RETRO_DEVICE_POINTER && port == 0 && index == 0 && !current->pointer_sampled)
     {
@@ -827,7 +823,7 @@ static std::int16_t input_state(unsigned port, unsigned device, unsigned index, 
     }
     if (current->runahead_active)
     {
-        current->runahead_input[key] = {current->runahead_input_frame, value};
+        current->runahead_input.set(port, device, index, id, value);
     }
     return value;
 }
@@ -1016,7 +1012,7 @@ static void run_core_frame(Session& session, bool core_has_run)
     {
         session.async_audio.set_enabled(false);
     }
-    ++session.runahead_input_frame;
+    session.runahead_input.next_frame();
     struct RestoreExecution
     {
         Session& session;

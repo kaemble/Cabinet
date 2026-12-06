@@ -17,9 +17,7 @@
 #endif
 #include <cmath>
 #include <cstdint>
-#include <map>
 #include <memory>
-#include <tuple>
 #include <utility>
 
 // One session per process. All core calls and video callbacks run on the main
@@ -30,9 +28,7 @@ struct Session
     RunAhead runahead;
     bool runahead_active = false, speculative = false, output_enabled = true;
     std::uint64_t serialization_quirks = 0;
-    std::uint64_t runahead_input_frame = 0;
-    std::map<std::tuple<unsigned, unsigned, unsigned, unsigned>,
-             std::pair<std::uint64_t, std::int16_t>> runahead_input;
+    RunAheadInput runahead_input;
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* texture = nullptr;
