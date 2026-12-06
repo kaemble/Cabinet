@@ -6,6 +6,7 @@
 #include "shader_settings.h"
 #include <SDL3/SDL.h>
 #include <array>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -165,6 +166,7 @@ public:
     bool fast_forward = false; // Command-line request.
     bool fast_forward_held = false;
     bool can_save = false, has_save = false;
+    std::function<bool()> find_state_slot;
 
 private:
     // Compare visible content rather than invalidating on every input event:

@@ -30,6 +30,37 @@ int main() {
         TestDirectory directory("cabinet-state-failures");
         require(SDL_Init(0), SDL_GetError());
         {
+            const auto binary = directory.path / "fixture_libretro.so";
+            const auto state_directory = directory.path / "deferred";
+            std::ofstream(binary) << "hello";
+            SaveManager saves;
+            saves.metadata = {{"game_id", "deferred"}};
+            saves.open_core_binary(binary);
+            saves.verify_core_binary();
+            saves.set_state_directory(state_directory);
+            require(saves.state_path.empty() && !fs::exists(state_directory), "State setup resolved the slot eagerly");
+
+            const auto replacement = directory.path / "replacement.so";
+            std::ofstream(replacement) << "different build";
+            fs::rename(replacement, binary);
+            const auto expected = state_directory / "fixture_libretro" / "a430d84680aabd0b.state";
+            require(!saves.has_state() && saves.state_path == expected && !fs::exists(state_directory),
+                    "First state lookup did not fingerprint the original binary or wrote to disk");
+            const SaveCore core{nullptr, nullptr, state_size, serialize, unserialize};
+            value = 42;
+            saves.save_state(core);
+            require(save_storage::read(expected.string() + ".txt").at("core_hash") == expected.stem() &&
+                    save_storage::read(state_directory / "cabinet-game.txt").at("core_hash") == expected.stem(),
+                    "State metadata did not record the original fingerprint");
+
+            SaveManager other;
+            other.open_core_binary(binary);
+            other.state_path = directory.path / "explicit.state";
+            value = 99;
+            rejects([&] { other.load_state(core, expected); }, "different core binary");
+            require(value == 99 && !fs::exists(other.state_path), "Explicit load changed progress or wrote a slot");
+        }
+        {
             Session s;
             s.saves.directory = directory.path.string();
             s.core.api.serialize_size = state_size; s.core.api.serialize = serialize; s.core.api.unserialize = unserialize;

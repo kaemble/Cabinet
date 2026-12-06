@@ -42,26 +42,27 @@ static std::string fingerprint(std::string_view bytes)
     return result.hex();
 }
 
-static std::string file_fingerprint(const fs::path& path)
+std::string file_fingerprint(std::FILE* file, const fs::path& path)
 {
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
+    if (std::fseek(file, 0, SEEK_SET) != 0)
     {
-        throw std::runtime_error("Cannot open file: " + path.string());
-    }
-    if (file.peek() == std::ifstream::traits_type::eof())
-    {
-        throw std::runtime_error("File is empty or unreadable: " + path.string());
+        throw std::runtime_error("Cannot seek in file: " + path.string());
     }
     Fingerprint result;
     std::array<char, 64 * 1024> buffer;
-    while (file.read(buffer.data(), buffer.size()) || file.gcount())
+    std::size_t total = 0;
+    while (const auto count = std::fread(buffer.data(), 1, buffer.size(), file))
     {
-        result.update({buffer.data(), static_cast<std::size_t>(file.gcount())});
+        result.update({buffer.data(), count});
+        total += count;
     }
-    if (file.bad() || !file.eof())
+    if (std::ferror(file))
     {
         throw std::runtime_error("Cannot read file: " + path.string());
+    }
+    if (!total)
+    {
+        throw std::runtime_error("File is empty: " + path.string());
     }
     return result.hex();
 }
@@ -136,7 +137,6 @@ GameFiles prepare_game_files(SaveManager& saves, const RunnerOptions& options, c
     {
         save_storage::relocate_native_saves(files.save_directory, old_metadata.at("rom_stem"), rom_stem, files.core_name);
     }
-    files.core_hash = file_fingerprint(core_path);
     saves.metadata = {{"format", "1"},
                       {"game_id", game_id},
                       {"system", input_system},
@@ -145,9 +145,7 @@ GameFiles prepare_game_files(SaveManager& saves, const RunnerOptions& options, c
                       {"rom_stem", rom_stem},
                       {"core", files.core_name},
                       {"core_name", info.library_name ? info.library_name : ""},
-                      {"core_version", info.library_version ? info.library_version : ""},
-                      {"core_hash", files.core_hash},
-                      {"core_hash_algorithm", "fnv1a64"}};
+                      {"core_version", info.library_version ? info.library_version : ""}};
     if (!contentless && !info.need_fullpath)
     {
         saves.metadata["rom_hash"] = options.game_id.empty() ? game_id : fingerprint(content);

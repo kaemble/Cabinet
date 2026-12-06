@@ -1127,8 +1127,22 @@ void Frontend::request_state(Action action)
     if (!can_save)
     {
         notify("This core does not support save states");
+        return;
     }
-    else if (action == Action::Load && !has_save)
+    if (find_state_slot)
+    {
+        try
+        {
+            has_save = find_state_slot();
+            find_state_slot = {};
+        }
+        catch (const std::exception& error)
+        {
+            notify(error.what());
+            return;
+        }
+    }
+    if (action == Action::Load && !has_save)
     {
         notify("No saved state for this game and core");
     }
@@ -1953,7 +1967,7 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
             {
                 description = "This core does not support save states";
             }
-            if (selected == 2 && !has_save)
+            if (selected == 2 && !has_save && !find_state_slot)
             {
                 description = "No saved state for this game and core";
             }

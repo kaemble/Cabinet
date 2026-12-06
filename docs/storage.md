@@ -35,7 +35,7 @@ Core-managed files retain their native structure, such as Flycast VMU files. Fly
 
 Home passes `--game-id ID --save-name NAME` to the runner. Standalone launches can supply the same values. Without `--save-name`, the ID names the folder. Without `--game-id`, identity falls back to a content hash or canonical-path hash under `Generic`, even with `--system`; moving path-identified content changes that identity.
 
-Plain-text manifests record game identity, title, content basename, system, core version, and the core's FNV-1a compatibility fingerprint. State sidecars also record timestamps.
+Plain-text manifests record game identity, title, content basename, system, and core version. State manifests and sidecars include the core's FNV-1a compatibility fingerprint, and sidecars also record timestamps.
 
 ## Persistence and recovery
 
@@ -43,6 +43,6 @@ Battery RAM and RTC load at startup and save on change every ten seconds and on 
 
 Cabinet retains one previous complete version with a `.bak` suffix, including state metadata. Load a backup state with `--load-state FILE`; to restore battery/RTC data, close the runner and copy the backup over the live file. Files written directly by cores are managed by those cores.
 
-There is one default state slot per game and core binary, with payloads up to 512 MiB. Changing the core binary selects a separate slot. An explicit state load rejects a conflicting fingerprint when metadata is present. Preserve the matching ROM and core binary for important states; matching version labels do not guarantee compatibility across builds or architectures. Battery-save compatibility between cores also varies.
+There is one default state slot per game and core binary, with payloads up to 512 MiB. The runner fingerprints the core when it first needs to resolve or use a state slot, and a default save creates the state manifest. Changing the core binary selects a separate slot. An explicit state load rejects a conflicting fingerprint when metadata is present. Preserve the matching ROM and core binary for important states; matching version labels do not guarantee compatibility across builds or architectures. Battery-save compatibility between cores also varies.
 
 Home stores total active playtime in the library and supplies it to the runner. The runner checkpoints it in `cabinet-game.txt` every 15 seconds and on exit when changed. Paused time is excluded; a crash can lose time since the last checkpoint.

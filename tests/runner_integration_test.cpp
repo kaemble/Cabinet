@@ -701,6 +701,7 @@ static void confirmations(const fs::path& root, const std::string& core, TestCor
     observe(observe_confirmation);
     run(options(root, core, {"--no-audio"}), [&] {
         require(observed_confirmation == 1, "Confirmation did not default on in the runner");
+        require(!fs::exists(root / "states"), "State directory was created before the first state action");
         press(SDL_SCANCODE_F5);
         wait_for([&] { return !saved_state(root).empty(); }, "Default confirmation blocked the first save");
         frames(); toggle_confirmation(); frames();
@@ -733,7 +734,9 @@ static void confirmations(const fs::path& root, const std::string& core, TestCor
         read_text(game).find("confirm_save_states") == std::string::npos, "Game configuration captured a global Interface preference");
     std::ofstream(game, std::ios::app) << "confirm_save_states 0\n";
     observed_confirmation = -1;
-    run(options(root, core, {"--no-audio"}), [&] {
+    const auto loads = core_read().loads;
+    run(options(root, core, {"--no-audio", "--load-state", saved_state(root).string()}), [&] {
+        require(core_read().loads == loads + 1, "Startup state did not load with deferred fingerprinting");
         require(observed_confirmation == 1, "Game config overrode the global confirmation preference"); quit_game();
     });
     observe(nullptr);

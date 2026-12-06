@@ -102,7 +102,9 @@ static void tests() {
             {
                 Frontend ui;
                 require(ui.confirm_save_states, "State confirmations must default to enabled");
-                ui.confirm_save_states = confirmations; ui.can_save = true; ui.has_save = existing;
+                ui.confirm_save_states = confirmations; ui.can_save = true;
+                int lookups = 0;
+                ui.find_state_slot = [&] { ++lookups; return existing; };
                 if (source == 2) {
                     require(ui.discover(), "Confirmation pad not discovered");
                     ui.hotkeys.assign(load ? 1 : 0, false, button + 1);
@@ -118,6 +120,7 @@ static void tests() {
                     if (source == 2) { SDL_SetJoystickVirtualButton(joystick, button, true); SDL_UpdateJoysticks(); SDL_UpdateGamepads(); ui.update(true, SDL_GetTicks()); ui.sample_gameplay(true); }
                 };
                 release(); trigger();
+                require(lookups == 1, "First state action did not resolve the slot");
                 const auto original_page = source == 0 ? Page::Main : Page::Game;
                 if (confirmations && existing) {
                     require(ui.page == Page::Confirm && ui.selected == 0 && ui.take_action() == Action::None,
@@ -132,6 +135,7 @@ static void tests() {
                     require(ui.take_action() == action && ui.page == original_page, "Disabled confirmation or first save unexpectedly prompted");
                 }
                 release();
+                require(lookups == 1, "Resolved state slot was looked up again");
             }
             if (joystick) SDL_CloseJoystick(joystick);
             if (id) SDL_DetachVirtualJoystick(id);

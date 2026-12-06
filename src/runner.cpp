@@ -1175,7 +1175,9 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     const auto data_dir = application_data(options.data_dir);
     session.system_dir = (options.system_dir.empty() ? data_dir / "system" : fs::absolute(options.system_dir)).string();
     session.saves.directory = (options.save_dir.empty() ? data_dir / "saves" : fs::absolute(options.save_dir)).string();
+    session.saves.open_core_binary(core_path);
     session.core.open(core_path.c_str());
+    session.saves.verify_core_binary();
     retro_system_info info{};
     session.core.api.get_system_info(&info);
     session.force_runahead = options.force_runahead;
@@ -1203,8 +1205,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     const auto state_directory = state_dir / files.storage_system / files.save_name;
     if (options.state_file.empty())
     {
-        session.saves.state_path = state_directory / files.core_name / (files.core_hash + ".state");
-        save_storage::write(state_directory / "cabinet-game.txt", session.saves.metadata);
+        session.saves.set_state_directory(state_directory);
+        session.frontend.find_state_slot = [&session] { return session.saves.has_state(); };
     }
     else
     {
@@ -1254,7 +1256,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     const auto battery_name = options.save_name.empty() ? files.core_name : files.save_name;
     session.saves.battery_path = files.save_directory / battery_name;
     session.saves.battery(session.save_core(), true);
-    session.frontend.has_save = fs::exists(session.saves.state_path);
+    if (!options.state_file.empty())
+    {
+        session.frontend.has_save = fs::exists(session.saves.state_path);
+    }
     if (!session.callback_error.empty())
     {
         throw std::runtime_error(session.callback_error);

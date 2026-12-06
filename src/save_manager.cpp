@@ -1,4 +1,5 @@
 #include "save_manager.h"
+#include "runner_game_files.h"
 #include <cstddef>
 #include <array>
 #include <cstring>
@@ -7,6 +8,67 @@
 #include <algorithm>
 
 namespace fs = std::filesystem;
+
+void SaveManager::open_core_binary(const fs::path& path)
+{
+    core_path = path;
+    core_file.reset(std::fopen(path.c_str(), "rbe"));
+    if (!core_file || fstat(fileno(core_file.get()), &core_file_status) != 0)
+    {
+        throw std::runtime_error("Cannot open core for save-state fingerprinting: " + path.string());
+    }
+}
+
+static bool same_core_binary(const struct stat& a, const struct stat& b)
+{
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
+           a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec;
+}
+
+void SaveManager::verify_core_binary() const
+{
+    struct stat status{};
+    if (stat(core_path.c_str(), &status) != 0 || !same_core_binary(status, core_file_status))
+    {
+        throw std::runtime_error("Core binary changed while loading: " + core_path.string());
+    }
+}
+
+void SaveManager::set_state_directory(fs::path path)
+{
+    state_directory = std::move(path);
+}
+
+void SaveManager::resolve_state_slot()
+{
+    if (!core_file)
+    {
+        return;
+    }
+    auto verify_file = [&]
+    {
+        struct stat status{};
+        if (fstat(fileno(core_file.get()), &status) != 0 || !same_core_binary(status, core_file_status))
+        {
+            throw std::runtime_error("Core binary changed during this session. Restart the game to use save states.");
+        }
+    };
+    verify_file();
+    auto hash = file_fingerprint(core_file.get(), core_path);
+    verify_file();
+    if (!state_directory.empty())
+    {
+        state_path = state_directory / core_path.stem() / (hash + ".state");
+    }
+    core_hash = std::move(hash);
+    core_file.reset();
+}
+
+bool SaveManager::has_state()
+{
+    resolve_state_slot();
+    return fs::exists(state_path);
+}
 
 void SaveManager::write_playtime()
 {
@@ -116,7 +178,19 @@ std::vector<char> SaveManager::capture_state(const SaveCore& core) const
 }
 void SaveManager::save_state(const SaveCore& core)
 {
+    resolve_state_slot();
     auto data = capture_state(core);
+    auto state_metadata = metadata;
+    if (!core_hash.empty())
+    {
+        state_metadata["core_hash"] = core_hash;
+        state_metadata["core_hash_algorithm"] = "fnv1a64";
+    }
+    if (!state_directory.empty() && !state_manifest_written)
+    {
+        save_storage::write(state_directory / "cabinet-game.txt", state_metadata);
+        state_manifest_written = true;
+    }
     fs::create_directories(state_path.parent_path());
     fs::path temporary = state_path;
     temporary += ".tmp";
@@ -142,16 +216,16 @@ void SaveManager::save_state(const SaveCore& core)
         fs::remove(temporary, ignored);
         throw;
     }
-    if (!metadata.empty())
+    if (!state_metadata.empty())
     {
-        auto state_metadata = metadata;
         state_metadata["kind"] = "save-state";
         state_metadata["timestamp"] = std::to_string(std::time(nullptr));
         save_storage::write(state_path.string() + ".txt", state_metadata);
     }
 }
-void SaveManager::load_state(const SaveCore& core, const fs::path& source) const
+void SaveManager::load_state(const SaveCore& core, const fs::path& source)
 {
+    resolve_state_slot();
     const auto path = source.empty() ? state_path : source;
     auto sidecar = fs::path(path.string() + ".txt");
     if (path.extension() == ".bak" && !fs::exists(sidecar))
@@ -161,12 +235,13 @@ void SaveManager::load_state(const SaveCore& core, const fs::path& source) const
         sidecar = original.string() + ".txt.bak";
     }
     const auto state_metadata = save_storage::read(sidecar);
-    if (state_metadata.contains("core_hash") && metadata.contains("core_hash") &&
-        state_metadata.at("core_hash") != metadata.at("core_hash"))
+    const auto stored_hash = metadata.find("core_hash");
+    const auto& hash = core_hash.empty() && stored_hash != metadata.end() ? stored_hash->second : core_hash;
+    if (!hash.empty() && state_metadata.contains("core_hash") && state_metadata.at("core_hash") != hash)
     {
         throw std::runtime_error("Save state belongs to a different core binary");
     }
-    std::ifstream file(source.empty() ? state_path : source, std::ios::binary | std::ios::ate);
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
     {
         throw std::runtime_error("Save state not found");
