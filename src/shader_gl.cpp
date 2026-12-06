@@ -1,5 +1,6 @@
 #include "shader_pass.h"
 #include "shader_programs.h"
+#include "effect_vertex_shaders.h"
 #include <SDL3/SDL_opengl.h>
 #include <array>
 #include <stdexcept>
@@ -192,7 +193,7 @@ struct GlPass : ShaderPass
             return;
         }
         const auto& code = shaders::program(effect).stages[stage];
-        const auto vertex = compile(GL_VERTEX_SHADER, code.gl_vertex);
+        const auto vertex = compile(GL_VERTEX_SHADER, shaders::fullscreen_gl_vertex);
         GLuint fragment = 0;
         try
         {

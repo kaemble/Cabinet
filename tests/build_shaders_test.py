@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("build_shaders", ROOT / "tools/build_shaders.py")
@@ -38,7 +39,7 @@ class ShaderMetadataTest(unittest.TestCase):
         self.assertIn('Effect::EditedShader, "edited_shader"', definition)
         self.assertIn(json.dumps(metadata["name"]), definition)
         self.assertIn('"Exposure", "Add or subtract brightness", -50, 50, 10, 20, 0.1f', definition)
-        _, fragment, _, gl_fragment = build.sources(metadata, body)
+        fragment, gl_fragment = build.fragment_sources(metadata, body)
         self.assertIn("edited_color(input_color_space(texture(", fragment)
         self.assertIn("edited_color(texture2D(", gl_fragment)
 
@@ -50,7 +51,7 @@ class ShaderMetadataTest(unittest.TestCase):
                 metadata, body = build.parse_shader(source(metadata, self.body))
                 vectors = (count + 3) // 4
                 self.assertIn(f"std::array<Parameter, {count}>", build.definition([metadata]))
-                _, fragment, _, gl_fragment = build.sources(metadata, body)
+                fragment, gl_fragment = build.fragment_sources(metadata, body)
                 for code in (fragment, gl_fragment):
                     self.assertIn(f"vec4 values[{vectors}]", code)
                     self.assertIn(f"values[{(count - 1) // 4}].{'xyzw'[(count - 1) % 4]}", code)
@@ -89,14 +90,33 @@ class ShaderMetadataTest(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in metadata], ["cas", "chromatic_aberration", "color_correction", "crt_geom", "film_noise", "smaa", "vignette", "auto_hdr", "perceptual_hdr"])
 
     def test_generated_gl_matches_shaders(self):
+        vertex = (generated_dir / "effect_vertex_shaders.h").read_text()
+        self.assertIn(f'fullscreen_gl_vertex = R"shader({build.GL_VERTEX})shader";', vertex)
         for metadata, body in build.load_catalog(ROOT):
             shader_id = metadata["id"]
             embedded = (generated_dir / f"{shader_id}_shaders.h").read_text()
+            self.assertNotIn("_gl_vertex", embedded)
             for stage in range(len(build.pass_entries(metadata))):
-                _, _, vertex, fragment = build.sources(metadata, body, stage)
+                _, fragment = build.fragment_sources(metadata, body, stage)
                 symbol = f"{shader_id}_{stage}"
-                for name, code in (("vertex", vertex), ("fragment", fragment)):
-                    self.assertTrue(f'{symbol}_gl_{name} = R"shader({code})shader";' in embedded, f"Generated {symbol} {name} is stale")
+                self.assertIn(f'{symbol}_gl_fragment = R"shader({fragment})shader";', embedded,
+                              f"Generated {symbol} fragment is stale")
+
+    def test_effects_compile_one_vertex_shader(self):
+        catalog = build.load_catalog(ROOT)
+        with patch.object(build, "spirv_array", return_value="") as compile_shader:
+            build.effect_headers(ROOT, "compiler")
+        stages = [call.args[3] for call in compile_shader.call_args_list]
+        self.assertEqual(stages.count("vert"), 1)
+        self.assertEqual(stages.count("frag"), sum(len(build.pass_entries(metadata)) for metadata, _ in catalog))
+
+    def test_internal_shader_groups_are_independent(self):
+        with patch.object(build, "spirv_array", return_value="") as compile_shader:
+            self.assertEqual(set(build.internal_headers(ROOT, "compiler", "internal")), {"vulkan_snapshot_shader.h"})
+            self.assertEqual([call.args[3] for call in compile_shader.call_args_list], ["comp"])
+            compile_shader.reset_mock()
+            self.assertEqual(set(build.internal_headers(ROOT, "compiler", "armada")), {"armada_display_shaders.h"})
+            self.assertEqual([call.args[3] for call in compile_shader.call_args_list], ["vert", "frag"])
 
     def test_smaa_passes_and_embedded_lookup_tables(self):
         metadata, body = build.parse_shader((ROOT / "assets/shaders/effects/smaa.glsl").read_text())
@@ -110,7 +130,7 @@ class ShaderMetadataTest(unittest.TestCase):
         for texture, digest in zip(metadata["textures"], LOOKUP_HASHES):
             self.assertEqual(hashlib.sha256(build.texture_data(texture)).hexdigest(), digest)
         for stage in range(3):
-            _, fragment, _, gl_fragment = build.sources(metadata, body, stage)
+            fragment, gl_fragment = build.fragment_sources(metadata, body, stage)
             for code in (fragment, gl_fragment):
                 self.assertIn(f"#define CABINET_PASS {stage}", code)
                 self.assertIn("float edge_threshold()", code)
@@ -142,7 +162,7 @@ class ShaderMetadataTest(unittest.TestCase):
 
     def test_context_supplies_animation_and_cropped_sampling(self):
         metadata, body = build.parse_shader((ROOT / "assets/shaders/effects/film_noise.glsl").read_text())
-        _, fragment, _, gl_fragment = build.sources(metadata, body)
+        fragment, gl_fragment = build.fragment_sources(metadata, body)
         self.assertIn("uv, p.context.x,", fragment)
         self.assertIn("uv, context.x,", gl_fragment)
         self.assertIn("p.context.yz + clamp(position, p.source.zw, vec2(1.0) - p.source.zw) * p.source.xy", fragment)
@@ -158,7 +178,7 @@ class ShaderMetadataTest(unittest.TestCase):
         self.assertEqual(crt["resolution"], "output")
         self.assertIn("crt_geom_parameters, true", build.definition(catalog))
         metadata, body = build.parse_shader((ROOT / "assets/shaders/effects/crt_geom.glsl").read_text())
-        _, fragment, _, gl_fragment = build.sources(metadata, body)
+        fragment, gl_fragment = build.fragment_sources(metadata, body)
         self.assertIn("return p.target.xy;", fragment)
         self.assertIn("return p.target.zw;", fragment)
         self.assertIn("return target.xy;", gl_fragment)

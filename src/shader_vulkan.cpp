@@ -2,6 +2,7 @@
 #include "hdr_output.h"
 #include "vulkan_texture_format.h"
 #include "shader_programs.h"
+#include "effect_vertex_shaders.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
@@ -198,7 +199,7 @@ struct VulkanPass : ShaderPass
         pass_info.dependencyCount = dependencies.size();
         pass_info.pDependencies = dependencies.data();
         check(vkCreateRenderPass(device, &pass_info, nullptr, &render_pass));
-        auto module = [&](const auto& code)
+        auto module = [&](std::span<const std::uint32_t> code)
         {
             VkShaderModuleCreateInfo info{};
             info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -209,7 +210,7 @@ struct VulkanPass : ShaderPass
             return result;
         };
         const auto& code = shaders::program(effect).stages[stage];
-        const auto vertex = module(code.vertex);
+        const auto vertex = module(shaders::fullscreen_vertex);
         VkShaderModule fragment = VK_NULL_HANDLE;
         try
         {

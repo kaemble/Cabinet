@@ -52,6 +52,7 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/licenses RENA
 set(CABINET_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
 file(GLOB CABINET_EFFECT_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/effects/*.glsl")
 set(CABINET_EFFECT_HEADERS
+  "${CABINET_SHADER_OUTPUT_DIR}/effect_vertex_shaders.h"
   "${CABINET_SHADER_OUTPUT_DIR}/shader_definitions.h"
   "${CABINET_SHADER_OUTPUT_DIR}/shader_programs.h")
 foreach(EFFECT_FILE IN LISTS CABINET_EFFECT_FILES)
@@ -67,17 +68,25 @@ add_custom_command(OUTPUT ${CABINET_EFFECT_HEADERS}
   DEPENDS ${CABINET_EFFECT_FILES} "${CABINET_EFFECT_MANIFEST}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py" "${CABINET_GLSLANG_VALIDATOR}"
   COMMENT "Compiling configurable shaders" VERBATIM)
-set(CABINET_INTERNAL_HEADERS
-  "${CABINET_SHADER_OUTPUT_DIR}/armada_display_shaders.h"
-  "${CABINET_SHADER_OUTPUT_DIR}/vulkan_snapshot_shader.h")
+set(CABINET_INTERNAL_HEADERS "${CABINET_SHADER_OUTPUT_DIR}/vulkan_snapshot_shader.h")
 add_custom_command(OUTPUT ${CABINET_INTERNAL_HEADERS}
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py"
     --output-dir "${CABINET_SHADER_OUTPUT_DIR}" --group internal --glslang "${CABINET_GLSLANG_VALIDATOR}"
-  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/armada_display.vert"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/armada_display.frag"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/vulkan_snapshot.comp"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/vulkan_snapshot.comp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py" "${CABINET_GLSLANG_VALIDATOR}"
-  COMMENT "Compiling internal shaders" VERBATIM)
+  COMMENT "Compiling Vulkan snapshot shader" VERBATIM)
+option(CABINET_ARMADA_DRM "Support direct bottom-panel leases on Armada" OFF)
+if(CABINET_ARMADA_DRM)
+  set(CABINET_ARMADA_SHADER_HEADER "${CABINET_SHADER_OUTPUT_DIR}/armada_display_shaders.h")
+  add_custom_command(OUTPUT "${CABINET_ARMADA_SHADER_HEADER}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py"
+      --output-dir "${CABINET_SHADER_OUTPUT_DIR}" --group armada --glslang "${CABINET_GLSLANG_VALIDATOR}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/armada_display.vert"
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/armada_display.frag"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py" "${CABINET_GLSLANG_VALIDATOR}"
+    COMMENT "Compiling Armada display shaders" VERBATIM)
+  list(APPEND CABINET_INTERNAL_HEADERS "${CABINET_ARMADA_SHADER_HEADER}")
+endif()
 add_custom_target(cabinet-shaders DEPENDS ${CABINET_EFFECT_HEADERS} ${CABINET_INTERNAL_HEADERS})
 
 add_library(cabinet_runner_core STATIC src/runner.cpp src/runner_session.cpp src/runner_game_files.cpp src/runner_settings.cpp
@@ -101,7 +110,6 @@ target_include_directories(cabinet_runner_core PRIVATE "${CMAKE_CURRENT_BINARY_D
 target_compile_features(cabinet_runner_core PUBLIC cxx_std_20)
 target_include_directories(cabinet_runner_core PUBLIC src third_party/libretro)
 target_link_libraries(cabinet_runner_core PUBLIC SDL3::SDL3-static cabinet_text cabinet_systems Vulkan::Vulkan)
-option(CABINET_ARMADA_DRM "Support direct bottom-panel leases on Armada" OFF)
 if(CABINET_ARMADA_DRM)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(CABINET_DRM REQUIRED IMPORTED_TARGET libdrm wayland-client gbm egl)

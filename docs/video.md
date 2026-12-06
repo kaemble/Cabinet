@@ -47,7 +47,7 @@ The entry function takes RGB and one float per parameter in metadata order and r
 
 For multipass effects, enable context and list up to four functions in `"passes"`, ending with the main `"entry"`. These functions return RGBA. Use `CABINET_PASS` for the zero-based pass index and `sample_pass_0(position)` and related helpers for earlier pass results. An effect can declare up to three lookup textures using `name`, `width`, `height`, `channels`, `linear`, and `data` (base64-encoded zlib bytes). See [SMAA](../assets/shaders/effects/smaa.glsl) for a complete multipass example.
 
-Run `cmake --build build` to regenerate the effect catalog, menu metadata, GL/GLES sources, and Vulkan SPIR-V under `build/generated/shaders/`. Installed applications embed the shaders.
+Run `cmake --build build` to regenerate the effect catalog, menu metadata, GL/GLES sources, and Vulkan SPIR-V under `build/generated/shaders/`. Effect passes share one fullscreen vertex shader per backend. Armada display shaders are generated when `CABINET_ARMADA_DRM` is enabled. Installed applications embed the shaders.
 
 ## Hardware rendering
 
