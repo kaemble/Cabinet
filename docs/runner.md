@@ -10,6 +10,8 @@ The runner also requires Landlock ABI 3 or newer on Linux. It allows reads under
 
 Use `--allow-filesystem` to skip Landlock sandboxing. External save, state, and screenshot destinations may require this override. Startup fails if an enabled sandbox cannot be installed. Previously opened writable files and metadata operations such as chmod are outside this Landlock policy.
 
+Set `CABINET_ALLOW_FILESYSTEM=1` or `CABINET_ALLOW_NETWORK=1` in Home's environment to pass the corresponding flag to runner launches.
+
 ## Launch content
 
 ```sh

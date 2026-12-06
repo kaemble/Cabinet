@@ -214,11 +214,16 @@ void GameProcess::launch(const std::string& executable, const Game& game, const 
     args.push_back("--playtime");
     args.push_back(std::to_string(game.playtime));
     args.insert(args.end(), extra.begin(), extra.end());
-    if (const char* dual_screen = SDL_getenv("CABINET_DUAL_SCREEN");
-        dual_screen && std::string_view(dual_screen) == "1")
+    const auto append_env_flag = [&args](const char* variable, const char* flag)
     {
-        args.push_back("--dual-screen");
-    }
+        if (const char* value = SDL_getenv(variable); value && std::string_view(value) == "1")
+        {
+            args.push_back(flag);
+        }
+    };
+    append_env_flag("CABINET_DUAL_SCREEN", "--dual-screen");
+    append_env_flag("CABINET_ALLOW_FILESYSTEM", "--allow-filesystem");
+    append_env_flag("CABINET_ALLOW_NETWORK", "--allow-network");
     std::vector<const char*> pointers;
     for (const auto& arg : args)
     {
