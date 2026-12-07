@@ -82,6 +82,33 @@ static bool core_rumble(unsigned port, retro_rumble_effect effect, std::uint16_t
     }
     return current->frontend.request_rumble(effect == RETRO_RUMBLE_STRONG, strength);
 }
+static bool core_set_sensor_state(unsigned port, retro_sensor_action action, unsigned)
+{
+    if (!current || port != 0 || !current->frontend.gyro_available)
+    {
+        return false;
+    }
+    // Azahar caches successful requests, including requests made before a pad is connected.
+    switch (action)
+    {
+    case RETRO_SENSOR_ACCELEROMETER_ENABLE:
+    case RETRO_SENSOR_ACCELEROMETER_DISABLE:
+        current->frontend.request_motion_sensor(false, action == RETRO_SENSOR_ACCELEROMETER_ENABLE);
+        return true;
+    case RETRO_SENSOR_GYROSCOPE_ENABLE:
+    case RETRO_SENSOR_GYROSCOPE_DISABLE:
+        current->frontend.request_motion_sensor(true, action == RETRO_SENSOR_GYROSCOPE_ENABLE);
+        return true;
+    default:
+        return false;
+    }
+}
+static float core_sensor_input(unsigned port, unsigned id)
+{
+    return current && port == 0 && current->frontend.gyro_available
+               ? current->frontend.motion_sensor_input(id)
+               : 0.0f;
+}
 static void core_log(retro_log_level level, const char* fmt, ...)
 {
     // Some cores emit a trace for every emulated register access. Writing
@@ -270,6 +297,13 @@ static bool environment(unsigned command, void* data)
             return false;
         }
         static_cast<retro_rumble_interface*>(data)->set_rumble_state = core_rumble;
+        return true;
+    case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE:
+        if (!data || !current->frontend.gyro_available)
+        {
+            return false;
+        }
+        *static_cast<retro_sensor_interface*>(data) = {core_set_sensor_state, core_sensor_input};
         return true;
     // RetroArch's private thread-wait callback is used unconditionally by
     // threaded GLideN64 during unload and state operations. Cabinet's audio

@@ -49,6 +49,7 @@ struct RunnerOptions
     bool confirm_save_states = true;
     bool show_stats = false;
     bool rumble = true;
+    bool gyro = false;
     int stick_deadzone = 5, trigger_deadzone = 5;
     bool no_audio = false, swap_confirm_cancel = false, stick_shortcut = false, home_shortcut = false;
 };

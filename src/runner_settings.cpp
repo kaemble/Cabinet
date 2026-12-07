@@ -15,6 +15,7 @@ void apply_profile_settings(Frontend& ui, const RunnerOptions& options)
     ui.aspect_mode = options.aspect_mode;
     ui.volume = options.volume;
     ui.rumble_enabled = options.rumble;
+    ui.set_gyro_enabled(options.gyro);
     ui.stick_deadzone = options.stick_deadzone;
     ui.trigger_deadzone = options.trigger_deadzone;
     ui.vsync = options.vsync;
@@ -44,6 +45,12 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
                                   : std::map<std::string, std::string>{{"citra_layout_option", "default"},
                                                                        {"citra_swap_screen", "Top"},
                                                                        {"citra_render_3d", "off"}};
+    }
+    session.frontend.gyro_available = input_system == "3ds" && library_name && std::string_view(library_name) == "Azahar";
+    if (session.frontend.gyro_available)
+    {
+        // Keep Azahar's libretro motion device attached so the frontend can toggle it live.
+        session.core_options.runtime_overrides["citra_enable_motion"] = "enabled";
     }
     apply_profile_settings(session.frontend, options);
     session.frontend.swap_confirm_cancel = options.swap_confirm_cancel;
@@ -112,6 +119,7 @@ static void capture_live_preferences(const Frontend& ui, RunnerOptions& values)
     values.confirm_save_states = ui.confirm_save_states;
     values.show_stats = ui.show_stats;
     values.rumble = ui.rumble_enabled;
+    values.gyro = ui.gyro_enabled();
     values.stick_deadzone = ui.stick_deadzone;
     values.trigger_deadzone = ui.trigger_deadzone;
 }

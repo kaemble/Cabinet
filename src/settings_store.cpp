@@ -53,6 +53,7 @@ constexpr Setting settings[]{
     {"show_stats", Global, &RunnerOptions::show_stats},
     {"wii_controller", Device | Game, &RunnerOptions::wii_controller, wii_controller::count - 1},
     {"rumble", Input | Game, &RunnerOptions::rumble},
+    {"gyro", Input | Game, &RunnerOptions::gyro},
     {"stick_deadzone", Input | Game, &RunnerOptions::stick_deadzone, 30},
     {"trigger_deadzone", Input | Game, &RunnerOptions::trigger_deadzone, 30},
     {"fullscreen", Video | Game, &RunnerOptions::fullscreen, 1, {"--windowed"}},

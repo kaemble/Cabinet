@@ -25,6 +25,10 @@ MenuChord::Result MenuChord::update(bool a, bool b)
 Frontend::~Frontend()
 {
     stop_rumble();
+    if (gyro_available)
+    {
+        sample_motion(false);
+    }
     if (pad)
     {
         SDL_CloseGamepad(pad);
@@ -74,6 +78,66 @@ void Frontend::update_rumble(std::uint64_t now)
         }
     }
 }
+void Frontend::set_gyro_enabled(bool enabled)
+{
+    gyro_on = enabled;
+    if (gyro_available && !enabled)
+    {
+        sample_motion(false);
+    }
+}
+void Frontend::request_motion_sensor(bool gyro, bool enabled)
+{
+    std::lock_guard lock(motion_mutex);
+    motion_requested[gyro] = enabled;
+}
+float Frontend::motion_sensor_input(unsigned id)
+{
+    if (id >= motion_sample.size())
+    {
+        return 0.0f;
+    }
+    std::lock_guard lock(motion_mutex);
+    return motion_requested[id >= RETRO_SENSOR_GYROSCOPE_X] ? motion_sample[id] : neutral_motion[id];
+}
+void Frontend::sample_motion(bool active)
+{
+    std::lock_guard lock(motion_mutex);
+    motion_sample = neutral_motion;
+    if (!pad)
+    {
+        return;
+    }
+    constexpr std::array sensors{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO};
+    for (std::size_t i = 0; i < sensors.size(); ++i)
+    {
+        const auto sensor = sensors[i];
+        const bool enabled = active && motion_requested[i] && SDL_GamepadHasSensor(pad, sensor);
+        if (enabled != SDL_GamepadSensorEnabled(pad, sensor))
+        {
+            SDL_SetGamepadSensorEnabled(pad, sensor, enabled);
+            continue;
+        }
+        std::array<float, 3> data{};
+        if (!enabled || !SDL_GetGamepadSensorData(pad, sensor, data.data(), data.size()))
+        {
+            continue;
+        }
+        // Match Azahar's native SDL axes. Libretro expects gravity units and radians per second.
+        if (sensor == SDL_SENSOR_ACCEL)
+        {
+            motion_sample[RETRO_SENSOR_ACCELEROMETER_X] = data[0] / SDL_STANDARD_GRAVITY;
+            motion_sample[RETRO_SENSOR_ACCELEROMETER_Y] = -data[1] / SDL_STANDARD_GRAVITY;
+            motion_sample[RETRO_SENSOR_ACCELEROMETER_Z] = data[2] / SDL_STANDARD_GRAVITY;
+        }
+        else
+        {
+            motion_sample[RETRO_SENSOR_GYROSCOPE_X] = -data[0];
+            motion_sample[RETRO_SENSOR_GYROSCOPE_Y] = data[1];
+            motion_sample[RETRO_SENSOR_GYROSCOPE_Z] = -data[2];
+        }
+    }
+}
 SDL_JoystickID Frontend::controller_id() const
 {
     return pad ? SDL_GetGamepadID(pad) : 0;
@@ -112,6 +176,10 @@ void Frontend::open_menu()
 {
     discard_shader_move();
     stop_rumble();
+    if (gyro_available)
+    {
+        sample_motion(false);
+    }
     fast_forward_held = false;
     hotkey_pressed.fill(false);
     mouse_press = -1;
@@ -315,6 +383,10 @@ void Frontend::event(const SDL_Event& e)
     if (e.type == SDL_EVENT_GAMEPAD_REMOVED && e.gdevice.which == controller_id())
     {
         stop_rumble();
+        if (gyro_available)
+        {
+            sample_motion(false);
+        }
         {
             std::lock_guard lock(rumble_mutex);
             rumble_supported = false;
@@ -630,7 +702,12 @@ void Frontend::sample_gameplay(bool focused)
 {
     game.fill(0);
     snapshot = {};
-    if (!gameplay_ready || blocked || paused() || (!focused && pause_on_focus_loss))
+    const bool ready = gameplay_ready && !blocked && !paused() && (focused || !pause_on_focus_loss);
+    if (gyro_available)
+    {
+        sample_motion(ready && gyro_on);
+    }
+    if (!ready)
     {
         return;
     }
@@ -842,6 +919,11 @@ std::vector<Frontend::SettingRow> Frontend::settings_rows() const
             {SettingAction::Hotkeys, "Hotkeys", "Configure save, load, and hold-to-fast-forward hotkeys"},
             {SettingAction::Rumble, rumble_enabled ? "Rumble: on" : "Rumble: off",
              "Enable controller vibration when supported"}};
+        if (gyro_available)
+        {
+            result.push_back({SettingAction::Gyro, gyro_on ? "Gyro: on" : "Gyro: off",
+                              "Enable motion controls on supported controllers"});
+        }
         if (bindings.system() == "wii")
         {
             result.insert(result.begin(),
@@ -1309,6 +1391,9 @@ void Frontend::adjust_setting(const SettingRow& row, int direction)
         {
             stop_rumble();
         }
+        break;
+    case SettingAction::Gyro:
+        set_gyro_enabled(!gyro_on);
         break;
     case SettingAction::StickDeadzone:
         stick_deadzone = std::clamp(stick_deadzone + direction, 0, 30);

@@ -162,6 +162,21 @@ int main() {
         save_storage::write(profile / "config/input/n64-settings.conf", {{"rumble", "0"}});
         require(!parse({"--rom", "game.z64", "--core", "core.so", "--data-dir", profile.string()}).rumble, "System rumble setting not loaded");
         require(parse({"--rom", "game.gba", "--core", "core.so", "--data-dir", profile.string()}).rumble, "System rumble setting leaked to another system");
+        {
+            const SettingsSnapshot defaults;
+            auto snapshot = defaults;
+            snapshot.values.gyro = true;
+            settings_store::write_system(profile / "config", "3ds", snapshot, &defaults);
+            RunnerOptions settings;
+            settings.data_dir = profile.string();
+            settings_store::read_system("n64", settings);
+            require(!settings.gyro, "Gyro setting leaked to another system");
+            settings_store::read_system("3ds", settings);
+            require(settings.gyro, "System gyro setting was not restored");
+            settings_store::write_game(profile / "game", defaults, &snapshot);
+            settings_store::read_game(profile / "game/settings.conf", settings);
+            require(!settings.gyro, "Game gyro setting did not override the system setting");
+        }
         { std::ofstream device(profile / "config/input/wii-device.conf"); device << "wii_controller \"2\"\n"; }
         require(parse({"--rom", "game.iso", "--core", "core.so", "--data-dir", profile.string(), "--system", "wii"}).wii_controller == 2, "Wii controller setting not loaded");
         std::filesystem::remove_all(profile);

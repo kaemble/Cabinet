@@ -103,6 +103,14 @@ public:
     SDL_JoystickID controller_id() const;
     bool request_rumble(bool strong, std::uint16_t strength);
     void stop_rumble();
+    bool gyro_available = false;
+    bool gyro_enabled() const
+    {
+        return gyro_on;
+    }
+    void set_gyro_enabled(bool enabled);
+    void request_motion_sensor(bool gyro, bool enabled);
+    float motion_sensor_input(unsigned id);
     const std::array<std::int16_t, 16>& gameplay() const
     {
         return game;
@@ -202,6 +210,12 @@ private:
     std::array<std::uint16_t, 2> rumble_strength{}, rumble_sent{};
     std::uint64_t rumble_refresh = 0;
     void update_rumble(std::uint64_t now);
+    bool gyro_on = false;
+    std::mutex motion_mutex;
+    std::array<bool, 2> motion_requested{};
+    static constexpr std::array<float, 6> neutral_motion{0.0f, 0.0f, -1.0f};
+    std::array<float, 6> motion_sample = neutral_motion;
+    void sample_motion(bool active);
     std::array<std::int16_t, 16> game{};
     InputSnapshot snapshot;
     bool gameplay_ready = false;
@@ -254,6 +268,7 @@ private:
         KeyboardBindings,
         Hotkeys,
         Rumble,
+        Gyro,
         StickDeadzone,
         TriggerDeadzone,
         RestoreBindings,
