@@ -886,6 +886,7 @@ static void save_state(Session& s)
     {
         s.vulkan->idle();
     }
+    s.finish_autosave();
     s.saves.save_state(s.save_core());
     s.frontend.has_save = true;
 }
@@ -898,12 +899,14 @@ static void load_state(Session& s, const fs::path& source = {})
     {
         s.vulkan->idle();
     }
+    s.finish_autosave();
     try
     {
         s.saves.load_state(s.save_core(), source);
     }
     catch (const StateRecoveryError&)
     {
+        s.saves.battery_ready = false;
         s.frontend.open_menu();
         throw;
     }
@@ -1731,18 +1734,6 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         {
             session.saves.playtime.update(SDL_GetTicks(), playing);
         }
-        if (SDL_GetTicks() >= next_playtime_save)
-        {
-            try
-            {
-                session.saves.write_playtime();
-            }
-            catch (const std::exception& error)
-            {
-                session.frontend.notify(error.what());
-            }
-            next_playtime_save = SDL_GetTicks() + 15000;
-        }
         if (paused != was_paused)
         {
             session.last_frame_time_ns = 0;
@@ -1843,26 +1834,37 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             pacing.finish_core_work(session.audio, audio_blocked);
         }
         session.runahead.report_timing();
-        if (SDL_GetTicks() >= next_battery_save)
-        {
-            if (session.hardware)
-            {
-                session.hardware->make_current();
-            }
-            try
-            {
-                session.saves.battery(session.save_core(), false);
-            }
-            catch (const std::exception& error)
-            {
-                session.frontend.notify(error.what());
-                std::cerr << "Cabinet: " << error.what() << '\n';
-            }
-            next_battery_save = SDL_GetTicks() + 10000;
-        }
         if (!session.callback_error.empty())
         {
             throw std::runtime_error(session.callback_error);
+        }
+        bool autosave_ready = false;
+        try
+        {
+            autosave_ready = session.saves.autosave_ready();
+            const auto now = SDL_GetTicks();
+            if (autosave_ready && now >= next_battery_save && next_battery_save <= next_playtime_save)
+            {
+                next_battery_save = now + 10000;
+                if (session.saves.battery_ready)
+                {
+                    if (session.hardware)
+                    {
+                        session.hardware->make_current();
+                    }
+                    session.saves.queue_battery_save(session.save_core());
+                }
+            }
+            else if (autosave_ready && now >= next_playtime_save)
+            {
+                next_playtime_save = now + 15000;
+                session.saves.queue_playtime_save();
+            }
+        }
+        catch (const std::exception& error)
+        {
+            session.frontend.notify(error.what());
+            std::cerr << "Cabinet: " << error.what() << '\n';
         }
         if (!paused && !executed && session.async_audio.registered() && !force_redraw && !secondary_dirty &&
             !pacing.present_due(SDL_GetTicksNS()))
@@ -1874,9 +1876,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         auto wait_for_menu = [&]
         {
             const auto now = SDL_GetTicks();
-            std::uint64_t deadline =
-                std::min({session.frontend.next_menu_update(now), next_battery_save, next_playtime_save,
-                          std::uint64_t(pacing.menu_deadline(now, frame_limit != 0))});
+            auto deadline = std::min(session.frontend.next_menu_update(now), pacing.menu_deadline(now, frame_limit != 0));
+            if (autosave_ready)
+            {
+                deadline = std::min({deadline, next_battery_save, next_playtime_save});
+            }
 #ifdef CABINET_ARMADA_DRM
             if (session.dual_screen && session.leased_bottom &&
                 (secondary_dirty || session.leased_bottom->presentation_pending()))
@@ -2076,6 +2080,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     }
     diagnostics.report(true);
     session.runahead.report_timing(true);
+    session.saves.playtime.update(SDL_GetTicks(), false);
     if (load_pending && !stop_requested)
     {
         throw std::runtime_error("Game ended before the startup state could be loaded");
@@ -2088,7 +2093,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     {
         session.hardware->make_current();
     }
-    session.saves.battery(session.save_core(), false);
+    session.finish_autosave();
+    if (session.saves.battery_ready)
+    {
+        session.saves.battery(session.save_core(), false);
+    }
     const auto snapshot = settings_snapshot(session);
     initial_global.values.volume = initial_profile.values.volume;
     const auto& initial_options = session.core_options.initial_values;

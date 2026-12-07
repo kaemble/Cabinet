@@ -2,13 +2,26 @@
 #include <iostream>
 #include <mutex>
 
+void Session::finish_autosave()
+{
+    try
+    {
+        saves.finish_autosave();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Cabinet: " << error.what() << '\n';
+    }
+}
+
     Session::~Session()
     {
         async_audio.clear();
         frontend.stop_rumble();
+        saves.playtime.update(SDL_GetTicks(), false);
+        finish_autosave();
         if (!saves.metadata.empty())
         {
-            saves.playtime.update(SDL_GetTicks(), false);
             try
             {
                 saves.write_playtime();

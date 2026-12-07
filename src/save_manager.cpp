@@ -2,6 +2,8 @@
 #include "runner_game_files.h"
 #include <cstddef>
 #include <array>
+#include <cassert>
+#include <chrono>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -72,87 +74,158 @@ bool SaveManager::has_state()
 
 void SaveManager::write_playtime()
 {
+    finish_autosave();
     metadata["playtime"] = std::to_string(playtime.seconds);
-    if (written_metadata && *written_metadata == metadata)
+    write_playtime_snapshot(fs::path(directory) / "cabinet-game.txt", metadata);
+}
+
+void SaveManager::write_playtime_snapshot(const fs::path& path, save_storage::Metadata snapshot)
+{
+    if (written_metadata && *written_metadata == snapshot)
     {
         return;
     }
-    const auto path = fs::path(directory) / "cabinet-game.txt";
-    if (!written_metadata && fs::is_regular_file(path) && save_storage::read(path) == metadata)
+    if (written_metadata || !fs::is_regular_file(path) || save_storage::read(path) != snapshot)
     {
-        written_metadata = metadata;
-        return;
+        save_storage::write(path, snapshot, true);
     }
-    save_storage::write(path, metadata, true);
-    written_metadata = metadata;
+    written_metadata = std::move(snapshot);
+}
+
+SaveManager::BatteryRegion SaveManager::battery_region(const SaveCore& core, unsigned region) const
+{
+    const auto size = core.get_memory_size(region);
+    auto* memory = static_cast<char*>(core.get_memory_data(region));
+    if (!size || !memory)
+    {
+        return {};
+    }
+    auto path = battery_path;
+    path += (region == RETRO_MEMORY_RTC) ? ".rtc" : ".srm";
+    return {std::move(path), {memory, size}};
+}
+
+SaveManager::BatterySnapshot SaveManager::capture_battery(const SaveCore& core) const
+{
+    BatterySnapshot snapshot;
+    if (battery_path.empty())
+    {
+        return snapshot;
+    }
+    for (auto region : {RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_RTC})
+    {
+        auto [path, memory] = battery_region(core, region);
+        if (memory.empty())
+        {
+            continue;
+        }
+        const auto previous = saved_memory.find(path);
+        if (previous != saved_memory.end() && std::ranges::equal(previous->second, memory))
+        {
+            continue;
+        }
+        snapshot.emplace_back(std::move(path), std::vector<char>(memory.begin(), memory.end()));
+    }
+    return snapshot;
+}
+
+void SaveManager::write_battery(BatterySnapshot snapshot)
+{
+    for (auto& [path, bytes] : snapshot)
+    {
+        const StagedFile file(path);
+        std::ofstream output(file.path(), std::ios::binary);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        if (!output)
+        {
+            throw std::runtime_error("Cannot write battery save: " + path.string());
+        }
+        save_storage::commit_with_backup(file.path(), path);
+        saved_memory[path] = std::move(bytes);
+    }
 }
 
 void SaveManager::battery(const SaveCore& core, bool load)
 {
+    finish_autosave();
     if (battery_path.empty())
     {
         return;
     }
+    if (!load)
+    {
+        write_battery(capture_battery(core));
+        return;
+    }
     for (auto region : {RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_RTC})
     {
-        const std::size_t size = core.get_memory_size(region);
-        auto* memory = static_cast<char*>(core.get_memory_data(region));
-        if (!size || !memory)
+        const auto [path, memory] = battery_region(core, region);
+        if (memory.empty() || !fs::exists(path))
         {
             continue;
         }
-        fs::path path = battery_path;
-        path += (region == RETRO_MEMORY_RTC) ? ".rtc" : ".srm";
-        if (load)
+        const auto saved_size = fs::file_size(path);
+        // Preserve the core's erased-memory value beyond the loaded SRAM.
+        if (!saved_size || saved_size > memory.size() ||
+            (region == RETRO_MEMORY_RTC && saved_size != memory.size()))
         {
-            if (!fs::exists(path))
-            {
-                continue;
-            }
-            const auto saved_size = fs::file_size(path);
-            // Auto-detecting cores can expose a maximum SRAM buffer before
-            // execution, then a smaller cartridge-specific region at exit.
-            // Preserve the core's erased-memory value beyond the saved data.
-            if (saved_size > size || !saved_size || (region == RETRO_MEMORY_RTC && saved_size != size))
-            {
-                throw std::runtime_error("Battery save size differs from core memory: " + path.string());
-            }
-            std::vector<char> bytes(static_cast<std::size_t>(saved_size));
-            std::ifstream input(path, std::ios::binary);
-            input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-            if (!input)
-            {
-                throw std::runtime_error("Cannot read battery save: " + path.string());
-            }
-            std::memcpy(memory, bytes.data(), bytes.size());
-            saved_memory[path] = std::move(bytes);
+            throw std::runtime_error("Battery save size differs from core memory: " + path.string());
         }
-        else
+        std::vector<char> bytes(static_cast<std::size_t>(saved_size));
+        std::ifstream input(path, std::ios::binary);
+        if (!input.read(bytes.data(), static_cast<std::streamsize>(bytes.size())))
         {
-            const auto previous = saved_memory.find(path);
-            if (previous != saved_memory.end() && previous->second.size() == size &&
-                std::equal(previous->second.begin(), previous->second.end(), memory))
-            {
-                continue;
-            }
-            std::vector<char> bytes(memory, memory + size);
-            fs::create_directories(path.parent_path());
-            auto temp = path;
-            temp += ".tmp";
-            std::ofstream output(temp, std::ios::binary | std::ios::trunc);
-            output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-            output.close();
-            if (!output)
-            {
-                throw std::runtime_error("Cannot write battery save: " + path.string());
-            }
-            save_storage::commit_with_backup(temp, path);
-            saved_memory[path] = std::move(bytes);
+            throw std::runtime_error("Cannot read battery save: " + path.string());
         }
+        std::memcpy(memory.data(), bytes.data(), bytes.size());
+        saved_memory[path] = std::move(bytes);
     }
-    if (load)
+    battery_ready = true;
+}
+
+bool SaveManager::autosave_ready()
+{
+    if (autosave.valid() && autosave.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
     {
-        battery_ready = true;
+        return false;
+    }
+    finish_autosave();
+    return true;
+}
+
+void SaveManager::queue_battery_save(const SaveCore& core)
+{
+    assert(!autosave.valid());
+    auto snapshot = capture_battery(core);
+    if (!snapshot.empty())
+    {
+        autosave = std::async(std::launch::async, [this, snapshot = std::move(snapshot)]() mutable
+        {
+            write_battery(std::move(snapshot));
+        });
+    }
+}
+
+void SaveManager::queue_playtime_save()
+{
+    assert(!autosave.valid());
+    metadata["playtime"] = std::to_string(playtime.seconds);
+    if (!written_metadata || *written_metadata != metadata)
+    {
+        autosave = std::async(std::launch::async,
+                              [this, path = fs::path(directory) / "cabinet-game.txt", snapshot = metadata]() mutable
+        {
+            write_playtime_snapshot(path, std::move(snapshot));
+        });
+    }
+}
+
+void SaveManager::finish_autosave()
+{
+    if (autosave.valid())
+    {
+        autosave.get();
     }
 }
 
@@ -178,6 +251,7 @@ std::vector<char> SaveManager::capture_state(const SaveCore& core) const
 }
 void SaveManager::save_state(const SaveCore& core)
 {
+    finish_autosave();
     resolve_state_slot();
     auto data = capture_state(core);
     auto state_metadata = metadata;
@@ -225,6 +299,7 @@ void SaveManager::save_state(const SaveCore& core)
 }
 void SaveManager::load_state(const SaveCore& core, const fs::path& source)
 {
+    finish_autosave();
     resolve_state_slot();
     const auto path = source.empty() ? state_path : source;
     auto sidecar = fs::path(path.string() + ".txt");

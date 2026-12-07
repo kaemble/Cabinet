@@ -98,6 +98,7 @@ struct Session
     bool pointer_sampled = false;
     Frontend frontend;
     SaveManager saves;
+    void finish_autosave();
     GameInputContext input_context() const
     {
         return {core_options.values, frontend.bindings.system(), frontend.paused()};

@@ -3,6 +3,7 @@
 #include <array>
 #include "test_support.h"
 #include <iostream>
+#include <thread>
 
 static void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 static uint64_t value = 0;
@@ -123,8 +124,10 @@ int main() {
             rejects([&] { load_state(s); }, "progress restored");
             require(value == 99, "Partially mutating load did not roll back");
             reject_loads = 2;
+            s.saves.battery_ready = true;
             rejects([&] { execute_action(s, Action::Load); }, "reset the game");
             require(s.frontend.paused(), "Failed rollback left damaged emulation running");
+            require(!s.saves.battery_ready, "Failed rollback left battery writes enabled");
 
             reject_save = true;
             rejects([&] { save_state(s); }, "could not save state");
@@ -154,9 +157,16 @@ int main() {
             std::array<char, 4> ram{}, rtc{};
             // Memory accessors cannot capture; point them at local test regions.
             static char* regions[2]; regions[0] = ram.data(); regions[1] = rtc.data();
+            static const auto runner_thread = std::this_thread::get_id();
             SaveCore core{
-                [](unsigned region) -> void* { return regions[region == RETRO_MEMORY_RTC]; },
-                [](unsigned) -> size_t { return 4; }, state_size, serialize, unserialize};
+                [](unsigned region) -> void* {
+                    require(std::this_thread::get_id() == runner_thread, "Battery RAM was read off the runner thread");
+                    return regions[region == RETRO_MEMORY_RTC];
+                },
+                [](unsigned) -> size_t {
+                    require(std::this_thread::get_id() == runner_thread, "Battery size was queried off the runner thread");
+                    return 4;
+                }, state_size, serialize, unserialize};
             const auto ram_file = fs::path(saves.battery_path.string() + ".srm");
             const auto rtc_file = fs::path(saves.battery_path.string() + ".rtc");
             saves.battery(core, false);
@@ -175,7 +185,8 @@ int main() {
             fs::create_directory(blocker);
             fs::rename(previous_backup, blocker / "keep");
             ram[0] = 3;
-            rejects([&] { saves.battery(core, false); }, "");
+            saves.queue_battery_save(core);
+            rejects([&] { saves.finish_autosave(); }, "");
             require(read_content(ram_file)[0] == 1 && read_content(blocker / "keep") == initial_ram,
                 "Failed backup damaged the live save or previous backup");
             for (const auto& entry : fs::directory_iterator(saves.directory))
@@ -187,6 +198,16 @@ int main() {
             require(read_content(ram_file)[0] == 3 && read_content(ram_file.string() + ".bak")[0] == 1,
                 "Failed battery write was incorrectly marked saved");
 
+            ram[0] = 4;
+            rtc[0] = 4;
+            saves.queue_battery_save(core);
+            ram[0] = 5;
+            rtc[0] = 5;
+            saves.battery(core, false);
+            require(read_content(ram_file)[0] == 5 && read_content(ram_file.string() + ".bak")[0] == 4 &&
+                read_content(rtc_file)[0] == 5 && read_content(rtc_file.string() + ".bak")[0] == 4,
+                "Final battery save did not follow the queued RAM and RTC snapshots");
+
             saves.metadata = {{"core_hash", "build-a"}};
             saves.playtime.seconds = 1; saves.write_playtime();
             saves.playtime.seconds = 2; saves.write_playtime();
@@ -195,6 +216,13 @@ int main() {
             require(save_storage::read(manifest).at("playtime") == "2" &&
                 save_storage::read(manifest.string() + ".bak").at("playtime") == "1",
                 "Unchanged playtime rotated its backup");
+            saves.playtime.seconds = 3;
+            saves.queue_playtime_save();
+            saves.playtime.seconds = 4;
+            saves.write_playtime();
+            require(save_storage::read(manifest).at("playtime") == "4" &&
+                save_storage::read(manifest.string() + ".bak").at("playtime") == "3",
+                "Final playtime did not follow the queued snapshot");
             saves.state_path = fs::path(saves.directory) / "slot.state";
             value = 1; saves.save_state(core);
             value = 2; saves.save_state(core);

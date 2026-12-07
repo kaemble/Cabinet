@@ -39,10 +39,10 @@ Plain-text manifests record game identity, title, content basename, system, and 
 
 ## Persistence and recovery
 
-Battery RAM and RTC load at startup and save on change every ten seconds and on exit. Writes use temporary files followed by rename. Incompatible save sizes cause a launch error. Loading a state also changes the battery memory saved afterward.
+Battery RAM and RTC load at startup and save on change every ten seconds and on exit. The runner copies live battery memory on the core thread and writes periodic snapshots in the background. Writes use temporary files followed by rename. Incompatible save sizes cause a launch error. Loading a state also changes the battery memory saved afterward.
 
 Cabinet retains one previous complete version with a `.bak` suffix, including state metadata. Load a backup state with `--load-state FILE`; to restore battery/RTC data, close the runner and copy the backup over the live file. Files written directly by cores are managed by those cores.
 
 There is one default state slot per game and core binary, with payloads up to 512 MiB. The runner fingerprints the core when it first needs to resolve or use a state slot, and a default save creates the state manifest. Changing the core binary selects a separate slot. An explicit state load rejects a conflicting fingerprint when metadata is present. Preserve the matching ROM and core binary for important states; matching version labels do not guarantee compatibility across builds or architectures. Battery-save compatibility between cores also varies.
 
-Home stores total active playtime in the library and supplies it to the runner. The runner checkpoints it in `cabinet-game.txt` every 15 seconds and on exit when changed. Paused time is excluded; a crash can lose time since the last checkpoint.
+Home stores total active playtime in the library and supplies it to the runner. The runner checkpoints it in `cabinet-game.txt` in the background every 15 seconds and on exit when changed. Playtime excludes paused time. A crash can lose time since the last completed checkpoint.
