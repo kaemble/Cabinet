@@ -4,6 +4,7 @@
 #include <libretro.h>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 static void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
@@ -27,15 +28,13 @@ static SDL_JoystickID attach() {
     return id;
 }
 static void tests() {
-    for (const auto* system : {"gb", "gba", "gg", "nes", "nds", "md", "sms", "saturn", "snes", "pce", "wii"})
+    for (const auto* system : {"gb", "gba", "gg", "nes", "nds", "md", "sms", "saturn", "snes", "pce"})
     {
         Frontend ui;
-        const bool wii = std::string_view(system) == "wii";
-        ui.wii_controller = wii ? 1 : 0;
-        ui.bindings.configure(system, {}, ui.wii_controller);
+        ui.bindings.configure(system, {});
         require(!ui.bindings.has_analog_input(), "Digital controller advertises analog input");
         ui.page = Page::Controls;
-        ui.selected = 4 + (wii ? 1 : 0);
+        ui.selected = 4;
         key(ui, SDL_SCANCODE_RIGHT);
         require(ui.stick_deadzone == 5 && ui.trigger_deadzone == 5, "Hidden deadzones must not be adjustable");
         key(ui, SDL_SCANCODE_RETURN);
@@ -46,8 +45,10 @@ static void tests() {
         key(ui, SDL_SCANCODE_RETURN);
         require(ui.page == Page::Configuration, "Digital controls Back must follow Restore defaults");
     }
-    for (const auto* system : {"gc", "wii"}) {
-        Frontend ui; ui.bindings.configure(system, {});
+    for (const auto& [system, controller] : {std::pair{"gc", 0}, std::pair{"wii", 0}, std::pair{"wii", 1}}) {
+        Frontend ui;
+        ui.wii_controller = controller;
+        ui.bindings.configure(system, {}, controller);
         require(ui.bindings.has_analog_input(), "Analog controller must advertise analog input");
         ui.page = Page::Controls;
         const int offset = std::string_view(system) == "wii" ? 1 : 0;

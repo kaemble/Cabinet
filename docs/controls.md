@@ -50,7 +50,7 @@ Escape or the menu chord cancels capture. Delete clears the selected action's bi
 
 **Input → Rumble** defaults on. Pausing, disabling rumble, disconnecting, or exiting stops vibration. N64 defaults to a Rumble Pak unless explicitly overridden. Dreamcast selects Flycast's Full Controller when advertised; Mega Drive defaults to six-button input, and compatible PlayStation cores use DualShock.
 
-For Wii, **Input → Controller** selects Wii Remote + Nunchuck, Sideways Wii Remote, Classic Controller, or GameCube Controller. Changes apply immediately and each device keeps separate bindings. Remote modes include Waggle; pointer input is supported.
+For Wii, **Input → Controller** selects Wii Remote + Nunchuck, Sideways Wii Remote, Classic Controller, or GameCube Controller. Changes apply immediately and each device keeps separate bindings. Both Wii Remote modes include **Shake** and support pointer input. Wii Remote + Nunchuck also includes **Nunchuck Shake**. On the Sideways Wii Remote, tilt defaults to the right analog stick.
 
 For melonDS DS, click or drag on the touchscreen. A drag starting inside stays captured and clamps at its edges until release; clicks outside are ignored. Touch respects letterboxing/scaling and is disabled in menus or while unfocused. `--core-option melonds_touch_mode=joystick` selects the core's controller stylus instead. Azahar handles touch mapping through its own screen-layout options; 3DS bindings include Circle Pad, C-stick, ZL/ZR, Home/Swap screens, and touchscreen press.
 

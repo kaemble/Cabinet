@@ -151,13 +151,27 @@ int main(int argc,char** argv) {
             for (int type = 0; type < 4; ++type) {
                 wii.configure("wii", {}, type);
                 auto has = [&](const char* name) { return std::any_of(wii.rows().begin(), wii.rows().end(), [&](const auto& b) { return b.name == name; }); };
-                require(has("Waggle") == (type < 2), "Waggle shown for wrong Wii controller");
+                require(has("Shake") == (type < 2), "Shake binding does not match Wii controller");
                 if (type == 1) {
                     require(!has("C") && !has("Z"), "Sideways Remote exposes Nunchuck buttons");
-                    for (const auto& b : wii.rows()) require(b.target < 16, "Sideways Remote exposes analog stick bindings");
                     require(has("1") && has("2") && has("Home"), "Sideways Remote buttons missing");
+                    require(wii.has_analog_input() && has("Tilt Left") && has("Tilt Right") &&
+                                has("Tilt Up") && has("Tilt Down"),
+                            "Sideways Remote tilt bindings missing");
+                    axis(SDL_GAMEPAD_AXIS_LEFTX, 32767); axis(SDL_GAMEPAD_AXIS_LEFTY, -32767);
+                    require(wii.sample(pad, keys.data()).axes == std::array<std::int16_t, 4>{},
+                            "Left stick drives Sideways Remote tilt");
+                    axis(SDL_GAMEPAD_AXIS_LEFTX, 0); axis(SDL_GAMEPAD_AXIS_LEFTY, 0);
+                    for (int sign : {-1, 1}) {
+                        axis(SDL_GAMEPAD_AXIS_RIGHTX, sign * 32767); axis(SDL_GAMEPAD_AXIS_RIGHTY, -sign * 32767);
+                        const auto tilt = wii.sample(pad, keys.data());
+                        require(tilt.state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X) == sign * 32767 &&
+                                tilt.state(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y) == -sign * 32767,
+                                "Sideways Remote tilt did not reach Dolphin's analog axes");
+                    }
+                    axis(SDL_GAMEPAD_AXIS_RIGHTX, 0); axis(SDL_GAMEPAD_AXIS_RIGHTY, 0);
                 }
-                if (type == 0) require(has("C") && has("Z") && has("Nunchuck waggle"), "Nunchuck bindings missing");
+                if (type == 0) require(has("C") && has("Z") && has("Nunchuck Shake"), "Nunchuck bindings missing");
                 if (type == 2) require(has("ZL") && has("ZR") && !has("C"), "Classic Controller bindings incorrect");
                 if (type == 3) {
                     InputBindings gc; gc.configure("gc", {});
@@ -170,9 +184,12 @@ int main(int argc,char** argv) {
             InputBindings profiles;
             profiles.configure("wii", dir / "wii-profiles", 0);
             profiles.assign(0, true, SDL_SCANCODE_T);
+            std::ofstream(dir / "wii-profiles" / "wii-1.conf")
+                << "cabinet-input 2\n" << RETRO_DEVICE_ID_JOYPAD_UP << " 0 " << SDL_SCANCODE_Y << " 0 0\n";
             profiles.select_wii_controller(1);
-            require(profiles.rows()[0].key != SDL_SCANCODE_T, "Nunchuck mapping leaked into Sideways Remote");
-            profiles.assign(0, true, SDL_SCANCODE_Y);
+            require(profiles.rows()[0].key == SDL_SCANCODE_Y &&
+                        profiles.rows()[row(profiles, "Tilt Left")].pad == InputBindings::axis_source(SDL_GAMEPAD_AXIS_RIGHTX, false),
+                    "Existing Sideways Remote profile did not keep its binding and receive the tilt default");
             profiles.select_wii_controller(0);
             require(profiles.rows()[0].key == SDL_SCANCODE_T, "Nunchuck remap lost when switching back");
             profiles.copy_to(dir / "wii-game");

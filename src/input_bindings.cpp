@@ -218,18 +218,24 @@ void InputBindings::configure(const std::string& system, const std::filesystem::
     }
     if (!digital_stick)
     {
+        const bool sideways_wii = id == "wii" && wii_type == 1;
+        const int direction_count = (id == "psp" || sideways_wii) ? 4 : 8;
         const SDL_Scancode keys[]{SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_W, SDL_SCANCODE_S,
                                   SDL_SCANCODE_J, SDL_SCANCODE_L, SDL_SCANCODE_I, SDL_SCANCODE_K};
         const char* directions[]{"Left", "Right", "Up", "Down"};
-        for (int i = 0; i < (id == "psp" ? 4 : 8); ++i)
+        for (int i = 0; i < direction_count; ++i)
         {
-            std::string name = (i < 4)       ? (id == "3ds" ? "Circle Pad " : "Stick ")
+            std::string name = sideways_wii ? "Tilt "
+                               : (i < 4)    ? (id == "3ds" ? "Circle Pad " : "Stick ")
                                : id == "3ds" ? "C-stick / Pointer "
                                : id == "n64" ? "C "
                                : id == "gc"  ? "C-stick "
                                              : "Right stick ";
+            // Dolphin reads sideways tilt from the left RetroPad axes.
+            const int source = sideways_wii ? i + 4 : i;
             bindings.push_back(
-                {16 + i, name + directions[i % 4], axis_source(static_cast<SDL_GamepadAxis>(i / 2), i % 2), keys[i]});
+                {16 + i, name + directions[i % 4], axis_source(static_cast<SDL_GamepadAxis>(source / 2), source % 2),
+                 keys[source]});
         }
         // Keep the analog movement keys independent from face-button keys.
         for (auto& b : bindings)
@@ -258,10 +264,10 @@ void InputBindings::configure(const std::string& system, const std::filesystem::
         // DolphinLibretro/Input.cpp: attachment-specific RetroPad mappings.
         const std::map<int, std::string> nunchuk{{0, "B"},       {1, "Z"},     {2, "2"},
                                                  {3, "1"},       {8, "A"},     {9, "C"},
-                                                 {10, "Minus"},  {11, "Plus"}, {12, "Nunchuck waggle"},
-                                                 {13, "Waggle"}, {15, "Home"}};
-        const std::map<int, std::string> sideways{{0, "1"}, {1, "B"}, {2, "Minus"},   {3, "Plus"},
-                                                  {8, "2"}, {9, "A"}, {13, "Waggle"}, {15, "Home"}};
+                                                 {10, "Minus"}, {11, "Plus"}, {12, "Nunchuck Shake"},
+                                                 {13, "Shake"}, {15, "Home"}};
+        const std::map<int, std::string> sideways{{0, "1"}, {1, "B"}, {2, "Minus"},  {3, "Plus"},
+                                                  {8, "2"}, {9, "A"}, {13, "Shake"}, {15, "Home"}};
         const std::map<int, std::string> classic{{0, "B"},  {1, "Y"},  {2, "Minus"}, {3, "Plus"},
                                                  {8, "A"},  {9, "X"},  {10, "ZL"},   {11, "ZR"},
                                                  {12, "L"}, {13, "R"}, {15, "Home"}};
@@ -269,11 +275,7 @@ void InputBindings::configure(const std::string& system, const std::filesystem::
         std::erase_if(bindings,
                       [&](const InputBinding& b)
                       {
-                          if (b.target >= 16)
-                          {
-                              return wii_type == 1;
-                          }
-                          return !(b.target >= 4 && b.target <= 7) && !names.contains(b.target);
+                          return b.target < 16 && !(b.target >= 4 && b.target <= 7) && !names.contains(b.target);
                       });
         for (auto& b : bindings)
         {
