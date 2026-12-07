@@ -40,10 +40,14 @@ public:
     void finish_core_work(AudioOutput& audio, bool audio_blocked);
     std::uint64_t begin_swap() const;
     void observe_present(std::uint64_t presented, std::uint64_t swap_started, bool paused);
-    void finish_present(std::uint64_t presented, bool paused, std::uint64_t iteration_started,
-                        std::uint64_t audio_wake = std::numeric_limits<std::uint64_t>::max());
+    void finish_iteration(std::uint64_t now, bool paused, std::uint64_t iteration_started,
+                          std::uint64_t audio_wake = std::numeric_limits<std::uint64_t>::max());
     std::uint64_t menu_deadline(std::uint64_t now, bool frame_limited) const;
 
+    bool can_skip_duplicate_present() const
+    {
+        return swap_interval == 0 && !applied.fast_forward;
+    }
     bool present_due(std::uint64_t now) const
     {
         return now >= clock.next_present;

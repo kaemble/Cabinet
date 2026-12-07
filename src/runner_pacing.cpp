@@ -176,16 +176,16 @@ void RunnerPacing::observe_present(std::uint64_t presented, std::uint64_t swap_s
     }
 }
 
-void RunnerPacing::finish_present(std::uint64_t presented, bool paused, std::uint64_t iteration_started,
-                                 std::uint64_t audio_wake)
+void RunnerPacing::finish_iteration(std::uint64_t now, bool paused, std::uint64_t iteration_started,
+                                   std::uint64_t audio_wake)
 {
     // Count the swap's blocking time towards the deadline; sleeping for a full
     // frame here as well would halve the rate on a blocking VSync backend.
-    clock.finish_present(presented, paused, iteration_started);
+    clock.finish_present(now, paused, iteration_started);
     const double wake = std::min(clock.next_present, static_cast<double>(audio_wake));
-    if (!paused && !applied.fast_forward && wake > presented)
+    if (!paused && !applied.fast_forward && wake > now)
     {
-        SDL_DelayPrecise(static_cast<std::uint64_t>(wake - presented));
+        SDL_DelayPrecise(static_cast<std::uint64_t>(wake - now));
     }
 }
 

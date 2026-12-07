@@ -298,6 +298,28 @@ static void frame_time_callbacks(const fs::path& root, const std::string& core) 
     }
 }
 
+static void duplicate_presents(const fs::path& root, const std::string& core)
+{
+    const auto screenshot = root / "repeat.bmp";
+    for (const bool fast_forward : {false, true})
+    {
+        auto opts = options(root, core, {"--no-audio", "--no-vsync", "--core-option",
+                                         "cabinet_test_repeat_video=enabled"});
+        opts.fast_forward = fast_forward;
+        opts.frames = 12;
+        opts.screenshot = screenshot.string();
+        const auto before = core_read().runs;
+        presented_frames = 0;
+        require(run_game(opts) == 0, "Core repeating video failed to launch");
+        SDL_Quit();
+
+        require(core_read().runs - before >= opts.frames, "Repeating video stopped core execution");
+        require(presented_frames == (fast_forward ? opts.frames : 2), "Unexpected presents for repeated video");
+        require(fs::is_regular_file(screenshot), "Final duplicate frame lost its screenshot");
+        fs::remove(screenshot);
+    }
+}
+
 static void async_audio_callbacks(const fs::path& root, const std::string& core)
 {
     const auto supported = root / "gambatte_libretro.so";
@@ -820,6 +842,7 @@ int main(int argc, char** argv) {
         else if (test == "timing") timing_stats(directory.path, argv[1]);
         else if (test == "runahead_stats") runahead_stats(directory.path, argv[1]);
         else if (test == "frame_time") frame_time_callbacks(directory.path, argv[1]);
+        else if (test == "duplicate_presents") duplicate_presents(directory.path, argv[1]);
         else if (test == "multi_disc") multi_disc(directory.path, argv[1]);
         else if (test == "async_audio") async_audio_callbacks(directory.path, argv[1]);
         else if (test == "stats") stats_overlay(directory.path, argv[1], observe);

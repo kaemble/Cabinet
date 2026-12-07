@@ -15,6 +15,7 @@ static std::mutex mutex;
 static TestCoreSnapshot snapshot;
 static uint64_t value = 0;
 static bool contentless = false, callback_audio = false, unloaded = false;
+static bool repeat_video = false;
 #ifdef CABINET_TEST_FULLPATH
 static constexpr bool need_fullpath = true;
 #else
@@ -93,6 +94,7 @@ unsigned retro_api_version() { return RETRO_API_VERSION; }
 void retro_init() {
     contentless = std::strcmp(option("cabinet_test_contentless"), "enabled") == 0;
     callback_audio = std::strcmp(option("cabinet_test_async_audio"), "enabled") == 0;
+    repeat_video = std::strcmp(option("cabinet_test_repeat_video"), "enabled") == 0;
     if (std::strcmp(option("cabinet_test_incomplete_state"), "enabled") == 0)
     {
         uint64_t quirks = RETRO_SERIALIZATION_QUIRK_INCOMPLETE;
@@ -219,7 +221,7 @@ void retro_run() {
     { std::lock_guard lock(mutex); ++snapshot.runs; snapshot.fast_forward = fast_forward; snapshot.throttle = throttle.mode;
         snapshot.open_tray_frames += snapshot.tray_open;
         pixels.fill(static_cast<uint32_t>(++value) & 255); }
-    video(pixels.data(), 8, 8, 8 * sizeof(uint32_t));
+    video((!repeat_video || value == 1) ? pixels.data() : nullptr, 8, 8, 8 * sizeof(uint32_t));
     std::array<int16_t, 1600> samples{};
     if (!callback_audio) audio(samples.data(), samples.size() / 2);
     if (observer) observer();

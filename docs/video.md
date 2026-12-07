@@ -84,9 +84,11 @@ Pause and resume reset timing and prime audio. While fast-forward is active, pac
 
 `--no-vsync` requests timer pacing. `--vrr` uses content-rate presentation with VSync and assumes VRR is already enabled in the display/driver/compositor; it does not enable or verify hardware VRR.
 
+When the timer handles pacing without VSync, the runner skips presenting unchanged gameplay frames. Window redraws, overlay changes, and screenshots still trigger a draw. Active shader effects keep drawing at the normal cadence so frame-dependent effects keep advancing.
+
 ## Diagnostics and benchmarks
 
-`--timing-stats` prints five-second and final summaries covering core/present CPU time, presentation interval variation, late deadlines, repeated frames, and audio queue feedback. The configuration line shows the accepted swap interval, target rate, and core-clock pacing. `idle_presents` counts presents without a core call; `catchup_presents` counts those with multiple calls. Empty software queues do not establish hardware audio underruns, and SDL submission timing does not measure physical scanout.
+`--timing-stats` prints five-second and final summaries covering core/present CPU time, presentation interval variation, late deadlines, repeated frames, and audio queue feedback. The configuration line shows the accepted swap interval, target rate, and core-clock pacing. `idle_presents` counts presents without a core call, `catchup_presents` counts those with multiple calls, and `skipped_presents` counts unchanged frames skipped while timer-paced. Empty software queues do not establish hardware audio underruns, and SDL submission timing does not measure physical scanout.
 
 For throughput comparisons, use the same ROM, scene, internal resolution, and window size:
 

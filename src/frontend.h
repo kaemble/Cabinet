@@ -191,7 +191,16 @@ private:
         bool operator==(const MenuAppearance&) const = default;
     };
     MenuAppearance menu_appearance(std::uint64_t now) const;
+    std::string_view visible_notice(std::uint64_t now) const
+    {
+        return now < notice_until ? notice : std::string_view{};
+    }
+    std::string_view visible_stats() const
+    {
+        return show_stats ? stats_text : std::string_view{};
+    }
     std::optional<MenuAppearance> presented_menu;
+    std::string presented_notice, presented_stats;
     struct MouseTarget
     {
         SDL_FRect rect;

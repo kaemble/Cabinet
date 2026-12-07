@@ -1450,6 +1450,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     }
     bool running = true;
     bool force_redraw = true;
+    unsigned presented_frame = 0;
+    float presented_aspect = session.aspect;
     bool secondary_dirty = session.secondary != nullptr, secondary_dimmed = false;
     int secondary_scaling = -1, secondary_aspect = -1;
     shaders::Stack secondary_shaders;
@@ -1564,7 +1566,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 cursor_visible_until = SDL_GetTicks() + 5000;
             }
             pacing.event(event);
-            if (event.type == SDL_EVENT_WINDOW_EXPOSED || event.type == SDL_EVENT_WINDOW_RESIZED ||
+            if (event.type == SDL_EVENT_WINDOW_EXPOSED || event.type == SDL_EVENT_WINDOW_SHOWN ||
+                event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_RESIZED ||
                 event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
                 event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || event.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ||
                 event.type == SDL_EVENT_RENDER_TARGETS_RESET || event.type == SDL_EVENT_RENDER_DEVICE_RESET)
@@ -1896,11 +1899,22 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             secondary_dirty = true;
         }
 #endif
-        if (paused && !force_redraw && !secondary_dirty && !session.frontend.needs_redraw(SDL_GetTicks()) &&
-            !(frame_limit && ticks == frame_limit && !screenshot.empty()))
+        const bool capture = !screenshot.empty() && frame_limit && ticks == frame_limit;
+        const bool redraw = force_redraw || secondary_dirty || capture;
+        const bool shaders_active = session.frontend.shaders.active();
+        if (paused && !redraw && !session.frontend.needs_redraw(SDL_GetTicks()))
         {
             diagnostics.report();
             wait_for_menu();
+            continue;
+        }
+        // Shader passes can advance even when the core repeats its last frame.
+        if (!paused && !redraw && pacing.can_skip_duplicate_present() && !shaders_active &&
+            session.frames == presented_frame && session.aspect == presented_aspect &&
+            !session.frontend.needs_redraw(SDL_GetTicks()))
+        {
+            diagnostics.skip_present();
+            pacing.finish_iteration(SDL_GetTicksNS(), false, iteration.started, session.async_audio.next_wake());
             continue;
         }
         std::unique_lock<VulkanVideo> presentation_lock;
@@ -1908,7 +1922,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         {
             presentation_lock = std::unique_lock<VulkanVideo>(*session.vulkan);
         }
-        if (!session.frontend.shaders.active())
+        if (!shaders_active)
         {
             session.bottom_presentation.reset_shaders();
         }
@@ -1933,7 +1947,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             }
         }
         session.frontend.draw(session.renderer, ui_text, output_w, output_h);
-        if (!screenshot.empty() && frame_limit && ticks == frame_limit)
+        if (capture)
         {
             SDL_Surface* surface = SDL_RenderReadPixels(session.renderer, nullptr);
             check(surface != nullptr);
@@ -2029,6 +2043,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             session.leased_bottom->after_main_present();
         }
 #endif
+        presented_frame = session.frames;
+        presented_aspect = session.aspect;
         force_redraw = false;
         if (presentation_lock.owns_lock())
         {
@@ -2041,7 +2057,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         const auto presented = SDL_GetTicksNS();
         pacing.observe_present(presented, swap_started, paused);
         diagnostics.end_present(presented, present_started, executed, paused, session.frames);
-        pacing.finish_present(presented, paused, iteration.started, session.async_audio.next_wake());
+        pacing.finish_iteration(presented, paused, iteration.started, session.async_audio.next_wake());
         if (paused)
         {
             wait_for_menu();

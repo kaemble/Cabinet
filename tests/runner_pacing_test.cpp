@@ -59,7 +59,7 @@ static void test_pacing()
     require(Pacing.core_due(0) && !Pacing.core_due(1),
         "Fast-forward must bypass clock deadlines while bounding each iteration to one run");
     const auto Iteration = Pacing.begin_iteration(false, Audio);
-    Pacing.finish_present(SDL_GetTicksNS(), false, Iteration.started);
+    Pacing.finish_iteration(SDL_GetTicksNS(), false, Iteration.started);
 
     Settings.fast_forward = false;
     Pacing.update(Settings);
@@ -84,7 +84,7 @@ static void test_pacing()
     require(std::abs(Pacing.core_deadline() - before_callback - 200000000) < 1,
             "Callback-produced samples deferred the video clock");
     const auto now = SDL_GetTicksNS();
-    Pacing.finish_present(now, false, now, now);
+    Pacing.finish_iteration(now, false, now, now);
     callback_audio.set_frequency_ratio(1.1f);
     const auto audio_iteration = Pacing.begin_iteration(false, callback_audio, SDL_GetTicksNS() + 5000000);
     require(audio_iteration.started < Pacing.core_deadline() && !Pacing.core_due(0),

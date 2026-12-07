@@ -187,6 +187,15 @@ void RunnerDiagnostics::end_present(std::uint64_t now, std::uint64_t started, un
     report();
 }
 
+void RunnerDiagnostics::skip_present()
+{
+    if (timing)
+    {
+        ++timing->skipped_presents;
+        report();
+    }
+}
+
 void RunnerDiagnostics::report(bool final_report)
 {
     if (!timing)
@@ -200,16 +209,18 @@ void RunnerDiagnostics::report(bool final_report)
         return;
     }
     const double seconds = (now - window.report_at) / 1e9;
-    if (window.presents)
+    if (window.presents || window.skipped_presents)
     {
         std::cout << "[timing] elapsed_s=" << seconds << " runs_per_s=" << ((seconds > 0) ? window.runs / seconds : 0)
                   << " video_fps=" << ((seconds > 0) ? window.videos / seconds : 0) << " presents=" << window.presents
                   << " runs=" << window.runs << " repeats=" << window.repeats
                   << " idle_presents=" << window.idle_presents << " catchup_presents=" << window.catchup_presents
+                  << " skipped_presents=" << window.skipped_presents
                   << " paused=" << window.paused << " late=" << window.late << " audio_gates=" << window.gated
                   << " empty_queue_samples=" << window.underflows
                   << " core_ms(avg/max)=" << (window.runs ? window.core_sum / window.runs : 0) << '/' << window.core_max
-                  << " present_ms(avg/max)=" << window.present_sum / window.presents << '/' << window.present_max
+                  << " present_ms(avg/max)=" << (window.presents ? window.present_sum / window.presents : 0)
+                  << '/' << window.present_max
                   << " interval_ms(avg/max)=" << (window.intervals ? window.interval_sum / window.intervals : 0) << '/'
                   << window.interval_max << " interval_jitter_ms="
                   << (window.intervals

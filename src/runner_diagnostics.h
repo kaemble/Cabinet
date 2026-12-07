@@ -31,13 +31,14 @@ public:
     void end_core(std::uint64_t started);
     std::uint64_t begin_present() const;
     void end_present(std::uint64_t now, std::uint64_t started, unsigned executed, bool paused, unsigned frames);
+    void skip_present();
     void report(bool final_report = false);
 
 private:
     struct TimingWindow
     {
         unsigned presents = 0, runs = 0, repeats = 0, late = 0, underflows = 0, gated = 0, intervals = 0, paused = 0;
-        unsigned idle_presents = 0, catchup_presents = 0, videos = 0;
+        unsigned idle_presents = 0, catchup_presents = 0, skipped_presents = 0, videos = 0;
         double core_sum = 0, core_max = 0, present_sum = 0, present_max = 0;
         double interval_sum = 0, interval_max = 0, queue_min = 1e9, queue_max = 0, interval_squared_sum = 0;
         double queue_target_ms = 0;

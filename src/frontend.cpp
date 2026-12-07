@@ -1882,7 +1882,11 @@ Frontend::MenuAppearance Frontend::menu_appearance(std::uint64_t now) const
 
 bool Frontend::needs_redraw(std::uint64_t now) const
 {
-    return !paused() || !presented_menu || presented_menu->page != page || presented_menu->selected != selected ||
+    if (!paused())
+    {
+        return visible_notice(now) != presented_notice || visible_stats() != presented_stats;
+    }
+    return !presented_menu || presented_menu->page != page || presented_menu->selected != selected ||
            *presented_menu != menu_appearance(now);
 }
 
@@ -1909,6 +1913,8 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
     {
         return;
     }
+    presented_notice = visible_notice(draw_now);
+    presented_stats = visible_stats();
     if (auto* window = SDL_GetRenderWindow(renderer))
     {
         mouse_window = SDL_GetWindowID(window);
@@ -2202,19 +2208,19 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
             x += font.width(prompt.title, small) + between;
         }
     }
-    if (!notice.empty() && draw_now < notice_until)
+    if (!presented_notice.empty())
     {
         box({0, 0, w, bar_height}, 16, 16, 16, 150);
-        font.draw(margin, (bar_height - small) / 2 - 2 - small * .15f, notice, small, white, w - margin * 2);
+        font.draw(margin, (bar_height - small) / 2 - 2 - small * .15f, presented_notice, small, white, w - margin * 2);
     }
-    if (show_stats && !stats_text.empty())
+    if (!presented_stats.empty())
     {
         const int size = std::max(12, static_cast<int>(14 * scale));
-        float y = (!notice.empty() && draw_now < notice_until) ? bar_height + 8 : 8;
-        for (std::size_t start = 0; start < stats_text.size();)
+        float y = presented_notice.empty() ? 8 : bar_height + 8;
+        for (std::size_t start = 0; start < presented_stats.size();)
         {
-            const auto end = stats_text.find('\n', start);
-            const auto line = stats_text.substr(start, end - start);
+            const auto end = presented_stats.find('\n', start);
+            const auto line = presented_stats.substr(start, end - start);
             font.draw(9, y + 1, line, size, {0, 0, 0, 230}, w - 16);
             font.draw(8, y, line, size, white, w - 16);
             if (end == std::string::npos)

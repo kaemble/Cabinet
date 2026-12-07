@@ -226,6 +226,20 @@ static void tests() {
             require(!ui.needs_redraw(SDL_GetTicks()), "Visible notification kept requesting redraws");
             require(ui.needs_redraw(SDL_GetTicks() + 5000), "Expired notification did not request a redraw");
             ui.resume_with_message("");
+            draw();
+            require(!ui.needs_redraw(SDL_GetTicks()), "Unchanged gameplay overlay requested a redraw");
+            ui.notify("Gameplay notification");
+            require(ui.needs_redraw(SDL_GetTicks()), "Gameplay notification did not request a redraw");
+            draw();
+            require(!ui.needs_redraw(SDL_GetTicks()), "Drawn gameplay notification still requested a redraw");
+            require(ui.needs_redraw(SDL_GetTicks() + 5000), "Expired gameplay notification did not request a redraw");
+            ui.show_stats = true;
+            ui.stats_text = "FPS: 30";
+            require(ui.needs_redraw(SDL_GetTicks()), "Updated gameplay stats did not request a redraw");
+            draw();
+            require(!ui.needs_redraw(SDL_GetTicks()), "Drawn gameplay stats still requested a redraw");
+            ui.show_stats = false;
+            require(ui.needs_redraw(SDL_GetTicks()), "Hidden gameplay stats did not request a redraw");
             auto mouse = [&](Uint32 type, float x, float y, bool moving = true) {
                 SDL_Event e{}; e.type = type;
                 if (type == SDL_EVENT_MOUSE_MOTION) {
