@@ -52,6 +52,7 @@ static void pattern(unsigned width, unsigned height) {
     disable(GL_SCISSOR_TEST);
 }
 static void verify_pixels(Session& s, bool flip) {
+    s.hardware->begin_presentation();
     check(SDL_SetRenderDrawColor(s.renderer, 0, 0, 0, 255));
     check(SDL_RenderClear(s.renderer));
     SDL_FRect source{0, 0, static_cast<float>(s.width), static_cast<float>(s.height)};
@@ -289,6 +290,10 @@ int main(int argc, char** argv) {
                 s.hardware->make_current();
                 run_core_frame(s, true);
                 require(!s.texture_is_snapshot, "Turning off run-ahead did not resume direct presentation");
+                s.hardware->make_current();
+                pattern(64, 64);
+                video(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
+                require(SDL_GL_GetCurrentContext() == expected_context, "Reused texture changed the core context");
                 verify_pixels(s, flip);
                 video(RETRO_HW_FRAME_BUFFER_VALID, 257, 64, 0);
                 require(!s.callback_error.empty(), "Oversized frame was accepted");

@@ -38,6 +38,20 @@ void append(std::vector<const char*>& names, const char* name)
         names.push_back(name);
     }
 }
+
+constexpr VkFormat snapshot_format = VK_FORMAT_R8G8B8A8_UNORM;
+
+bool identity_view(const VkImageViewCreateInfo& view)
+{
+    const auto& range = view.subresourceRange;
+    const auto& swizzle = view.components;
+    return view.format == snapshot_format && view.viewType == VK_IMAGE_VIEW_TYPE_2D &&
+           range.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && range.levelCount == 1 && range.layerCount == 1 &&
+           (swizzle.r == VK_COMPONENT_SWIZZLE_IDENTITY || swizzle.r == VK_COMPONENT_SWIZZLE_R) &&
+           (swizzle.g == VK_COMPONENT_SWIZZLE_IDENTITY || swizzle.g == VK_COMPONENT_SWIZZLE_G) &&
+           (swizzle.b == VK_COMPONENT_SWIZZLE_IDENTITY || swizzle.b == VK_COMPONENT_SWIZZLE_B) &&
+           (swizzle.a == VK_COMPONENT_SWIZZLE_IDENTITY || swizzle.a == VK_COMPONENT_SWIZZLE_A);
+}
 }
 struct VulkanVideo::Impl
 {
@@ -58,7 +72,7 @@ struct VulkanVideo::Impl
     };
     std::array<Frame, frame_count> frames;
     std::atomic<std::uint32_t> sync_index{0};
-    bool frame_started = false, shared_queue = false, output_initialized = false;
+    bool frame_started = false, shared_queue = false, output_initialized = false, snapshot_transfer = false;
     VkDescriptorSetLayout descriptor_layout = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
@@ -443,6 +457,10 @@ void VulkanVideo::negotiate(const retro_hw_render_context_negotiation_interface_
                 (n->interface_version >= 2)
                     ? sizeof(*n)
                     : offsetof(retro_hw_render_context_negotiation_interface_vulkan, create_instance));
+}
+void VulkanVideo::enable_snapshot_transfer()
+{
+    impl->snapshot_transfer = true;
 }
 SDL_Renderer* VulkanVideo::create_renderer(SDL_Window* window, bool fullscreen, bool direct_display, bool hdr)
 {
@@ -922,12 +940,20 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height, bool capture)
     }
     if (capture)
     {
-        s.allocate(width, height, VK_FORMAT_R8G8B8A8_UNORM);
+        s.allocate(width, height, snapshot_format);
     }
+    const bool transfer_ownership = s.source_family != VK_QUEUE_FAMILY_IGNORED &&
+                                    s.source_family != s.context.queue_family_index && !s.waits.empty() &&
+                                    s.commands.empty();
+    const bool copy = capture && s.snapshot_transfer && s.shared_queue && !transfer_ownership &&
+                      identity_view(image.create_info);
+    const auto snapshot_stage = copy ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    const auto source_read = copy ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_SHADER_READ_BIT;
+    const auto snapshot_write = copy ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_SHADER_WRITE_BIT;
     auto& frame = s.current_frame();
     s.wait_frame(frame);
     const auto command = frame.command;
-    if (capture)
+    if (capture && !copy)
     {
         auto source_view = image.image_view;
         if (!source_view)
@@ -963,15 +989,15 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height, bool capture)
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     }
-    const bool transfer = s.source_family != VK_QUEUE_FAMILY_IGNORED &&
-                          s.source_family != s.context.queue_family_index && !s.waits.empty() && s.commands.empty();
     auto& src = barriers[0];
     src.image = image.create_info.image;
-    src.oldLayout = src.newLayout = image.image_layout;
+    src.oldLayout = image.image_layout;
+    src.newLayout = (copy && image.image_layout != VK_IMAGE_LAYOUT_GENERAL)
+                        ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : image.image_layout;
     src.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-    src.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    src.dstAccessMask = source_read;
     src.subresourceRange = image.create_info.subresourceRange;
-    if (transfer)
+    if (transfer_ownership)
     {
         src.srcQueueFamilyIndex = s.source_family;
         src.dstQueueFamilyIndex = s.context.queue_family_index;
@@ -980,29 +1006,40 @@ SDL_Texture* VulkanVideo::frame(unsigned width, unsigned height, bool capture)
     auto& dst = barriers[1];
     dst.image = s.output;
     dst.oldLayout = s.output_initialized ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
-    dst.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    dst.newLayout = copy ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
     dst.srcAccessMask = s.output_initialized ? VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT : 0;
-    dst.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
+    dst.dstAccessMask = snapshot_write;
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, snapshot_stage, 0, 0,
                          nullptr, 0, nullptr, capture ? 2 : 1, barriers);
-    if (capture)
+    if (copy)
+    {
+        VkImageCopy region{};
+        region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, src.subresourceRange.baseMipLevel,
+                                 src.subresourceRange.baseArrayLayer, 1};
+        region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.extent = {width, height, 1};
+        vkCmdCopyImage(command, src.image, src.newLayout, dst.image, dst.newLayout, 1, &region);
+    }
+    else if (capture)
     {
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline_layout, 0, 1, &frame.descriptors, 0,
                                 nullptr);
         vkCmdDispatch(command, (width + 15) / 16, (height + 15) / 16, 1);
     }
-    src.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    src.oldLayout = src.newLayout;
+    src.newLayout = image.image_layout;
+    src.srcAccessMask = source_read;
     src.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-    if (transfer)
+    if (transfer_ownership)
     {
         src.srcQueueFamilyIndex = s.context.queue_family_index;
         src.dstQueueFamilyIndex = s.source_family;
         src.dstAccessMask = 0;
     }
-    dst.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    dst.oldLayout = dst.newLayout;
     dst.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    dst.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    dst.srcAccessMask = snapshot_write;
     dst.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     // Some cores reuse private depth/working images between submissions.
     // Include those writes in the GPU handoff before the next core frame.

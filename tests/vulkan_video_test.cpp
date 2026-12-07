@@ -79,6 +79,7 @@ int main(int argc, char**) {
         require(window, SDL_GetError());
         {
             VulkanVideo video;
+            video.enable_snapshot_transfer();
             retro_hw_render_context_negotiation_interface_vulkan negotiation{};
             negotiation.interface_type = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN;
             negotiation.interface_version = 1;
@@ -125,10 +126,12 @@ int main(int argc, char**) {
                 video.begin_frame();
                 require(api.get_sync_index(api.handle) == frame_index % 3, "Vulkan synchronization slots did not rotate");
                 VkImage image{}; VkDeviceMemory memory{};
-                VkImageCreateInfo ci{}; ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO; ci.imageType = VK_IMAGE_TYPE_2D; ci.format = VK_FORMAT_R8G8B8A8_UNORM;
+                const bool copy = frame_index % 2 == 0 || frame_index == 7;
+                VkImageCreateInfo ci{}; ci.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO; ci.imageType = VK_IMAGE_TYPE_2D;
+                ci.format = copy ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_B8G8R8A8_UNORM;
                 ci.extent = {size, size, 1}; ci.mipLevels = ci.arrayLayers = 1; ci.samples = VK_SAMPLE_COUNT_1_BIT; ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-                // Exported images need sampling support, not transfer-source usage (Flycast).
                 ci.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+                if (copy) ci.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
                 vk_ok(vkCreateImage(api.device, &ci, nullptr, &image));
                 VkMemoryRequirements req{}; vkGetImageMemoryRequirements(api.device, image, &req);
                 VkPhysicalDeviceMemoryProperties props{}; vkGetPhysicalDeviceMemoryProperties(api.gpu, &props);
@@ -146,10 +149,12 @@ int main(int argc, char**) {
                 const bool rollback = frame_index == 1 || frame_index == 5;
                 VkClearColorValue red{{1, rollback ? 1.f : 0.f, 0, 1}};
                 vkCmdClearColorImage(cmd, image, barrier.newLayout, &red, 1, &barrier.subresourceRange);
-                barrier.oldLayout = barrier.newLayout; barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL; barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+                barrier.oldLayout = barrier.newLayout;
+                barrier.newLayout = copy && frame_index != 7 ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+                barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
                 vk_ok(vkEndCommandBuffer(cmd));
-                retro_vulkan_image frame{}; frame.image_layout = VK_IMAGE_LAYOUT_GENERAL;
+                retro_vulkan_image frame{}; frame.image_layout = barrier.newLayout;
                 frame.create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO; frame.create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
                 frame.create_info.image = image; frame.create_info.format = ci.format; frame.create_info.subresourceRange = barrier.subresourceRange;
                 VkSemaphore ready{}, released{};

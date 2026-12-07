@@ -36,7 +36,7 @@ struct HardwareVideo::Impl
     unsigned snapshot_width = 0, snapshot_height = 0;
     unsigned width = 0, height = 0;
     bool flip = false, modern = false;
-    bool sync_capable = false;
+    bool sync_capable = false, core_active = false;
     bool es = false, needs_depth = false, needs_stencil = false;
 
 #define FUNCTION(api_name, name) decltype(&gl##api_name) name = nullptr
@@ -305,8 +305,13 @@ SDL_Renderer* HardwareVideo::create_renderer(SDL_Window* window)
 void HardwareVideo::make_current()
 {
     auto& g = *impl;
+    if (!g.context)
+    {
+        return;
+    }
+    g.core_active = true;
     const auto current = SDL_GL_GetCurrentContext();
-    if (!g.context || (current == g.context && SDL_GL_GetCurrentWindow() == g.window))
+    if (current == g.context && SDL_GL_GetCurrentWindow() == g.window)
     {
         return;
     }
@@ -331,10 +336,18 @@ void HardwareVideo::make_current()
         g.delete_sync(fence);
     }
 }
-void HardwareVideo::finish_frame()
+void HardwareVideo::begin_presentation()
 {
-    make_current();
     auto& g = *impl;
+    if (!g.core_active)
+    {
+        if (SDL_GL_GetCurrentContext() != g.ui_context || SDL_GL_GetCurrentWindow() != g.ui_window)
+        {
+            require(SDL_GL_MakeCurrent(g.ui_window, g.ui_context), "Activate presentation context");
+        }
+        return;
+    }
+    make_current();
     GLsync fence = g.sync_capable ? g.fence_sync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
     if (fence)
     {
@@ -350,6 +363,7 @@ void HardwareVideo::finish_frame()
         g.wait_sync(fence, 0, GL_TIMEOUT_IGNORED);
         g.delete_sync(fence);
     }
+    g.core_active = false;
 }
 void HardwareVideo::snapshot_frame(unsigned width, unsigned height)
 {

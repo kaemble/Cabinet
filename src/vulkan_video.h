@@ -10,6 +10,7 @@ public:
     VulkanVideo();
     ~VulkanVideo();
     void negotiate(const retro_hw_render_context_negotiation_interface_vulkan* negotiation);
+    void enable_snapshot_transfer();
     SDL_Renderer* create_renderer(SDL_Window* window, bool fullscreen = false, bool direct_display = false, bool hdr = false);
     SDL_Renderer* create_secondary_renderer(SDL_Window* window);
     SDL_Texture* secondary_texture(SDL_Texture* primary);

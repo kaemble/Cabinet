@@ -20,7 +20,7 @@ public:
     SDL_GLContext renderer_context() const;
     void snapshot_frame(unsigned width, unsigned height);
     SDL_Texture* wrap_texture(bool snapshot = false);
-    void finish_frame();
+    void begin_presentation();
     bool flipped() const;
     void create_framebuffer(unsigned width, unsigned height);
     void make_current();

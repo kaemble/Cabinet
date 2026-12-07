@@ -581,7 +581,7 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
                 session.callback_error = error.what();
             }
         }
-    } restore{s};
+    };
     SDL_PixelFormat frame_format = s.format;
     const bool hardware_frame = pixels == RETRO_HW_FRAME_BUFFER_VALID;
     if (hardware_frame)
@@ -615,9 +615,10 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
             {
                 s.hardware->snapshot_frame(width, height);
             }
-            s.hardware->finish_frame();
             if (!s.texture || !s.texture_is_hardware || s.texture_is_snapshot != s.runahead_active)
             {
+                RestoreCoreContext restore{s};
+                s.hardware->begin_presentation();
                 if (s.texture)
                 {
                     SDL_DestroyTexture(s.texture);
@@ -636,6 +637,7 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         }
         return;
     }
+    RestoreCoreContext restore{s};
     if (!width || !height || pitch > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
         s.callback_error = "Invalid video frame from core";
@@ -1351,6 +1353,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                                           (options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     check(session.window != nullptr);
     SDL_SetWindowMinimumSize(session.window, 480, 420);
+    if (session.vulkan && std::string_view(info.library_name) == "dolphin-emu")
+    {
+        // Dolphin's Vulkan swapchain images support transfers. Some cores export sampled-only images.
+        session.vulkan->enable_snapshot_transfer();
+    }
     session.renderer = session.vulkan ? session.vulkan->create_renderer(session.window, options.fullscreen, armada_video, options.hdr)
                        : session.hardware ? session.hardware->create_renderer(session.window)
                                           : SDL_CreateRenderer(session.window, nullptr);
@@ -1921,6 +1928,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         if (session.vulkan)
         {
             presentation_lock = std::unique_lock<VulkanVideo>(*session.vulkan);
+        }
+        if (session.hardware)
+        {
+            session.hardware->begin_presentation();
         }
         if (!shaders_active)
         {
