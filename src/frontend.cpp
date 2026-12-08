@@ -4,6 +4,7 @@
 #include <utility>
 #include "system_catalog.h"
 #include "ui_text.h"
+#include "ui_footer.h"
 #include <libretro.h>
 #include <algorithm>
 
@@ -1929,11 +1930,11 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     const float scale = std::min(w / 1280.0f, h / 720.0f);
     const int body = std::max(18, static_cast<int>(24 * scale));
-    const int small = std::max(16, static_cast<int>(21 * scale));
+    const Footer footer(w, h);
+    const int small = footer.text_size;
     const int heading_size = std::max(24, static_cast<int>(32 * scale));
-    const float margin = std::max(24.0f, w * .045f);
-    const bool compact = w < 760;
-    const float bar_height = compact ? small * 2.0f + 34 : std::max(44.0f, 44 * scale);
+    const float margin = footer.margin;
+    const float bar_height = footer.bar_height;
     auto box = [&](SDL_FRect rect, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a)
     {
         SDL_SetRenderDrawColor(renderer, r, g, b, a);
@@ -2138,17 +2139,7 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
         {
             description = (selected == 0) ? "Use Left / Right to adjust volume" : "Return to Configuration";
         }
-        box({0, bar_top, w, bar_height}, 16, 16, 16, 255);
-        const float icon_size = small * 1.35f;
-        const float gap = small * .35f;
-        const float between = small;
-        struct Prompt
-        {
-            const char* icon;
-            const char* title;
-            int action;
-        };
-        std::vector<Prompt> prompts;
+        std::vector<FooterPrompt> prompts;
         const bool shader_row = page == Page::Shaders && selected < static_cast<int>(shaders.effects.size());
         const bool unbind = (page == Page::Bindings || page == Page::Hotkeys) && !capturing &&
                             selected < static_cast<int>(((page == Page::Hotkeys) ? hotkeys : bindings).rows().size());
@@ -2179,34 +2170,8 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
             prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_east" : "controller_buttons_south") : "keyboard_enter",
                                shader_move ? "Done" : "Select", -3});
         }
-        auto prompt_width = [&](const Prompt& prompt)
-        {
-            return (*prompt.icon ? icon_size + gap : 0) + font.width(prompt.title, small);
-        };
-        float x = w - margin + between;
-        for (const auto& prompt : prompts)
-        {
-            x -= prompt_width(prompt) + between;
-        }
-        const float text_lift = small * .15f;
-        const float prompt_y = (compact ? h - small - 14 : bar_top + (bar_height - small) / 2 - 2) - text_lift;
-        font.draw(margin, bar_top + (compact ? 6 : (bar_height - small) / 2 - 2) - text_lift, description, small, white,
-                  compact ? w - margin * 2 : x - margin - between);
-        for (const auto& prompt : prompts)
-        {
-            const float prompt_size = prompt_width(prompt);
-            if (prompt.action != -1)
-            {
-                mouse_targets.push_back({{x, prompt_y - 4, prompt_size, icon_size + 8}, prompt.action});
-            }
-            if (*prompt.icon)
-            {
-                font.icon(x, prompt_y + text_lift - (icon_size - small) / 2 + 2, icon_size, prompt.icon);
-                x += icon_size + gap;
-            }
-            font.draw(x, prompt_y, prompt.title, small, white);
-            x += font.width(prompt.title, small) + between;
-        }
+        footer.draw(renderer, font, description, prompts,
+                    [&](SDL_FRect rect, int action) { mouse_targets.push_back({rect, action}); });
     }
     if (!presented_notice.empty())
     {

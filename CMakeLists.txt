@@ -35,7 +35,7 @@ foreach(ASSET_KIND IN ITEMS FONT ICON)
       "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake"
     COMMENT "Embedding ${ASSET_NAME} assets" VERBATIM)
 endforeach()
-add_library(cabinet_text STATIC src/ui_text.cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/font_data.cpp" "${CMAKE_CURRENT_BINARY_DIR}/generated/icon_data.cpp")
+add_library(cabinet_text STATIC src/ui_text.cpp src/ui_footer.cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/font_data.cpp" "${CMAKE_CURRENT_BINARY_DIR}/generated/icon_data.cpp")
 target_compile_features(cabinet_text PUBLIC cxx_std_20)
 target_include_directories(cabinet_text PUBLIC src)
 target_link_libraries(cabinet_text PUBLIC SDL3::SDL3-static Freetype::Freetype)

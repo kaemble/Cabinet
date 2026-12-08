@@ -1,4 +1,5 @@
 #include "home_window.h"
+#include "ui_footer.h"
 #include <cmath>
 
 namespace
@@ -131,10 +132,11 @@ void Home::Layout::resize(int window_width, int window_height)
     height = static_cast<float>(window_height);
     const float scale = std::min(window_width / 1280.0f, window_height / 720.0f);
     body = std::max(18, static_cast<int>(18 * scale));
-    small = std::max(16, static_cast<int>(21 * scale));
+    const Footer footer(width, height);
+    small = footer.text_size;
     heading = std::max(24, static_cast<int>(32 * scale));
     gap = std::max(12.0f, 12 * scale);
-    bar_height = (window_width < 760) ? small * 2.0f + 34 : std::max(44.0f, 44 * scale);
+    bar_height = footer.bar_height;
     side = window_width * .20f;
     left = side + gap;
     content = width - left - gap;
@@ -421,17 +423,9 @@ void Home::draw()
     {
         draw_modal();
     }
-    box({0, bottom, l.width, l.bar_height}, {16, 16, 16, 255});
-    const bool compact = l.width < 760;
-    const float margin = std::max(24.0f, l.width * .045f), icon_size = l.small * 1.35f, gap = l.small * .35f;
-    const float between = l.small, lift = l.small * .15f;
-    struct Prompt
-    {
-        const char* icon;
-        const char* title;
-        int kind;
-    };
-    std::vector<Prompt> prompts;
+    const Footer footer(l.width, l.height);
+    const bool compact = footer.compact;
+    std::vector<FooterPrompt> prompts;
     if (pad && can_clear_search())
     {
         prompts.push_back({"controller_buttons_north", "Clear", 9});
@@ -474,36 +468,11 @@ void Home::draw()
                            (text_field != TextField::None || (modal == Modal::MultiDisc && disc_move_origin))
                                ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
     }
-    auto prompt_width = [&](const Prompt& prompt)
-    {
-        return (*prompt.icon ? icon_size + gap : 0) + text.width(prompt.title, l.small);
-    };
-    float x = l.width - margin + between;
-    for (const auto& prompt : prompts)
-    {
-        x -= prompt_width(prompt) + between;
-    }
-    const float prompt_y = (compact ? l.height - l.small - 14 : bottom + (l.bar_height - l.small) / 2 - 2) - lift;
-    label(margin, bottom + (compact ? 6 : (l.bar_height - l.small) / 2 - 2) - lift,
-          process.active() ? (process.stopping() ? "Stopping game..." : process.ready() ? "Game running" : "Preparing game...")
-          : game()         ? game()->title
-                           : "",
-          l.small, ink, compact ? l.width - margin * 2 : x - margin - between);
-    for (const auto& prompt : prompts)
-    {
-        const float width = prompt_width(prompt);
-        if (prompt.kind >= 0)
-        {
-            hits.push_back({{x, prompt_y - 4, width, icon_size + 8}, prompt.kind, 0});
-        }
-        const float inset = *prompt.icon ? icon_size + gap : 0;
-        if (*prompt.icon)
-        {
-            text.icon(x, prompt_y + lift - (icon_size - l.small) / 2 + 2, icon_size, prompt.icon);
-        }
-        label(x + inset, prompt_y, prompt.title, l.small);
-        x += width + between;
-    }
+    footer.draw(renderer, text,
+                process.active() ? (process.stopping() ? "Stopping game..." : process.ready() ? "Game running" : "Preparing game...")
+                : game()         ? game()->title
+                                 : "",
+                prompts, [&](SDL_FRect rect, int action) { hits.push_back({rect, action, 0}); });
     if (!message.empty() && SDL_GetTicks() < message_until)
     {
         const float width = l.content - l.gap * 2;
