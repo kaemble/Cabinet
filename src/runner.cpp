@@ -69,9 +69,10 @@ static void check(bool success)
     }
 }
 
-static Session* current = nullptr;
+using runner_session::current;
 static bool core_rumble(unsigned port, retro_rumble_effect effect, std::uint16_t strength)
 {
+    std::lock_guard lock(runner_session::current_mutex);
     if (!current || port != 0 || (effect != RETRO_RUMBLE_STRONG && effect != RETRO_RUMBLE_WEAK))
     {
         return false;
@@ -84,6 +85,7 @@ static bool core_rumble(unsigned port, retro_rumble_effect effect, std::uint16_t
 }
 static bool core_set_sensor_state(unsigned port, retro_sensor_action action, unsigned)
 {
+    std::lock_guard lock(runner_session::current_mutex);
     if (!current || port != 0 || !current->frontend.gyro_available)
     {
         return false;
@@ -105,15 +107,21 @@ static bool core_set_sensor_state(unsigned port, retro_sensor_action action, uns
 }
 static float core_sensor_input(unsigned port, unsigned id)
 {
+    std::lock_guard lock(runner_session::current_mutex);
     return current && port == 0 && current->frontend.gyro_available
                ? current->frontend.motion_sensor_input(id)
                : 0.0f;
 }
 static void core_log(retro_log_level level, const char* fmt, ...)
 {
+    int log_level;
+    {
+        std::lock_guard lock(runner_session::current_mutex);
+        log_level = current ? current->core_log_level : RETRO_LOG_WARN;
+    }
     // Some cores emit a trace for every emulated register access. Writing
     // these to the terminal can cost more than running the emulation itself.
-    if (static_cast<int>(level) < (current ? current->core_log_level : RETRO_LOG_WARN))
+    if (static_cast<int>(level) < log_level)
     {
         return;
     }
@@ -124,7 +132,7 @@ static void core_log(retro_log_level level, const char* fmt, ...)
 }
 static std::uintptr_t hardware_framebuffer()
 {
-    return current->hardware ? current->hardware->framebuffer() : 0;
+    return current && current->hardware ? current->hardware->framebuffer() : 0;
 }
 static retro_proc_address_t hardware_proc(const char* name)
 {
@@ -132,6 +140,10 @@ static retro_proc_address_t hardware_proc(const char* name)
 }
 static bool environment(unsigned command, void* data)
 {
+    if (!current)
+    {
+        return false;
+    }
     if (current->speculative || current->runahead.state_operation)
     {
         switch (command)
@@ -528,6 +540,10 @@ static bool environment(unsigned command, void* data)
 
 static void video(const void* pixels, unsigned width, unsigned height, std::size_t pitch)
 {
+    if (!current)
+    {
+        return;
+    }
     const bool hidden = !current->output_enabled || current->runahead.state_operation;
     if (hidden && current->vulkan && current->hw_ready &&
         (pixels == RETRO_HW_FRAME_BUFFER_VALID || !pixels))
@@ -717,7 +733,8 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
 
 static std::size_t audio_batch(const std::int16_t* samples, std::size_t frames)
 {
-    if (!current->output_enabled || current->runahead.state_operation)
+    std::lock_guard lock(runner_session::current_mutex);
+    if (!current || !current->output_enabled || current->runahead.state_operation)
     {
         return frames;
     }
@@ -745,7 +762,8 @@ static void set_fast_forward(Session& s, bool enabled)
 }
 static void audio_sample(std::int16_t left, std::int16_t right)
 {
-    if (!current->output_enabled || current->runahead.state_operation)
+    std::lock_guard lock(runner_session::current_mutex);
+    if (!current || !current->output_enabled || current->runahead.state_operation)
     {
         return;
     }
@@ -760,7 +778,7 @@ static void audio_sample(std::int16_t left, std::int16_t right)
 }
 static void input_poll()
 {
-    if (current->speculative || current->runahead.state_operation || current->preempting)
+    if (!current || current->speculative || current->runahead.state_operation || current->preempting)
     {
         return;
     }
@@ -849,6 +867,10 @@ static void sample_pointer()
 
 static std::int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
+    if (!current)
+    {
+        return 0;
+    }
     if ((current->speculative && !current->preempting) || current->runahead.state_operation)
     {
         return current->runahead_input.get(port, device, index, id);
@@ -1213,7 +1235,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     session.multi_disc = options.multi_disc;
     session.fast_forward = session.frontend.fast_forward = options.fast_forward;
     session.core_log_level = options.core_log_level;
-    current = &session;
+    {
+        std::lock_guard lock(runner_session::current_mutex);
+        current = &session;
+    }
     const auto data_dir = application_data(options.data_dir);
     session.system_dir = (options.system_dir.empty() ? data_dir / "system" : fs::absolute(options.system_dir)).string();
     session.saves.directory = (options.save_dir.empty() ? data_dir / "saves" : fs::absolute(options.save_dir)).string();

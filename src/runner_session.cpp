@@ -2,6 +2,12 @@
 #include <iostream>
 #include <mutex>
 
+namespace runner_session
+{
+Session* current = nullptr;
+std::mutex current_mutex;
+}
+
 void Session::finish_autosave()
 {
     try
@@ -16,6 +22,11 @@ void Session::finish_autosave()
 
     Session::~Session()
     {
+        {
+            // Wait for in-flight background callbacks before destroying session resources.
+            std::lock_guard lock(runner_session::current_mutex);
+            runner_session::current = nullptr;
+        }
         async_audio.clear();
         frontend.stop_rumble();
         saves.playtime.update(SDL_GetTicks(), false);

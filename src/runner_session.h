@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 // One session per process. All core calls and video callbacks run on the main
@@ -155,3 +156,9 @@ struct Session
     }
     ~Session();
 };
+
+namespace runner_session
+{
+extern Session* current;
+extern std::mutex current_mutex;
+}

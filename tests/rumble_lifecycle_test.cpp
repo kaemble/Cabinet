@@ -63,8 +63,12 @@ int main() {
                 ui.rumble_enabled = true;
                 api.set_rumble_state(0, RETRO_RUMBLE_STRONG, 30000); ui.update(true, 5);
                 require(motors[0] == 30000, "Rumble could not be re-enabled");
-                current = nullptr;
             }
+            require(current == nullptr, "Session shutdown left the callback session attached");
+            require(!core_rumble(0, RETRO_RUMBLE_STRONG, 1), "Late rumble request accepted");
+            require(!core_set_sensor_state(0, RETRO_SENSOR_GYROSCOPE_ENABLE, 60), "Late sensor request accepted");
+            require(core_sensor_input(0, RETRO_SENSOR_GYROSCOPE_X) == 0, "Late sensor input was not neutral");
+            core_log(RETRO_LOG_DEBUG, "Late log callback\n");
             require(motors == std::array<Uint16,2>{}, "Session shutdown left rumble running");
             SDL_DetachVirtualJoystick(id);
         }
