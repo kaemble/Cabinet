@@ -55,6 +55,9 @@ public:
     Home(SDL_Window* window, SDL_Renderer* renderer, const fs::path& data, std::string executable,
          HomeLogger logger = {}, SteamGridDB::Request artwork_request = {});
     ~Home();
+    void set_renderer(SDL_Renderer* value);
+    bool focused() const;
+    bool can_release_renderer() const;
     void event(SDL_Event event);
     void tick();
     int wait_timeout() const;

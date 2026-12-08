@@ -5,6 +5,9 @@
 #include <charconv>
 #include <iostream>
 #include <memory>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 int run_home(int argc, char** argv)
 {
@@ -128,10 +131,36 @@ int run_home(int argc, char** argv)
     }
     int ticks = 0;
     bool presented = false;
+    Uint64 renderer_retry_at = 0;
+    auto restore_renderer = [&]
+    {
+        if (renderer || SDL_GetTicks() < renderer_retry_at)
+        {
+            return false;
+        }
+        renderer.reset(SDL_CreateRenderer(window.get(), nullptr));
+        if (!renderer)
+        {
+            if (!renderer_retry_at)
+            {
+                home.report_error(std::string("Could not restore the library renderer: ") + SDL_GetError());
+            }
+            renderer_retry_at = SDL_GetTicks() + 500;
+            return false;
+        }
+        renderer_retry_at = 0;
+        home.set_renderer(renderer.get());
+        return true;
+    };
     auto dispatch = [&](const SDL_Event& event)
     {
         try
         {
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && home.focused() && restore_renderer())
+            {
+                // Rebuild hit targets before handling the click that focused Home.
+                home.draw();
+            }
             home.event(event);
         }
         catch (const std::exception& error)
@@ -167,9 +196,23 @@ int run_home(int argc, char** argv)
         {
             home.report_error(error.what());
         }
-        const auto flags = SDL_GetWindowFlags(window.get());
-        const bool visible = (flags & SDL_WINDOW_INPUT_FOCUS) && !(flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
-        if (frames || !presented || (home.needs_redraw && visible))
+        if (!frames && presented && home.can_release_renderer())
+        {
+            if (renderer)
+            {
+                home.set_renderer(nullptr);
+                renderer.reset();
+#ifdef __GLIBC__
+                // Return freed texture and driver allocations that malloc arenas retain.
+                malloc_trim(0);
+#endif
+            }
+        }
+        else
+        {
+            restore_renderer();
+        }
+        if (renderer && (frames || !presented || (home.needs_redraw && home.focused())))
         {
             home.draw();
             home.needs_redraw = false;

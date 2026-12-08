@@ -66,6 +66,28 @@ Home::~Home()
     }
 }
 
+void Home::set_renderer(SDL_Renderer* value)
+{
+    text.set_renderer(value);
+    grid_titles.set_renderer(value);
+    boxart.set_renderer(value);
+    renderer = value;
+    measured_playtime_width = 0;
+    hits.clear();
+    needs_redraw = true;
+}
+
+bool Home::focused() const
+{
+    const auto flags = SDL_GetWindowFlags(window);
+    return (flags & SDL_WINDOW_INPUT_FOCUS) && !(flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+}
+
+bool Home::can_release_renderer() const
+{
+    return process.active() && process.ready() && !focused();
+}
+
 void Home::recount_systems()
 {
     system_counts.clear();
@@ -146,8 +168,8 @@ void Home::refilter(std::int64_t preserve)
 
 int Home::wait_timeout() const
 {
-    const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    if (needs_redraw && focused)
+    const bool has_focus = focused();
+    if (needs_redraw && has_focus && renderer)
     {
         return 0;
     }
@@ -165,14 +187,18 @@ int Home::wait_timeout() const
     }
     if (process.active())
     {
-        sooner(focused ? 100 : 500);
+        sooner(has_focus ? 100 : 500);
+    }
+    if (!renderer)
+    {
+        sooner(500);
     }
     const auto now = SDL_GetTicks();
-    if (focused && text_field != TextField::None)
+    if (has_focus && text_field != TextField::None)
     {
         sooner(next_caret > now ? static_cast<int>(next_caret - now) : 0);
     }
-    if (focused && repeat_direction)
+    if (has_focus && repeat_direction)
     {
         sooner((repeat_at > now) ? static_cast<int>(repeat_at - now) : 0);
     }
@@ -187,8 +213,7 @@ void Home::tick()
 {
     poll_artwork();
     poll_archive();
-    if (text_field != TextField::None && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
-        SDL_GetTicks() >= next_caret)
+    if (text_field != TextField::None && focused() && SDL_GetTicks() >= next_caret)
     {
         caret_visible = !caret_visible;
         next_caret = SDL_GetTicks() + 500;
@@ -251,5 +276,5 @@ void Home::tick()
             SDL_RaiseWindow(window);
         }
     }
-    controller_input((SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+    controller_input(focused());
 }

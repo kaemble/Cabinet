@@ -12,6 +12,7 @@ class BoxArt
 {
 public:
     BoxArt(SDL_Renderer* renderer, const std::filesystem::path& data);
+    void set_renderer(SDL_Renderer* value);
     void select(const std::filesystem::path& source);
     void select_data(const std::string& data);
     void save(const std::string& game_id);
@@ -21,10 +22,11 @@ public:
     std::filesystem::path file(const std::string& game_id) const;
 
 private:
-    void stage(SDL_Surface* image);
-    SDL_Texture* texture_for(const std::string& game_id, int width, int height, bool preview);
     using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
     using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+    void stage(SDL_Surface* image);
+    Texture make_texture(SDL_Surface* image) const;
+    SDL_Texture* texture_for(const std::string& game_id, int width, int height, bool preview);
     struct CacheEntry
     {
         Texture texture;

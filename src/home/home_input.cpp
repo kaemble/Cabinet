@@ -301,12 +301,12 @@ void Home::event(SDL_Event event)
     {
         text_dragging = false;
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION && text_dragging && text_field != TextField::None)
+    if (renderer && event.type == SDL_EVENT_MOUSE_MOTION && text_dragging && text_field != TextField::None)
     {
         SDL_ConvertEventToRenderCoordinates(renderer, &event);
         place_caret(text_rect, event.motion.x, true);
     }
-    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
+    if (renderer && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT)
     {
         SDL_ConvertEventToRenderCoordinates(renderer, &event);
         const SDL_FPoint point{event.button.x, event.button.y};

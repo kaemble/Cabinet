@@ -18,6 +18,7 @@ public:
     ~TextRenderer();
     TextRenderer(const TextRenderer&) = delete;
     TextRenderer& operator=(const TextRenderer&) = delete;
+    void set_renderer(SDL_Renderer* value);
     void draw(float x, float y, const std::string& text, int size, SDL_Color color, float max_width = 10000);
     void icon(float x, float y, float size, const std::string& name);
     float width(const std::string& text, int size);

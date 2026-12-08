@@ -186,6 +186,14 @@ int main()
             const std::string jpeg_bytes{std::istreambuf_iterator<char>(jpeg_input), std::istreambuf_iterator<char>()};
             art.select_data(jpeg_bytes);
             require(pixel(art, true, 40, 40).g > 210, "Downloaded JPEG data did not decode");
+            art.set_renderer(nullptr);
+            require(art.pending(), "Detaching the renderer lost the staged image");
+            art.set_renderer(renderer);
+            require(pixel(art, true, 40, 40).g > 210, "Staged preview did not render after reattaching");
+            art.set_renderer(nullptr);
+            art.select(png);
+            art.set_renderer(renderer);
+            require(pixel(art, true, 40, 40).r == 220, "Artwork staged without a renderer did not render");
             art.select(jpeg);
             require(pixel(art, true, 40, 40).g > 210, "JPEG preview did not decode");
             art.reset();

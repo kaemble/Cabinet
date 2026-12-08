@@ -93,6 +93,12 @@ TextRenderer::TextRenderer(SDL_Renderer* renderer, Font font) : renderer(rendere
 }
 TextRenderer::~TextRenderer()
 {
+    set_renderer(nullptr);
+    FT_Done_Face(face);
+    FT_Done_FreeType(library);
+}
+void TextRenderer::set_renderer(SDL_Renderer* value)
+{
     for (auto& [name, texture] : icons)
     {
         SDL_DestroyTexture(texture);
@@ -104,8 +110,9 @@ TextRenderer::~TextRenderer()
             SDL_DestroyTexture(glyph.texture);
         }
     }
-    FT_Done_Face(face);
-    FT_Done_FreeType(library);
+    icons.clear();
+    glyphs.clear();
+    renderer = value;
 }
 TextRenderer::Glyph& TextRenderer::glyph(std::uint32_t code, int size)
 {

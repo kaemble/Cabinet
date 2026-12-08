@@ -283,7 +283,10 @@ void Home::update_layout()
     }
     layout.resize(width, height);
     // Layout uses window points; SDL maps these to all available output pixels.
-    SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_STRETCH);
+    if (renderer)
+    {
+        SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_STRETCH);
+    }
     const float view_height = layout.height - layout.bar_height;
     const float system_stride = layout.system_height + Layout::compact_row_gap;
     const float total_height = layout.systems_top + system_count() * system_stride + layout.gap;

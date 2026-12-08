@@ -270,6 +270,14 @@ BoxArt::BoxArt(SDL_Renderer* renderer, const std::filesystem::path& data)
 {
 }
 
+void BoxArt::set_renderer(SDL_Renderer* value)
+{
+    preview_texture.reset();
+    textures.clear();
+    cached_bytes = 0;
+    renderer = value;
+}
+
 std::filesystem::path BoxArt::file(const std::string& game_id) const
 {
     if (game_id.empty() || !std::all_of(game_id.begin(), game_id.end(), [](unsigned char c)
@@ -310,14 +318,23 @@ void BoxArt::stage(SDL_Surface* surface)
     }
     check_size(image->w, image->h);
     image = fit_image(std::move(image), stored_side, stored_side);
-    Texture texture(SDL_CreateTextureFromSurface(renderer, image.get()), SDL_DestroyTexture);
-    if (!texture)
+    auto texture = make_texture(image.get());
+    if (renderer && !texture)
     {
         throw std::runtime_error(SDL_GetError());
     }
-    SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_LINEAR);
     selected = std::move(image);
     preview_texture = std::move(texture);
+}
+
+BoxArt::Texture BoxArt::make_texture(SDL_Surface* image) const
+{
+    Texture texture((renderer && image) ? SDL_CreateTextureFromSurface(renderer, image) : nullptr, SDL_DestroyTexture);
+    if (texture)
+    {
+        SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_LINEAR);
+    }
+    return texture;
 }
 
 void BoxArt::save(const std::string& game_id)
@@ -365,6 +382,10 @@ bool BoxArt::pending() const
 
 SDL_Texture* BoxArt::texture_for(const std::string& game_id, int width, int height, bool preview)
 {
+    if (preview && selected && !preview_texture)
+    {
+        preview_texture = make_texture(selected.get());
+    }
     SDL_Texture* texture = preview ? preview_texture.get() : nullptr;
     if (!texture && !game_id.empty())
     {
@@ -400,11 +421,7 @@ SDL_Texture* BoxArt::texture_for(const std::string& game_id, int width, int heig
                 cached_bytes -= oldest->second.bytes;
                 textures.erase(oldest);
             }
-            Texture loaded(image ? SDL_CreateTextureFromSurface(renderer, image.get()) : nullptr, SDL_DestroyTexture);
-            if (loaded)
-            {
-                SDL_SetTextureScaleMode(loaded.get(), SDL_SCALEMODE_LINEAR);
-            }
+            auto loaded = make_texture(image.get());
             const auto loaded_bytes = loaded ? bytes : 0;
             found = textures.emplace(key, CacheEntry{std::move(loaded), loaded_bytes, 0}).first;
             cached_bytes += loaded_bytes;
@@ -417,7 +434,7 @@ SDL_Texture* BoxArt::texture_for(const std::string& game_id, int width, int heig
 
 bool BoxArt::draw(const std::string& game_id, const SDL_FRect& area, bool preview)
 {
-    if (area.w <= 0 || area.h <= 0)
+    if (!renderer || area.w <= 0 || area.h <= 0)
     {
         return false;
     }
