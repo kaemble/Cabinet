@@ -67,11 +67,11 @@ int main()
             jpeg_destroy_compress(&compressor);
             std::fclose(output);
             const SDL_FRect area{0, 0, 80, 80};
-            auto pixel = [&](BoxArt& images, bool preview, int x, int y)
+            auto pixel = [&](BoxArt& images, bool preview, int x, int y, float side = 80)
             {
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
                 SDL_RenderClear(renderer);
-                require(images.draw(id, area, preview), "Box art did not render");
+                require(images.draw(id, {0, 0, side, side}, preview), "Box art did not render");
                 auto* surface = SDL_RenderReadPixels(renderer, nullptr);
                 require(surface, SDL_GetError());
                 SDL_Color color{};
@@ -103,6 +103,63 @@ int main()
             require(!cache.draw("cache-overflow", area), "Missing art should use the placeholder");
             require(cache.draw("recent", area), "Cache overflow evicted recently drawn art");
             require(!cache.draw("oldest", area), "Cache overflow retained the least recently used art");
+            const auto large_png = directory.path / "Large.png";
+            auto* large_image = SDL_CreateSurface(1024, 1024, SDL_PIXELFORMAT_RGBA32);
+            require(large_image, SDL_GetError());
+            SDL_FillSurfaceRect(large_image, nullptr, SDL_MapSurfaceRGBA(large_image, 220, 0, 0, 255));
+            require(SDL_SavePNG(large_image, large_png.c_str()), SDL_GetError());
+            SDL_DestroySurface(large_image);
+            const SDL_FRect details_area{0, 0, 1024, 1024};
+            auto cover_file = [&](const std::string& game_id)
+            {
+                auto path = art.file(game_id);
+                return path.replace_extension(".png");
+            };
+            {
+                BoxArt budget(renderer, directory.path);
+                for (int i = 0; i < 6; ++i)
+                {
+                    const auto game_id = "budget-" + std::to_string(i);
+                    fs::copy_file(large_png, cover_file(game_id));
+                    require(budget.draw(game_id, details_area), "Large cover did not render");
+                }
+                require(budget.draw("budget-0", details_area), "Large cache hit did not render");
+                fs::remove(cover_file("budget-0"));
+                fs::remove(cover_file("budget-1"));
+                fs::copy_file(large_png, cover_file("budget-6"));
+                require(budget.draw("budget-6", details_area), "Seventh large cover did not render");
+                require(budget.draw("budget-0", details_area), "Byte budget evicted recently drawn art");
+                require(!budget.draw("budget-1", details_area), "Cache exceeded 24 MiB of RGBA pixels");
+            }
+            {
+                BoxArt thumbnails(renderer, directory.path);
+                for (int i = 0; i < 5; ++i)
+                {
+                    const auto game_id = "sized-" + std::to_string(i);
+                    fs::copy_file(large_png, cover_file(game_id));
+                    require(thumbnails.draw(game_id, details_area), "Detail cover did not render");
+                }
+                fs::remove(cover_file("sized-0"));
+                const SDL_FRect thumbnail_area{0, 0, 512, 256};
+                for (int i = 0; i < 16; ++i)
+                {
+                    const auto game_id = "thumbnail-" + std::to_string(i);
+                    fs::copy_file(large_png, cover_file(game_id));
+                    require(thumbnails.draw(game_id, thumbnail_area), "Thumbnail did not render");
+                }
+                require(thumbnails.draw("sized-0", details_area), "Thumbnails were larger than their displayed bounds");
+                require(!thumbnails.draw("sized-0", thumbnail_area), "Thumbnail reused a detail-sized texture");
+                fs::remove(cover_file("sized-1"));
+                require(SDL_SetRenderScale(renderer, 2, 2), SDL_GetError());
+                require(thumbnails.draw("thumbnail-0", thumbnail_area), "Scaled thumbnail did not render");
+                require(SDL_SetRenderScale(renderer, 1, 1), SDL_GetError());
+                require(!thumbnails.draw("sized-1", details_area), "Scaled thumbnail did not account for physical pixels");
+                fs::remove(cover_file("thumbnail-1"));
+                require(SDL_SetRenderLogicalPresentation(renderer, 40, 40, SDL_LOGICAL_PRESENTATION_STRETCH), SDL_GetError());
+                require(!thumbnails.draw("thumbnail-1", thumbnail_area), "Logical presentation reused a lower-resolution thumbnail");
+                require(SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED), SDL_GetError());
+                require(thumbnails.draw("thumbnail-1", thumbnail_area), "Logical presentation discarded the original thumbnail");
+            }
             constexpr char oversized_png[] =
                 "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
                 "\x00\x00\x13\x88\x00\x00\x13\x88\x08\x06\x00\x00\x00\x5d\x98\x87"
@@ -133,9 +190,11 @@ int main()
             require(pixel(art, true, 40, 40).g > 210, "JPEG preview did not decode");
             art.reset();
             require(!art.pending() && pixel(art, false, 40, 40).r > 210, "Cancelled edit replaced existing box art");
+            require(pixel(art, false, 20, 20, 40).r > 210, "Smaller cached cover did not render");
             art.select(bmp);
             art.save(id);
             require(pixel(art, false, 40, 40).b > 210, "Replacement left a stale cached image");
+            require(pixel(art, false, 20, 20, 40).b > 210, "Replacement left a stale thumbnail variant");
             fs::remove(bmp);
             BoxArt reopened(renderer, directory.path);
             require(pixel(reopened, false, 40, 40).b > 210, "Box art depended on the original file or Home instance");

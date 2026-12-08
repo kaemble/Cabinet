@@ -1,10 +1,12 @@
 #pragma once
 #include <SDL3/SDL.h>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 
 class BoxArt
 {
@@ -20,19 +22,21 @@ public:
 
 private:
     void stage(SDL_Surface* image);
-    SDL_Texture* texture_for(const std::string& game_id, bool preview);
+    SDL_Texture* texture_for(const std::string& game_id, int width, int height, bool preview);
     using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
     using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
     struct CacheEntry
     {
         Texture texture;
+        std::size_t bytes;
         std::uint64_t last_used;
     };
     SDL_Renderer* renderer;
     std::filesystem::path directory;
     Surface selected{nullptr, SDL_DestroySurface};
     Texture preview_texture{nullptr, SDL_DestroyTexture};
-    std::map<std::string, CacheEntry> textures;
+    std::map<std::tuple<std::string, int, int>, CacheEntry> textures;
+    std::size_t cached_bytes = 0;
     std::uint64_t access_count = 0;
 };
 
