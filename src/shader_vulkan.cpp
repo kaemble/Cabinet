@@ -482,7 +482,7 @@ struct VulkanPass : ShaderPass
         if (effect == shaders::Effect::AutoHdr)
         {
             // The reference expresses peak luminance as a multiple of diffuse white.
-            values[0] = std::max(1.f, values[0] / paper_white_nits);
+            values[0] = paper_white_nits > 0.f ? std::max(1.f, values[0] / paper_white_nits) : 1.f;
         }
         const auto size = shaders::parameter_vector_count(effect) * 4;
         std::array<float, (shaders::maximum_parameter_vectors + 3) * 4> parameters{};
