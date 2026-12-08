@@ -1,4 +1,5 @@
 #include "home_window.h"
+#include "firmware.h"
 #include "ui_footer.h"
 #include <cmath>
 
@@ -31,6 +32,117 @@ std::string format_playtime(std::int64_t seconds)
     }
     return result;
 }
+}
+
+std::string Home::footer_description()
+{
+    switch (modal)
+    {
+    case Modal::None:
+        return process.active() ? (process.stopping() ? "Stopping game..." : process.ready() ? "Game running" : "Preparing game...")
+               : game()         ? game()->title
+                                : "";
+    case Modal::Menu:
+        return (choice == 0)   ? "Miscelaneous settings"
+               : (choice == 2) ? "Set up SteamGridDB to automatically download box art"
+                               : "";
+    case Modal::Settings:
+        return (choice == 0)   ? "Swap the gamepad buttons for menu confirm and cancel"
+               : (choice == 1) ? "Open a second game window for the bottom DS or 3DS screen"
+                               : "";
+    case Modal::ApiKey:
+        return (choice == 0)   ? "Enter your SteamGridDB API key"
+               : (choice == 1) ? "Save this key for future artwork searches"
+               : (choice == 2) ? "Remove the saved key and disable artwork searches"
+                               : "";
+    case Modal::SteamGrid:
+        return (choice == 0)   ? "Edit the game title to search for"
+               : (choice == 1) ? "Find matching games on SteamGridDB"
+               : (choice >= 2 && choice < static_cast<int>(artwork_games.size()) + 2)
+                   ? "Download box art for this game"
+                   : "";
+    case Modal::Details:
+        if (choice == 0 && game())
+        {
+            return (process.active() && game()->id == launched_id) ? "Stop this game's running session"
+                   : game_file_missing(*game()) ? "Find the game file"
+                                               : "";
+        }
+        return (choice == 1)   ? "Edit this game's title, artwork, launch options, etc."
+               : (choice == 3) ? "Remove the library entry; keep game files and saves"
+               : (choice == 4 && game() && requires_bios(game()->system))
+                   ? "Check and install a BIOS file for this system"
+                               : "";
+    case Modal::Edit:
+    {
+        const auto rows = edit_rows();
+        if (choice < 0 || choice >= static_cast<int>(rows.size()))
+        {
+            return "";
+        }
+        switch (rows[choice].action)
+        {
+        case EditAction::Title:
+            return "Edit game's title";
+        case EditAction::System:
+            return draft.system == "generic" ? "Custom entries use the Others system"
+                                             : "Change the system and its default core";
+        case EditAction::Core:
+            return "Choose the core used to run this game";
+        case EditAction::BoxArt:
+            return "Choose a local image for this game's box art";
+        case EditAction::Content:
+            return "Choose a game file, or leave empty to run without content";
+        case EditAction::Artwork:
+            return artwork_loading() ? "Cancel the current artwork search" : "Search SteamGridDB for box art";
+        case EditAction::RunnerFlags:
+            return "Command-line options passed to the runner for this game";
+        case EditAction::Locate:
+            return "Choose a new location for this game's file";
+        case EditAction::MultiDisc:
+            return "Add, remove, or reorder discs for this game";
+        case EditAction::Save:
+            return editing ? "Save the changes to this library entry" : "Add this game with the selected settings";
+        case EditAction::Favorite:
+        case EditAction::Cancel:
+            return "";
+        }
+        return "";
+    }
+    case Modal::MultiDisc:
+        return disc_move_origin ? "Move the disc, then confirm to keep the order"
+               : choice == 0 ? "Add another disc image to this game"
+               : disc_selected() ? "Select to show the disc's full path"
+                                 : "";
+    case Modal::Bios:
+        return (choice == 1 && bios_for_import && !bios_installed)
+                   ? "Add the game now and install its BIOS later"
+                   : "";
+    case Modal::Browse:
+        if (browser.loading())
+        {
+            return "Reading folder...";
+        }
+        switch (browser.intent())
+        {
+        case BrowsePurpose::Core:
+        case BrowsePurpose::Custom:
+            return "Choose a libretro core library";
+        case BrowsePurpose::Content:
+            return "Choose the game file to run with this core";
+        case BrowsePurpose::Locate:
+            return "Choose the new location of this game's file";
+        default:
+            return "";
+        }
+    case Modal::CheckArchive:
+        return "Checking that the selected core can open this game";
+    case Modal::Remove:
+    case Modal::Stop:
+    case Modal::Discard:
+        return "";
+    }
+    return "";
 }
 
 void Home::draw_text_input(const SDL_FRect& rect)
@@ -468,11 +580,8 @@ void Home::draw()
                            (text_field != TextField::None || (modal == Modal::MultiDisc && disc_move_origin))
                                ? "Done" : modal == Modal::Browse ? "Open" : "Select", 6});
     }
-    footer.draw(renderer, text,
-                process.active() ? (process.stopping() ? "Stopping game..." : process.ready() ? "Game running" : "Preparing game...")
-                : game()         ? game()->title
-                                 : "",
-                prompts, [&](SDL_FRect rect, int action) { hits.push_back({rect, action, 0}); });
+    footer.draw(renderer, text, footer_description(), prompts,
+                [&](SDL_FRect rect, int action) { hits.push_back({rect, action, 0}); });
     if (!message.empty() && SDL_GetTicks() < message_until)
     {
         const float width = l.content - l.gap * 2;

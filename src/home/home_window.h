@@ -260,6 +260,7 @@ private:
     std::vector<EditRow> edit_rows() const;
     int edit_index(EditAction action) const;
     std::vector<std::string> modal_rows();
+    std::string footer_description();
     void box(SDL_FRect rect, SDL_Color color);
     void label(float x, float y, const std::string& value, int size = 16, SDL_Color color = ink, float max = 10000)
     {
