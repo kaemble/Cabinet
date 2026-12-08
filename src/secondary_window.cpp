@@ -6,6 +6,19 @@
 
 namespace
 {
+void require(bool ok, const char* message)
+{
+    if (!ok)
+    {
+        throw std::runtime_error(message);
+    }
+}
+SDL_FunctionPointer gl_proc(const char* name)
+{
+    auto function = SDL_GL_GetProcAddress(name);
+    require(function != nullptr, name);
+    return function;
+}
 void check(bool ok)
 {
     if (!ok)
@@ -83,11 +96,11 @@ void SecondaryWindow::create(SDL_Window* main_window, SDL_Renderer* main_rendere
         fence_sync_ = SDL_GL_GetProcAddress("glFenceSync");
         wait_sync_ = SDL_GL_GetProcAddress("glWaitSync");
         delete_sync_ = SDL_GL_GetProcAddress("glDeleteSync");
-        flush_ = SDL_GL_GetProcAddress("glFlush");
-        finish_ = SDL_GL_GetProcAddress("glFinish");
-        get_integer_ = SDL_GL_GetProcAddress("glGetIntegerv");
-        bind_texture_ = SDL_GL_GetProcAddress("glBindTexture");
-        texture_parameter_ = SDL_GL_GetProcAddress("glTexParameteri");
+        flush_ = gl_proc("glFlush");
+        finish_ = gl_proc("glFinish");
+        get_integer_ = gl_proc("glGetIntegerv");
+        bind_texture_ = gl_proc("glBindTexture");
+        texture_parameter_ = gl_proc("glTexParameteri");
     }
     else
     {
