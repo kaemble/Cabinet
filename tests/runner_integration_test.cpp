@@ -793,6 +793,16 @@ static void confirmations(const fs::path& root, const std::string& core, TestCor
         require(observed_confirmation == 1, "Game config overrode the global confirmation preference"); quit_game();
     });
     observe(nullptr);
+    const auto invalid_state = root / "invalid.state";
+    std::ofstream(invalid_state) << "invalid checkpoint";
+    run(options(root, core, {"--no-audio", "--load-state", invalid_state.string()}), [&]
+    {
+        current->frontend.show_stats = true;
+        frames();
+        quit_game();
+    });
+    require(save_storage::read(root / "config/runner.conf").at("show_stats") == "1",
+            "Failed startup load bypassed the settings flush");
 }
 int main(int argc, char** argv) {
     SDL_SharedObject* module = nullptr;

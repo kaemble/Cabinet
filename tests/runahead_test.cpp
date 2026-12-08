@@ -329,16 +329,9 @@ int main()
             session.frontend.runahead_frames = 1;
             fail_load = true;
             session.saves.battery_ready = true;
-            bool rejected = false;
-            try
-            {
-                run_core_frame(session, true);
-            }
-            catch (const StateRecoveryError&)
-            {
-                rejected = true;
-            }
-            require(rejected && !session.saves.battery_ready, "Failed rollback could persist speculative saves");
+            run_core_frame(session, true);
+            require(!session.saves.battery_ready, "Failed rollback could persist speculative saves");
+            require(session.frontend.paused(), "Failed rollback did not open the recovery menu");
             require(!session.speculative && session.output_enabled, "Failed rollback leaked callback modes");
         }
         check_preemptive_frames();

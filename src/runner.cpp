@@ -1166,13 +1166,15 @@ static void run_core_frame(Session& session, bool core_has_run)
             session.runahead.run(session.save_core(), ahead, variable_size, execute);
         }
     }
-    catch (const StateRecoveryError&)
+    catch (const StateRecoveryError& error)
     {
         session.runahead.report_timing(true);
         // Never persist speculative battery RAM after a failed rollback.
         session.saves.battery_ready = false;
-        session.frontend.stop_rumble();
-        throw;
+        session.frontend.open_menu();
+        session.frontend.notify(error.what());
+        std::cerr << "Cabinet: " << error.what() << '\n';
+        return;
     }
     catch (...)
     {
@@ -1634,22 +1636,30 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         // before the core can serialize, and retro_run may report duplicates.
         if (load_pending && gameplay_ready)
         {
-            if (session.hardware)
-            {
-                session.hardware->make_current();
-            }
-            load_state(session, options.load_state);
             load_pending = false;
-            // A startup checkpoint defines the beginning of a measured workload;
-            // exclude boot and state deserialization from throughput statistics.
-            diagnostics.reset_workload();
-            if (options.timing_stats)
+            try
             {
-                std::cout << "[timing] startup_state_loaded\n" << std::flush;
+                if (session.hardware)
+                {
+                    session.hardware->make_current();
+                }
+                load_state(session, options.load_state);
+                // A startup checkpoint defines the beginning of a measured workload;
+                // exclude boot and state deserialization from throughput statistics.
+                diagnostics.reset_workload();
+                if (options.timing_stats)
+                {
+                    std::cout << "[timing] startup_state_loaded\n" << std::flush;
+                }
+                session.audio.reset(true);
+                pacing.reset();
+                session.frontend.resume_with_message("State loaded");
             }
-            session.audio.reset(true);
-            pacing.reset();
-            session.frontend.resume_with_message("State loaded");
+            catch (const std::exception& error)
+            {
+                session.frontend.notify(error.what());
+                std::cerr << "Cabinet: " << error.what() << '\n';
+            }
         }
         else if (start_paused && gameplay_ready)
         {
@@ -1840,6 +1850,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 const auto core_started =
                     diagnostics.begin_core(session.fast_forward, pacing.core_deadline(), pacing.core_period());
                 run_core_frame(session, core_has_run);
+                if (session.frontend.paused())
+                {
+                    diagnostics.end_core(core_started);
+                    break;
+                }
                 if (!core_has_run && session.multi_disc)
                 {
                     refresh_discs(session);
@@ -1857,6 +1872,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 pacing.finish_core(session.audio, audio_before);
             }
             pacing.finish_core_work(session.audio, audio_blocked);
+            if (session.frontend.paused())
+            {
+                continue;
+            }
         }
         session.runahead.report_timing();
         if (!session.callback_error.empty())
