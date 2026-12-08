@@ -60,6 +60,8 @@ Disconnecting the active pad selects another available pad; if none remain, the 
 
 Video, Input, Audio, and Advanced settings inherit from the selected system. **Configuration → Create game config** copies settings and bindings into a per-game configuration, and subsequent edits affect that game. **Reset to inherited settings** removes its configuration reference after confirmation and restores system settings. CLI overrides apply to the current launch. A newly copied game configuration inherits the preferences for any untouched CLI overrides.
 
+Generic sessions, including custom library entries and standalone launches whose system cannot be determined, always use game-specific settings and bindings. They do not load or save shared Generic profiles and have no option to reset to inherited settings. Missing game settings use built-in defaults; global interface preferences still apply.
+
 **Video** controls fullscreen, scaling, aspect ratio, and advertised internal resolution. **Audio** controls volume. **Advanced** contains VSync, VRR, curated N64 controls, and **More Core options**. Core option submenus show accepted values and core-provided descriptions. Options requiring restart need **Restart game**; see [video and performance](video.md).
 
 **Interface** settings are global: menu shortcut, confirm/cancel, state confirmations, focus-loss pausing, cursor hiding, and stats. See [storage](storage.md) for configuration paths.

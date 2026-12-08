@@ -209,6 +209,10 @@ void settings_store::read_global(RunnerOptions& options)
 
 void settings_store::read_system(const std::string& system, RunnerOptions& options)
 {
+    if (system == "generic")
+    {
+        return;
+    }
     const auto config = application_config(options.data_dir);
     if (system == "wii")
     {
@@ -231,6 +235,10 @@ void settings_store::write_global(const fs::path& config, const SettingsSnapshot
 void settings_store::write_system(const fs::path& config, const std::string& system, const SettingsSnapshot& snapshot,
                                   const SettingsSnapshot* baseline)
 {
+    if (system == "generic")
+    {
+        return;
+    }
     write_profile(config / "input" / (system + "-settings.conf"), Input, snapshot, baseline);
     if (system == "wii")
     {

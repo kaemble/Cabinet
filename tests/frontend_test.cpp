@@ -471,6 +471,7 @@ static void tests() {
         require(ui.page == Page::Advanced && ui.selected == 2, "Core catalog Back lost its Advanced selection");
         key(ui, SDL_SCANCODE_ESCAPE);
         require(ui.page == Page::Configuration && ui.selected == 3, "Advanced Back lost its parent selection");
+        ui.bindings.configure("gc", {});
         ui.page = Page::Configuration; ui.selected = 4;
         key(ui, SDL_SCANCODE_RETURN);
         require(ui.take_action() == Action::CreateGameConfig, "Create game config action missing");
@@ -482,6 +483,7 @@ static void tests() {
         key(ui, SDL_SCANCODE_RETURN); key(ui, SDL_SCANCODE_DOWN); key(ui, SDL_SCANCODE_RETURN);
         require(ui.take_action() == Action::ResetGameConfig, "Reset inherited settings action missing");
         ui.game_config = false;
+        ui.bindings.configure("generic", {});
         const bool initial_fullscreen = ui.fullscreen;
         key(ui, SDL_SCANCODE_F11);
         require(ui.fullscreen != initial_fullscreen, "F11 did not toggle fullscreen");

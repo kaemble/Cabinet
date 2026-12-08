@@ -28,7 +28,7 @@ void apply_profile_settings(Frontend& ui, const RunnerOptions& options)
 void apply_session_settings(Session& session, RunnerOptions& options, const std::filesystem::path& game_config_dir,
                             const std::string& input_system, const char* library_name)
 {
-    session.frontend.game_config = fs::is_regular_file(game_config_dir / "settings.conf");
+    session.frontend.game_config = input_system == "generic" || fs::is_regular_file(game_config_dir / "settings.conf");
     if (session.frontend.game_config)
     {
         settings_store::read_game(game_config_dir / "settings.conf", options);

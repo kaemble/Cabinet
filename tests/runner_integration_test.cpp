@@ -524,6 +524,82 @@ static std::string read_text(const fs::path& file) {
     std::ifstream in(file); return {std::istreambuf_iterator<char>(in), {}};
 }
 
+static void generic_settings(const fs::path& root, const std::string& core)
+{
+    const auto video = root / "config/video/generic.conf";
+    const auto input = root / "config/input/generic-settings.conf";
+    fs::create_directories(video.parent_path());
+    std::ofstream(video) << "scaling 0\ncore_option \"dolphin_efb_scale\" \"3\"\n";
+    save_storage::write(input, {{"rumble", "0"}, {"stick_deadzone", "17"}});
+    InputBindings bindings;
+    bindings.configure("generic", root / "config/input");
+    bindings.assign(0, true, SDL_SCANCODE_T);
+    InputBindings hotkeys;
+    hotkeys.configure_hotkeys("generic", root / "config/input");
+    hotkeys.assign(0, true, SDL_SCANCODE_F6);
+    const auto original_video = read_text(video);
+    const auto original_input = read_text(input);
+    const auto original_bindings = read_text(root / "config/input/generic.conf");
+    const auto original_hotkeys = read_text(root / "config/input/generic-hotkeys.conf");
+    for (const bool standalone : {false, true})
+    {
+        std::vector<std::string> args{"runner", "--rom", (root / "game.bin").string(), "--core", core,
+            "--data-dir", root.string(), "--windowed", "--window-size", "480x420", "--no-audio",
+            "--frames", "120000"};
+        if (!standalone)
+        {
+            args.insert(args.end(), {"--system", "generic", "--game-id", "custom", "--save-name", "Custom game"});
+        }
+        std::vector<char*> argv;
+        for (auto& arg : args)
+        {
+            argv.push_back(arg.data());
+        }
+        const auto launch = parse_runner_options(argv.size(), argv.data());
+        require(launch.scaling == RunnerOptions{}.scaling && launch.rumble && launch.stick_deadzone == 5 &&
+                    launch.core_options.empty(), "Generic launch inherited shared settings");
+        fs::path game;
+        run(launch, [&]
+        {
+            game = root / "config/games/Generic" / current->saves.metadata.at("game_id") / "settings.conf";
+            auto& ui = current->frontend;
+            require(ui.game_config, "Generic session did not enable game settings automatically");
+            require(ui.bindings.rows()[0].key != SDL_SCANCODE_T && ui.hotkeys.rows()[0].key != SDL_SCANCODE_F6,
+                    "Generic session inherited shared bindings");
+            require(std::string(core_read().resolution) == "1", "Generic session inherited shared core options");
+            configuration(); down(4); enter();
+            wait_for([&] { return current->frontend.page == Page::Main; },
+                     "Generic Configuration exposed an inheritance action instead of Back");
+            ui.scaling = 1;
+            ui.rumble_enabled = false;
+            ui.stick_deadzone = 9;
+            ui.bindings.assign(0, true, SDL_SCANCODE_Y);
+            ui.hotkeys.assign(0, true, SDL_SCANCODE_F8);
+            back();
+            configuration(); down(1); enter(); down(2); press(SDL_SCANCODE_RIGHT);
+            back(); back(); back();
+            quit_game();
+        });
+        RunnerOptions saved;
+        settings_store::read_game(game, saved);
+        require(saved.scaling == 1 && !saved.rumble && saved.stick_deadzone == 9 &&
+                    saved.core_options.at("dolphin_efb_scale") == "2",
+                "Generic settings were not saved per game");
+        run(launch, [&]
+        {
+            const auto& ui = current->frontend;
+            require(ui.game_config && ui.scaling == 1 && !ui.rumble_enabled && ui.stick_deadzone == 9 &&
+                        ui.bindings.rows()[0].key == SDL_SCANCODE_Y && ui.hotkeys.rows()[0].key == SDL_SCANCODE_F8 &&
+                        std::string(core_read().resolution) == "2", "Generic relaunch lost game settings or bindings");
+            quit_game();
+        });
+    }
+    require(read_text(video) == original_video && read_text(input) == original_input &&
+                read_text(root / "config/input/generic.conf") == original_bindings &&
+                read_text(root / "config/input/generic-hotkeys.conf") == original_hotkeys,
+            "Generic session modified shared profiles");
+}
+
 static void inheritance(const fs::path& root, const std::string& core) {
     const auto system = root / "config/video/gc.conf";
     fs::create_directories(system.parent_path());
@@ -848,6 +924,7 @@ int main(int argc, char** argv) {
         else if (test == "all_options") all_core_options(directory.path, argv[1]);
         else if (test == "contentless") contentless_core(directory.path, argv[1]);
         else if (test == "inheritance") inheritance(directory.path, argv[1]);
+        else if (test == "generic_settings") generic_settings(directory.path, argv[1]);
         else if (test == "idle_menu") idle_menu(directory.path, argv[1]);
         else if (test == "timing") timing_stats(directory.path, argv[1]);
         else if (test == "runahead_stats") runahead_stats(directory.path, argv[1]);

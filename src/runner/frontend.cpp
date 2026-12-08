@@ -987,6 +987,10 @@ std::vector<std::string> Frontend::rows() const
         return result;
     }
     case Page::Configuration:
+        if (bindings.system() == "generic")
+        {
+            return {"Input", "Video", "Audio", "Advanced", "Back"};
+        }
         return {
             "Input", "Video", "Audio", "Advanced", game_config ? "Reset to inherited settings" : "Create game config",
             "Back"};
@@ -1552,7 +1556,7 @@ void Frontend::activate()
         }
         break;
     case Page::Configuration:
-        if (selected == 5)
+        if (selected == 5 || (selected == 4 && bindings.system() == "generic"))
         {
             back();
         }
@@ -2075,7 +2079,7 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
                           : (selected == 1) ? "Configure display settings"
                           : (selected == 2) ? "Configure sound settings"
                           : (selected == 3) ? "Configure pacing and advanced core settings"
-                          : (selected == 4) ? (game_config ? "Remove this game configuration and inherit defaults"
+                          : (selected == 4 && bindings.system() != "generic") ? (game_config ? "Remove this game configuration and inherit defaults"
                                                            : "Create game specific settings")
                                             : "Return to the main menu";
         }
