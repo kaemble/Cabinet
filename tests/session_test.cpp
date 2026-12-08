@@ -1,6 +1,6 @@
 // Exercise the private host and state operations against a real core without
 // turning the launcher's internal Session into a public library API yet.
-#include "../src/runner.cpp"
+#include "../src/runner/runner.cpp"
 #include <cstring>
 #include "virtual_gamepad.h"
 #include <algorithm>

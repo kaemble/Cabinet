@@ -1,4 +1,4 @@
-#include "../src/runner.cpp"
+#include "../src/runner/runner.cpp"
 #include <cstring>
 #include <array>
 #include "test_support.h"

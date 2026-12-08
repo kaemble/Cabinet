@@ -1,5 +1,5 @@
 // Exercise the libretro callbacks and the SDL UI against a real GL driver.
-#include "../src/runner.cpp"
+#include "../src/runner/runner.cpp"
 #include <cstring>
 #define GL_GLEXT_PROTOTYPES
 #include <SDL3/SDL_opengl.h>

@@ -35,13 +35,15 @@ foreach(ASSET_KIND IN ITEMS FONT ICON)
       "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedAssets.cmake"
     COMMENT "Embedding ${ASSET_NAME} assets" VERBATIM)
 endforeach()
-add_library(cabinet_text STATIC src/ui_text.cpp src/ui_footer.cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/font_data.cpp" "${CMAKE_CURRENT_BINARY_DIR}/generated/icon_data.cpp")
+add_library(cabinet_text STATIC
+  src/common/ui_text.cpp src/common/ui_footer.cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/font_data.cpp"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated/icon_data.cpp")
 target_compile_features(cabinet_text PUBLIC cxx_std_20)
-target_include_directories(cabinet_text PUBLIC src)
+target_include_directories(cabinet_text PUBLIC src/common)
 target_link_libraries(cabinet_text PUBLIC SDL3::SDL3-static Freetype::Freetype)
-add_library(cabinet_systems STATIC src/system_catalog.cpp)
+add_library(cabinet_systems STATIC src/common/system_catalog.cpp)
 target_compile_features(cabinet_systems PUBLIC cxx_std_20)
-target_include_directories(cabinet_systems PUBLIC src)
+target_include_directories(cabinet_systems PUBLIC src/common)
 target_link_libraries(cabinet_systems PRIVATE SDL3::SDL3-static)
 install(FILES assets/fonts/OFL.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/fonts)
 install(FILES third_party/SDL-LICENSE.txt third_party/film-noise-LICENSE.txt third_party/CAS-LICENSE.txt
@@ -89,8 +91,13 @@ if(CABINET_ARMADA_DRM)
 endif()
 add_custom_target(cabinet-shaders DEPENDS ${CABINET_EFFECT_HEADERS} ${CABINET_INTERNAL_HEADERS})
 
-add_library(cabinet_runner_core STATIC src/runner.cpp src/runner_session.cpp src/runner_game_files.cpp src/runner_settings.cpp
-  src/async_audio.cpp src/runahead.cpp src/runner_diagnostics.cpp src/runner_pacing.cpp src/game_presentation.cpp src/shader_chain.cpp src/shader_gl.cpp src/shader_vulkan.cpp src/secondary_window.cpp src/core_options.cpp src/settings_store.cpp src/input_router.cpp src/libretro_core.cpp src/audio_output.cpp src/save_manager.cpp src/runner_options.cpp src/frontend.cpp src/hardware_video.cpp src/vulkan_video.cpp src/input_bindings.cpp)
+add_library(cabinet_runner_core STATIC
+  src/runner/runner.cpp src/runner/runner_session.cpp src/runner/runner_game_files.cpp src/runner/runner_settings.cpp
+  src/runner/async_audio.cpp src/runner/runahead.cpp src/runner/runner_diagnostics.cpp src/runner/runner_pacing.cpp
+  src/runner/game_presentation.cpp src/runner/shader_chain.cpp src/runner/shader_gl.cpp src/runner/shader_vulkan.cpp
+  src/runner/secondary_window.cpp src/runner/core_options.cpp src/runner/settings_store.cpp src/runner/input_router.cpp
+  src/runner/libretro_core.cpp src/runner/audio_output.cpp src/runner/save_manager.cpp src/runner/runner_options.cpp
+  src/runner/frontend.cpp src/runner/hardware_video.cpp src/runner/vulkan_video.cpp src/runner/input_bindings.cpp)
 add_dependencies(cabinet_runner_core cabinet-shaders)
 target_include_directories(cabinet_runner_core PUBLIC "${CABINET_SHADER_OUTPUT_DIR}")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/core-info.json" CABINET_CORE_INFO)
@@ -105,10 +112,10 @@ foreach(INDEX RANGE ${CABINET_CORE_INFO_LAST})
     string(APPEND CABINET_DETERMINISTIC_CORES "    \"${CORE_NAME}\",\n")
   endif()
 endforeach()
-configure_file(src/core_metadata.h.in generated/core_metadata.h @ONLY)
+configure_file(src/runner/core_metadata.h.in generated/core_metadata.h @ONLY)
 target_include_directories(cabinet_runner_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_features(cabinet_runner_core PUBLIC cxx_std_20)
-target_include_directories(cabinet_runner_core PUBLIC src third_party/libretro)
+target_include_directories(cabinet_runner_core PUBLIC src/runner third_party/libretro)
 find_package(Threads REQUIRED)
 target_link_libraries(cabinet_runner_core PUBLIC SDL3::SDL3-static cabinet_text cabinet_systems Vulkan::Vulkan
   PRIVATE Threads::Threads)
@@ -125,14 +132,14 @@ if(CABINET_ARMADA_DRM)
   add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/drm-lease-protocol.c"
     COMMAND "${CABINET_WAYLAND_SCANNER}" private-code "${CABINET_LEASE_XML}" "${CMAKE_CURRENT_BINARY_DIR}/generated/drm-lease-protocol.c"
     DEPENDS "${CABINET_LEASE_XML}")
-  target_sources(cabinet_runner_core PRIVATE src/armada_drm.cpp src/armada_gbm.cpp src/armada_vulkan.cpp
+  target_sources(cabinet_runner_core PRIVATE src/runner/armada_drm.cpp src/runner/armada_gbm.cpp src/runner/armada_vulkan.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/generated/drm-lease-client.h"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/drm-lease-protocol.c")
   target_include_directories(cabinet_runner_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(cabinet_runner_core PRIVATE PkgConfig::CABINET_DRM)
   target_compile_definitions(cabinet_runner_core PUBLIC CABINET_ARMADA_DRM=1)
 endif()
-add_executable(cabinet-runner src/runner_main.cpp src/runner_network.cpp src/runner_filesystem.cpp)
+add_executable(cabinet-runner src/runner/runner_main.cpp src/runner/runner_network.cpp src/runner/runner_filesystem.cpp)
 target_link_libraries(cabinet-runner PRIVATE cabinet_runner_core)
 install(TARGETS cabinet-runner RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -146,10 +153,13 @@ if(CABINET_BUILD_HOME)
   find_package(nlohmann_json REQUIRED)
   find_package(SQLite3 REQUIRED)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-  add_library(cabinet_home STATIC src/library.cpp src/game_process.cpp src/disc_playlist.cpp src/file_browser.cpp src/home.cpp
-    src/home_actions.cpp src/home_app.cpp src/home_editor.cpp src/home_input.cpp src/home_render.cpp src/text_edit.cpp src/boxart.cpp src/steamgriddb.cpp src/firmware.cpp src/rom_archive.cpp src/rom_cache.cpp)
+  add_library(cabinet_home STATIC
+    src/home/library.cpp src/home/game_process.cpp src/home/disc_playlist.cpp src/home/file_browser.cpp
+    src/home/home.cpp src/home/home_actions.cpp src/home/home_app.cpp src/home/home_editor.cpp src/home/home_input.cpp
+    src/home/home_render.cpp src/home/text_edit.cpp src/home/boxart.cpp src/home/steamgriddb.cpp src/home/firmware.cpp
+    src/home/rom_archive.cpp src/home/rom_cache.cpp)
   target_compile_features(cabinet_home PUBLIC cxx_std_20)
-  target_include_directories(cabinet_home PUBLIC src PRIVATE third_party/libretro)
+  target_include_directories(cabinet_home PUBLIC src/home PRIVATE third_party/libretro)
   if(TARGET SQLite3::SQLite3)
     set(CABINET_SQLITE_TARGET SQLite3::SQLite3)
   else()
@@ -185,7 +195,7 @@ if(CABINET_BUILD_HOME)
     CABINET_LOCKED_CORES_DIR="${CABINET_LOCKED_CORES_DIR}"
     CABINET_CORE_SUFFIX="${CMAKE_SHARED_LIBRARY_SUFFIX}"
     CABINET_DATA_SUBDIR="../${CMAKE_INSTALL_DATADIR}/cabinet")
-  add_executable(cabinet src/main.cpp)
+  add_executable(cabinet src/home/main.cpp)
   target_link_libraries(cabinet PRIVATE cabinet_home)
   # Building the home target also supplies its default sibling runner.
   add_dependencies(cabinet cabinet-runner)
@@ -206,12 +216,12 @@ endif()
 
 if(BUILD_TESTING)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(runner_filesystem_test tests/runner_filesystem_test.cpp src/runner_filesystem.cpp)
-    target_include_directories(runner_filesystem_test PRIVATE src)
+    add_executable(runner_filesystem_test tests/runner_filesystem_test.cpp src/runner/runner_filesystem.cpp)
+    target_include_directories(runner_filesystem_test PRIVATE src/runner)
     target_compile_features(runner_filesystem_test PRIVATE cxx_std_20)
     add_test(NAME runner_filesystem COMMAND runner_filesystem_test)
-    add_executable(runner_network_test tests/runner_network_test.cpp src/runner_network.cpp)
-    target_include_directories(runner_network_test PRIVATE src)
+    add_executable(runner_network_test tests/runner_network_test.cpp src/runner/runner_network.cpp)
+    target_include_directories(runner_network_test PRIVATE src/runner)
     target_compile_features(runner_network_test PRIVATE cxx_std_20)
     target_link_libraries(runner_network_test PRIVATE Threads::Threads)
     add_test(NAME runner_network COMMAND runner_network_test)
@@ -226,7 +236,7 @@ if(BUILD_TESTING)
   add_test(NAME runahead COMMAND runahead_test)
   set_tests_properties(runahead PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy" TIMEOUT 15)
   add_executable(frame_pacing_test tests/frame_pacing_test.cpp)
-  target_include_directories(frame_pacing_test PRIVATE src)
+  target_include_directories(frame_pacing_test PRIVATE src/runner)
   target_compile_features(frame_pacing_test PRIVATE cxx_std_20)
   add_test(NAME frame_pacing COMMAND frame_pacing_test)
   add_executable(runner_pacing_test tests/runner_pacing_test.cpp)

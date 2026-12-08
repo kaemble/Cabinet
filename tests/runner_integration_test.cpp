@@ -15,7 +15,7 @@ static bool tracked_present(SDL_Renderer* renderer) {
 }
 // Count the real loop's presents without adding production test hooks.
 #define SDL_RenderPresent tracked_present
-#include "../src/runner.cpp"
+#include "../src/runner/runner.cpp"
 #undef SDL_RenderPresent
 #include <cstring>
 #include "test_core_api.h"

@@ -1,4 +1,4 @@
-#include "../src/runner.cpp"
+#include "../src/runner/runner.cpp"
 #include "virtual_gamepad.h"
 #include <atomic>
 #include <array>

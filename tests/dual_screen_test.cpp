@@ -1,4 +1,4 @@
-#include "../src/runner.cpp"
+#include "../src/runner/runner.cpp"
 
 static void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
