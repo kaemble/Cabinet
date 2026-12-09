@@ -109,8 +109,11 @@ bool AudioOutput::device_format(SDL_AudioSpec& spec, int& frames) const
 
 void AudioOutput::set_queue_latency(int milliseconds)
 {
-    requested_latency_ms_ = milliseconds;
-    refresh_device_period();
+    if (requested_latency_ms_ != milliseconds)
+    {
+        requested_latency_ms_ = milliseconds;
+        refresh_device_period();
+    }
 }
 
 void AudioOutput::set_core_minimum_latency(unsigned milliseconds)

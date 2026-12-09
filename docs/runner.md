@@ -41,7 +41,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--multi-disc` | Show **Select Disc** in the in-game menu when the core provides disk control and reports multiple discs. |
 | `--core-option KEY=VALUE` | Set a core option before initialization; repeat for multiple options. |
 | `--no-audio`, `--volume 0..100` | Disable audio or set volume. |
-| `--audio-latency 1..512` | Request an audio queue target in milliseconds for this launch. |
+| `--audio-latency 1..512` | Set the initial audio queue target in milliseconds; adjustable under Audio during play. |
 | `--menu-shortcut start-select\|l3-r3\|home` | Choose the gamepad menu shortcut. Escape always works. |
 | `--swap-confirm-cancel` | Swap menu confirm/back buttons. |
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
@@ -63,9 +63,9 @@ For a multi-disc game, pass the core's playlist as content with `--rom "/games/M
 
 ## Audio latency
 
-Use `--audio-latency 30` to try a smaller playback queue with either frame-based or callback audio. The requested target has a floor of two SDL playback periods when the device reports its period. Frame-based audio also needs at least one core frame's worth of samples. A core can raise the target with `RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY`.
+Use `--audio-latency 30` to try a smaller playback queue with either frame-based or callback audio. You can change Audio latency under Configuration → Audio during play, in 1 ms steps from 1 to 512 ms, or select Auto for the default target. Changes are saved per system in `config/audio/<system>.conf`, or for the game when a game config is active. The requested target has a floor of two SDL playback periods when the device reports its period. Frame-based audio also needs at least one core frame's worth of samples. A core can raise the target with `RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY`.
 
-Without the flag, callback audio targets 60 ms and frame-based audio targets 60 ms or three core frame periods, whichever is greater. Use `--timing-stats` to see the effective `audio_target_ms`, measured stream queue depth, and empty queue samples. The queue target measures buffered audio in the frontend.
+With Auto selected, callback audio targets 60 ms and frame-based audio targets 60 ms or three core frame periods, whichever is greater. Use `--timing-stats` to see the effective `audio_target_ms`, measured stream queue depth, and empty queue samples. The queue target measures buffered audio in the frontend.
 
 ## Audio callbacks
 

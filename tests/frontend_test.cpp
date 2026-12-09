@@ -559,6 +559,19 @@ static void tests() {
         require(ui.volume == 0, "Volume must clamp at zero");
         for (int i = 0; i < 20; ++i) key(ui, SDL_SCANCODE_RIGHT);
         require(ui.volume == 100, "Volume must clamp at 100");
+        key(ui, SDL_SCANCODE_DOWN);
+        require(ui.audio_latency_ms == 0, "Default audio latency must be Auto");
+        key(ui, SDL_SCANCODE_LEFT);
+        require(ui.audio_latency_ms == 0, "Audio latency must clamp at Auto");
+        key(ui, SDL_SCANCODE_RIGHT);
+        require(ui.audio_latency_ms == 1, "Audio latency increase ignored");
+        ui.audio_latency_ms = 511;
+        key(ui, SDL_SCANCODE_RIGHT); key(ui, SDL_SCANCODE_RIGHT);
+        require(ui.audio_latency_ms == 512, "Audio latency must clamp at 512 ms");
+        key(ui, SDL_SCANCODE_RETURN);
+        require(ui.audio_latency_ms == 0, "Audio latency activation must wrap to Auto");
+        key(ui, SDL_SCANCODE_DOWN); key(ui, SDL_SCANCODE_RETURN);
+        require(ui.page == Page::Configuration && ui.selected == 2, "Audio Back row lost its parent selection");
         key(ui, SDL_SCANCODE_ESCAPE); key(ui, SDL_SCANCODE_ESCAPE); tick();
 
         ui.page = Page::Main; ui.selected = 5;

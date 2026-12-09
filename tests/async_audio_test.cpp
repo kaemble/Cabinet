@@ -146,9 +146,16 @@ int main()
             const auto before_limit = calls;
             notifications.pump(audio, 40000000);
             require(audio.queue_ms() == 40 && calls == before_limit, "Callback audio ignored the lower queue target");
+            audio.set_queue_latency(60);
+            notifications.pump(audio, notifications.next_wake());
+            require(calls == before_limit + 1, "Runtime latency increase did not resume callback audio");
+            audio.set_queue_latency(1);
+            const auto after_increase = calls;
+            notifications.pump(audio, notifications.next_wake());
+            require(calls == after_increase, "Runtime latency decrease did not throttle callback audio");
             audio.set_core_minimum_latency(80);
             notifications.pump(audio, notifications.next_wake());
-            require(calls == before_limit + 1, "Callback audio ignored the core latency minimum");
+            require(calls == after_increase + 1, "Callback audio ignored the core latency minimum");
             notifications.clear();
         }
         {
@@ -165,6 +172,13 @@ int main()
             require(audio.queue_target_ms() == std::max(floor, 512.0), "Core latency request was not bounded");
             audio.set_core_minimum_latency(0);
             require(audio.queue_target_ms() == floor, "Core latency reset did not restore the requested target");
+            audio.set_queue_latency(512);
+            require(audio.queue_target_ms() == std::max(floor, 512.0), "Runtime latency increase was ignored");
+            audio.set_queue_latency(0);
+            require(audio.queue_target_ms() == 60 && audio.queue_target_ms(5) == 600,
+                    "Runtime Auto latency did not restore the default target");
+            audio.set_queue_latency(1);
+            require(audio.queue_target_ms() == floor, "Runtime latency decrease lost the device minimum");
         }
         {
             SDL_AudioSpec format{SDL_AUDIO_S16, 2, 48000};

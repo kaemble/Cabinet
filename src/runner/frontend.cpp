@@ -1126,7 +1126,8 @@ std::vector<std::string> Frontend::rows() const
                 "Back"};
     }
     case Page::Audio:
-        return {"Volume: " + std::to_string(volume) + "%", "Back"};
+        return {"Volume: " + std::to_string(volume) + "%",
+                "Audio latency: " + (audio_latency_ms ? std::to_string(audio_latency_ms) + " ms" : "Auto"), "Back"};
     case Page::Confirm:
         return {"Cancel", "Confirm"};
     default:
@@ -1437,6 +1438,10 @@ void Frontend::adjust(int direction)
     if (page == Page::Audio && selected == 0)
     {
         volume = std::clamp(volume + direction * 10, 0, 100);
+    }
+    else if (page == Page::Audio && selected == 1)
+    {
+        audio_latency_ms = std::clamp(audio_latency_ms + direction, 0, 512);
     }
     else if (page == Page::Interface && selected == 1)
     {
@@ -1758,6 +1763,10 @@ void Frontend::activate()
         if (selected == 0)
         {
             volume = (volume == 100) ? 0 : volume + 10;
+        }
+        else if (selected == 1)
+        {
+            audio_latency_ms = (audio_latency_ms == 512) ? 0 : audio_latency_ms + 1;
         }
         else
         {
@@ -2141,9 +2150,15 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
         }
         else if (page == Page::Audio)
         {
-            description = (selected == 0) ? "Use Left / Right to adjust volume" : "Return to Configuration";
+            description = (selected == 0) ? "Adjust playback volume"
+                          : (selected == 1) ? "Latency in ms, device and core minimums apply"
+                                            : "Return to Configuration";
         }
         std::vector<FooterPrompt> prompts;
+        if (page == Page::Audio && (selected == 0 || selected == 1))
+        {
+            prompts.push_back({pad ? "controller_dpad_horizontal" : "keyboard_arrows_horizontal", "Adjust"});
+        }
         const bool shader_row = page == Page::Shaders && selected < static_cast<int>(shaders.effects.size());
         const bool unbind = (page == Page::Bindings || page == Page::Hotkeys) && !capturing &&
                             selected < static_cast<int>(((page == Page::Hotkeys) ? hotkeys : bindings).rows().size());

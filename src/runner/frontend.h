@@ -160,6 +160,7 @@ public:
     void cycle_runahead(int direction);
     std::string game_title = "Game";
     int volume = 80;
+    int audio_latency_ms = 0;
     int wii_controller = 0;
     int aspect_mode = aspect_ratio::Auto;
     int scaling = 2; // nearest, bilinear, Sharp Bilinear, integer

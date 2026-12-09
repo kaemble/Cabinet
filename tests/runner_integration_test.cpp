@@ -320,11 +320,18 @@ static void duplicate_presents(const fs::path& root, const std::string& core)
     }
 }
 
-static void async_audio_callbacks(const fs::path& root, const std::string& core)
+static std::atomic<double> observed_audio_target{0};
+static void observe_audio_target()
 {
+    observed_audio_target = current->audio.queue_target_ms();
+}
+
+static void async_audio_callbacks(const fs::path& root, const std::string& core, TestCoreObserve observe)
+{
+    observe(observe_audio_target);
     const auto supported = root / "gambatte_libretro.so";
     fs::create_symlink(fs::absolute(core), supported);
-    auto opts = options(root, supported.string(), {"--audio-latency", "30",
+    auto opts = options(root, supported.string(), {"--audio-latency", "100",
                                    "--core-option", "cabinet_test_async_audio=enabled",
                                    "--core-option", "cabinet_test_slow_video=enabled"});
     opts.runahead_frames = 2;
@@ -367,8 +374,22 @@ static void async_audio_callbacks(const fs::path& root, const std::string& core)
         key(SDL_SCANCODE_TAB, false);
         wait_for([&] { return core_read().async_audio_calls > fast; },
                  "Leaving fast-forward did not resume callback audio");
+        configuration(); down(2); enter(); down(1); press(SDL_SCANCODE_RIGHT);
+        back(); back(); back(); frames(1);
+        require(observed_audio_target == 101, "Audio latency menu edit did not update the running output");
         quit_game();
     });
+    observe(nullptr);
+    RunnerOptions persisted;
+    persisted.data_dir = root.string();
+    settings_store::read_global(persisted);
+    require(persisted.audio_latency_ms == 0, "System audio latency leaked into global settings");
+    settings_store::read_system("nes", persisted);
+    require(persisted.audio_latency_ms == 0, "Audio latency leaked into another system");
+    settings_store::read_system("gc", persisted);
+    require(persisted.audio_latency_ms == 101, "Audio latency menu edit did not persist per system");
+    const auto inherited = options(root, core, {"--no-audio"});
+    require(inherited.audio_latency_ms == 101, "Relaunch did not inherit system audio latency");
     auto after = core_read();
     require(!after.async_audio_active && !after.async_audio_after_unload && !after.async_audio_during_state,
             "Callback audio remained active during state operations or core shutdown");
@@ -606,6 +627,9 @@ static void inheritance(const fs::path& root, const std::string& core) {
     std::ofstream(system) << "fullscreen 0\nscaling 0\nvsync 1\nvrr 0\nresolution \"dolphin_efb_scale\" \"1\"\n"
         << "core_option \"dolphin_main_cpu_thread\" \"enabled\"\n";
     const auto original = read_text(system);
+    const auto audio = root / "config/audio/gc.conf";
+    save_storage::write(audio, {{"audio_latency_ms", "40"}});
+    const auto original_audio = read_text(audio);
     InputBindings bindings; bindings.configure("gc", root / "config/input");
     bindings.assign(0, true, SDL_SCANCODE_T);
     InputBindings hotkeys; hotkeys.configure_hotkeys("gc", root / "config/input"); hotkeys.assign(0, true, SDL_SCANCODE_F6);
@@ -613,6 +637,7 @@ static void inheritance(const fs::path& root, const std::string& core) {
     const auto game = root / "config/games/gc/fixture/settings.conf";
     auto opts = options(root, core, {"--no-audio"});
     require(opts.stick_deadzone == 7 && opts.trigger_deadzone == 13, "System input deadzones not loaded");
+    require(opts.audio_latency_ms == 40, "System audio latency not loaded");
     run(opts, [&] {
         require(std::string(core_read().resolution) == "1", "System resolution not inherited at boot");
         configuration(); down(4); enter();
@@ -620,6 +645,7 @@ static void inheritance(const fs::path& root, const std::string& core) {
         RunnerOptions copied; settings_store::read_game(game, copied);
         require(!copied.rumble && copied.scaling == 0 && copied.core_options.at("dolphin_efb_scale") == "1", "Game config did not copy effective system settings");
         require(copied.stick_deadzone == 7 && copied.trigger_deadzone == 13, "Game config did not inherit system deadzones");
+        require(copied.audio_latency_ms == 40, "Game config did not inherit system audio latency");
         InputBindings game_keys; game_keys.configure_hotkeys("gc", game.parent_path() / "input");
         require(game_keys.rows()[0].key == SDL_SCANCODE_F6, "Game config did not copy hotkeys");
         game_keys.assign(0, true, SDL_SCANCODE_F8);
@@ -682,7 +708,7 @@ static void inheritance(const fs::path& root, const std::string& core) {
     require(hotkeys.rows()[0].key == SDL_SCANCODE_F6 && bindings.rows()[0].key == SDL_SCANCODE_T, "Game binding edits leaked into inherited profiles");
     // A game file deliberately disagrees with both the system and CLI.
     fs::create_directories(game.parent_path());
-    std::ofstream(game) << "resolution \"dolphin_efb_scale\" \"2\"\nvolume 10\nscaling 1\nvsync 1\n";
+    std::ofstream(game) << "resolution \"dolphin_efb_scale\" \"2\"\nvolume 10\naudio_latency_ms 20\nscaling 1\nvsync 1\n";
     const auto game_settings = read_text(game);
     const auto global = root / "config/runner.conf";
     const auto global_settings = read_text(global);
@@ -691,10 +717,10 @@ static void inheritance(const fs::path& root, const std::string& core) {
     fs::last_write_time(global, before);
     const auto game_stamp = fs::last_write_time(game), global_stamp = fs::last_write_time(global);
     const auto launch = options(root, core, {"--no-audio", "--core-option", "dolphin_efb_scale=3",
-                                "--volume", "42", "--scale", "integer", "--no-vsync"});
+                                "--volume", "42", "--audio-latency", "30", "--scale", "integer", "--no-vsync"});
     run(launch, [&] {
         const auto& ui = current->frontend;
-        require(std::string(core_read().resolution) == "3" && ui.volume == 42 && ui.scaling == 3 && !ui.vsync,
+        require(std::string(core_read().resolution) == "3" && ui.volume == 42 && ui.audio_latency_ms == 30 && ui.scaling == 3 && !ui.vsync,
                 "Game settings overrode explicit presentation/audio CLI options");
         quit_game();
     });
@@ -702,14 +728,16 @@ static void inheritance(const fs::path& root, const std::string& core) {
             read_text(global) == global_settings && fs::last_write_time(global) == global_stamp,
             "Unchanged session rewrote settings or persisted a launch override");
     run(launch, [&] {
-        configuration(); down(2); enter(); press(SDL_SCANCODE_RIGHT); back(); back(); back();
+        configuration(); down(2); enter(); press(SDL_SCANCODE_RIGHT);
+        down(1); press(SDL_SCANCODE_RIGHT); back(); back(); back();
         frames(); quit_game();
     });
     RunnerOptions edited;
     settings_store::read_game(game, edited);
-    require(edited.volume == 52 && edited.scaling == 1 && edited.vsync &&
+    require(edited.volume == 52 && edited.audio_latency_ms == 31 && edited.scaling == 1 && edited.vsync &&
             edited.core_options.at("dolphin_efb_scale") == "2" && fs::last_write_time(global) == global_stamp,
-            "Editing volume persisted unrelated launch overrides or changed global settings");
+            "Editing audio settings persisted unrelated launch overrides or changed global settings");
+    require(read_text(audio) == original_audio, "Game audio latency edit changed system settings");
     fs::remove(game);
     run(launch, [&] {
         configuration(); down(4); enter();
@@ -718,7 +746,7 @@ static void inheritance(const fs::path& root, const std::string& core) {
     });
     auto copied = options(root, core, {"--no-audio"});
     settings_store::read_game(game, copied);
-    require(copied.scaling == 0 && copied.vsync && copied.volume == 80 &&
+    require(copied.scaling == 0 && copied.vsync && copied.volume == 80 && copied.audio_latency_ms == 40 &&
             copied.core_options.at("dolphin_efb_scale") == "1", "Copying game settings captured CLI overrides");
 }
 static void renderer_restart(const fs::path& root, const std::string& core) {
@@ -931,7 +959,7 @@ int main(int argc, char** argv) {
         else if (test == "frame_time") frame_time_callbacks(directory.path, argv[1]);
         else if (test == "duplicate_presents") duplicate_presents(directory.path, argv[1]);
         else if (test == "multi_disc") multi_disc(directory.path, argv[1]);
-        else if (test == "async_audio") async_audio_callbacks(directory.path, argv[1]);
+        else if (test == "async_audio") async_audio_callbacks(directory.path, argv[1], observe);
         else if (test == "stats") stats_overlay(directory.path, argv[1], observe);
         else if (test == "restart") renderer_restart(directory.path, argv[1]);
         else if (test == "hotkeys") hotkeys(directory.path, argv[1], observe);

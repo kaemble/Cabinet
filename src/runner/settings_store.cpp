@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-enum Scope { Global = 1, Input = 2, Device = 4, Video = 8, Game = 16 };
+enum Scope { Global = 1, Input = 2, Device = 4, Video = 8, Game = 16, Audio = 32 };
 struct Setting
 {
     const char* key;
@@ -44,6 +44,7 @@ struct Setting
 
 constexpr Setting settings[]{
     {"volume", Global | Game, &RunnerOptions::volume, 100, {"--volume"}},
+    {"audio_latency_ms", Audio | Game, &RunnerOptions::audio_latency_ms, 512, {"--audio-latency"}},
     {"swap_confirm_cancel", Global, &RunnerOptions::swap_confirm_cancel, 1, {"--swap-confirm-cancel"}},
     {"stick_shortcut", Global, &RunnerOptions::stick_shortcut, 1, {"--menu-shortcut"}},
     {"home_shortcut", Global, &RunnerOptions::home_shortcut, 1, {"--menu-shortcut"}},
@@ -126,7 +127,7 @@ void write_profile(const fs::path& path, Scope scope, const SettingsSnapshot& sn
     std::map<std::string, std::string> updates, core_updates;
     for (const auto& setting : settings)
     {
-        if (!(setting.scopes & scope) || (scope == Global && snapshot.game_config && setting.key == std::string_view("volume")))
+        if (!(setting.scopes & scope) || (scope == Global && snapshot.game_config && (setting.scopes & Game)))
         {
             continue;
         }
@@ -220,6 +221,7 @@ void settings_store::read_system(const std::string& system, RunnerOptions& optio
     }
     read_profile(config / "input" / (system + "-settings.conf"), Input, options);
     read_profile(config / "video" / (system + ".conf"), Video, options);
+    read_profile(config / "audio" / (system + ".conf"), Audio, options);
 }
 
 void settings_store::read_game(const fs::path& file, RunnerOptions& options)
@@ -245,6 +247,7 @@ void settings_store::write_system(const fs::path& config, const std::string& sys
         write_profile(config / "input/wii-device.conf", Device, snapshot, baseline);
     }
     write_profile(config / "video" / (system + ".conf"), Video, snapshot, baseline);
+    write_profile(config / "audio" / (system + ".conf"), Audio, snapshot, baseline);
 }
 
 void settings_store::write_game(const fs::path& directory, const SettingsSnapshot& snapshot,

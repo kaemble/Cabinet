@@ -14,6 +14,7 @@ void apply_profile_settings(Frontend& ui, const RunnerOptions& options)
     ui.wii_controller = options.wii_controller;
     ui.aspect_mode = options.aspect_mode;
     ui.volume = options.volume;
+    ui.audio_latency_ms = options.audio_latency_ms;
     ui.rumble_enabled = options.rumble;
     ui.set_gyro_enabled(options.gyro);
     ui.stick_deadzone = options.stick_deadzone;
@@ -102,6 +103,7 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
 static void capture_live_preferences(const Frontend& ui, RunnerOptions& values)
 {
     values.volume = ui.volume;
+    values.audio_latency_ms = ui.audio_latency_ms;
     values.wii_controller = ui.wii_controller;
     values.fullscreen = ui.fullscreen;
     values.aspect_mode = ui.aspect_mode;

@@ -1807,6 +1807,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             cursor_hidden = hide_cursor;
         }
         session.audio.set_volume(session.frontend.volume);
+        session.audio.set_queue_latency(session.frontend.audio_latency_ms);
         diagnostics.begin_iteration(paused, session.frames);
         if (!paused && session.async_audio.registered())
         {
