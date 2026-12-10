@@ -233,6 +233,27 @@ int main() {
             rejects([&] { saves.load_state(core, saves.state_path.string() + ".bak"); }, "different core binary");
             require(!fs::exists(saves.state_path.string() + ".bak.tmp"), "Completed backup left temporary files");
         }
+        {
+            RunnerOptions options;
+            options.game_id = "playtime";
+            options.save_name = "Playtime";
+            const auto root = directory.path / "playtime";
+            const auto manifest = root / "saves/gc/Playtime/cabinet-game.txt";
+            const retro_system_info info{};
+            for (const auto* stored : {"", "90", "invalid", "-1"})
+            {
+                if (*stored)
+                {
+                    save_storage::write(manifest, {{"game_id", options.game_id}, {"playtime", stored}});
+                }
+                SaveManager saves;
+                prepare_game_files(saves, options, root, "gc", "fixture.so", "", info, {});
+                const auto expected = std::string(stored) == "90" ? 90 : 0;
+                require(saves.playtime.seconds == expected, "Runner did not restore playtime solely from the manifest");
+                require(save_storage::read(manifest).at("playtime") == std::to_string(expected),
+                        "Runner did not checkpoint the restored playtime");
+            }
+        }
         SDL_Quit();
         std::cout << "Corruption, core mismatch, rollback, interrupted writes, and failed commits passed\n";
         return 0;

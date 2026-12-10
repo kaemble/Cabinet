@@ -211,8 +211,6 @@ void GameProcess::launch(const std::string& executable, const Game& game, const 
         args.push_back("--save-name");
         args.push_back(game.save_name);
     }
-    args.push_back("--playtime");
-    args.push_back(std::to_string(game.playtime));
     args.insert(args.end(), extra.begin(), extra.end());
     const auto append_env_flag = [&args](const char* variable, const char* flag)
     {

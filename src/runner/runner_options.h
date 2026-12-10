@@ -4,7 +4,6 @@
 #include "cursor_mode.h"
 #include "shader_settings.h"
 #include <map>
-#include <cstdint>
 #include <set>
 #include <ostream>
 #include <string>
@@ -25,7 +24,6 @@ struct RunnerOptions
     std::map<std::string, std::string> core_options;
     std::set<std::string> explicit_flags, explicit_core_options;
     unsigned frames = 0;
-    std::int64_t playtime = 0;
     int width = 640, height = 576, volume = 80;
     int audio_latency_ms = 0;
     int core_log_level = 2; // libretro: debug=0, info=1, warn=2, error=3; off=4

@@ -677,7 +677,7 @@ void Library::sync_playtime(const Game& game)
         return;
     }
     const auto seconds = parse_playtime(metadata.at("playtime"));
-    if (!seconds || *seconds <= game.playtime)
+    if (!seconds || *seconds == game.playtime)
     {
         return;
     }

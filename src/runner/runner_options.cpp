@@ -1,5 +1,4 @@
 #include "runner_options.h"
-#include "playtime.h"
 #include "settings_store.h"
 #include "save_storage.h"
 #include "system_catalog.h"
@@ -150,7 +149,7 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             continue;
         }
         const bool takes_value = arg == "--rom" || arg == "--core" || arg == "--data-dir" || arg == "--system-dir" ||
-                                 arg == "--playtime" || arg == "--save-dir" || arg == "--state-dir" ||
+                                 arg == "--save-dir" || arg == "--state-dir" ||
                                  arg == "--state-file" || arg == "--load-state" || arg == "--aspect-ratio" ||
                                  arg == "--save-name" || arg == "--game-id" || arg == "--system" || arg == "--title" ||
                                  arg == "--screenshot" || arg == "--frames" || arg == "--volume" || arg == "--audio-latency" ||
@@ -208,15 +207,6 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             {
                 throw std::runtime_error("--core-log-level must be debug, info, warn, error, or off");
             }
-        }
-        else if (arg == "--playtime")
-        {
-            const auto seconds = parse_playtime(value);
-            if (!seconds)
-            {
-                throw std::runtime_error("--playtime requires a nonnegative integer number of seconds");
-            }
-            result.playtime = *seconds;
         }
         else if (arg == "--data-dir")
         {
@@ -393,8 +383,8 @@ Storage and firmware:
                          Default: DATA/system.
   --save-dir DIR         Save root. Default: DATA/saves. Files use SYSTEM/NAME/.
                          Battery RAM and RTC are saved automatically.
-  --playtime SECONDS     Starting total active playtime (default: 0).
-                         Updated in the save folder cabinet-game.txt every 15 seconds and on exit.
+                         Playtime is restored from cabinet-game.txt and updated
+                         every 15 seconds and on exit.
   --game-id ID           Stable save identity, preserved when the ROM moves.
                          Cabinet supplies a permanent library ID. Standalone callers may
                          supply their own (letters, digits, underscores, hyphens).

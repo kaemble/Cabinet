@@ -59,9 +59,7 @@ int main() {
         rejects({"--rom", "game.iso", "--core", "core.so", "--game-id", ""});
         require(parse({"--help"}).help && parse({"--rom", "missing.gbc", "-h"}).help, "Help must not require ROM/core");
         require(parse({"--rom", "game.gbc", "--core", "core.so", "--show-menu-hint"}).show_menu_hint, "Menu hint flag ignored");
-        require(parse({"--rom", "game.gbc", "--core", "core.so", "--playtime", "12345"}).playtime == 12345, "Starting playtime lost");
-        for (const auto* value : {"-1", "1.5", "12x", "9223372036854775808"})
-            rejects({"--rom", "game.gbc", "--core", "core.so", "--playtime", value});
+        rejects({"--rom", "game.gbc", "--core", "core.so", "--playtime", "12345"});
         require(parse({"--rom", "game.gbc", "--core", "core.so", "--scale", "integer"}).scaling == 3, "Integer scaling CLI ignored");
         auto defaults = parse({"--rom", "game.gbc", "--core", "core.so"});
         require(!defaults.allow_network && !defaults.allow_filesystem, "Sandboxes must default to enabled");

@@ -151,13 +151,13 @@ GameFiles prepare_game_files(SaveManager& saves, const RunnerOptions& options, c
         saves.metadata["rom_hash"] = options.game_id.empty() ? game_id : fingerprint(content);
         saves.metadata["rom_hash_algorithm"] = "fnv1a64";
     }
-    saves.playtime.seconds = options.playtime;
+    saves.playtime.seconds = 0;
     if (old_metadata.contains("playtime"))
     {
         const auto previous = parse_playtime(old_metadata.at("playtime"));
         if (previous)
         {
-            saves.playtime.seconds = std::max(saves.playtime.seconds, *previous);
+            saves.playtime.seconds = *previous;
         }
     }
     saves.write_playtime();

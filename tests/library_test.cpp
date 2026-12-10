@@ -175,6 +175,9 @@ int main(int argc, char** argv) {
                         "Single-game lookup must reflect playtime for only the completed game");
                 library.update(game);
                 require(library.games().front().playtime == 90, "Editing game erased playtime");
+                save_storage::write(manifest, {{"game_id", game.save_id}, {"playtime", "30"}});
+                library.sync_playtime(identity);
+                require(library.game(identity)->playtime == 30, "Library did not reflect a lower total from the manifest");
                 save_storage::write(manifest, {{"game_id", game.save_id}, {"playtime", "100"}});
             }
             Library reopened(database);
