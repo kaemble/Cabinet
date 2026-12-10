@@ -546,11 +546,11 @@
     },
     "ppsspp": {
       "repository": "https://github.com/hrydgard/ppsspp.git",
-      "commit": "fa50bb1976065c4f8b1b47af227d367fe9771555",
-      "source": "https://codeload.github.com/hrydgard/ppsspp/tar.gz/fa50bb1976065c4f8b1b47af227d367fe9771555",
-      "sha256": "9054138072d49c306d65c17059bd85662b4ff46abe1ea6bb53d854dc80592ea6",
-      "source_directory": "ppsspp-fa50bb1976065c4f8b1b47af227d367fe9771555",
-      "version": "v1.20.4",
+      "commit": "30ac244e064748164c2ea4a135a597761aa1ab63",
+      "source": "https://codeload.github.com/hrydgard/ppsspp/tar.gz/30ac244e064748164c2ea4a135a597761aa1ab63",
+      "sha256": "94d1db6774327f9e26cae2b9b3671eb04f6c55728075399c7a7a30db3fe4a358",
+      "source_directory": "ppsspp-30ac244e064748164c2ea4a135a597761aa1ab63",
+      "version": "v2.0",
       "license": "GPL-3.0-or-later",
       "license_files": [
         "LICENSE.TXT"
@@ -588,34 +588,18 @@
         {
           "path": "libretro/libretro-common",
           "repository": "https://github.com/libretro/libretro-common.git",
-          "commit": "76a3d54feb0ee0ce9d59b90aa24694f3782063d3",
-          "source": "https://codeload.github.com/libretro/libretro-common/tar.gz/76a3d54feb0ee0ce9d59b90aa24694f3782063d3",
-          "sha256": "da3c61d2d47df12536a7977443387c1c3d7a750fe8c916c943860788b590db7e",
-          "source_directory": "libretro-common-76a3d54feb0ee0ce9d59b90aa24694f3782063d3"
-        },
-        {
-          "path": "ffmpeg",
-          "repository": "https://github.com/hrydgard/ppsspp-ffmpeg.git",
-          "commit": "1e3b4965632f60b1d85360261d1b9dd45444bc71",
-          "source": "https://codeload.github.com/hrydgard/ppsspp-ffmpeg/tar.gz/1e3b4965632f60b1d85360261d1b9dd45444bc71",
-          "sha256": "61b67072116fce28a64cfe82c1789af513f3c6de6712124646ad047b86be4b69",
-          "source_directory": "ppsspp-ffmpeg-1e3b4965632f60b1d85360261d1b9dd45444bc71"
-        },
-        {
-          "path": "ffmpeg/gas-preprocessor",
-          "repository": "https://github.com/FFmpeg/gas-preprocessor.git",
-          "commit": "cbe88474ec196370161032a3863ec65050f70ba4",
-          "source": "https://codeload.github.com/FFmpeg/gas-preprocessor/tar.gz/cbe88474ec196370161032a3863ec65050f70ba4",
-          "sha256": "21be073c30ad4ab1622ee4c122d6246da1cd1d72b3a9852583b42d6efff84f88",
-          "source_directory": "gas-preprocessor-cbe88474ec196370161032a3863ec65050f70ba4"
+          "commit": "4ed412f88fedd38750c898f75178b4f7d15274fb",
+          "source": "https://codeload.github.com/libretro/libretro-common/tar.gz/4ed412f88fedd38750c898f75178b4f7d15274fb",
+          "sha256": "4d4e8be52a3022b82c9170bf5cea78ad6c3309d4f23d15b6390432b6452c8f54",
+          "source_directory": "libretro-common-4ed412f88fedd38750c898f75178b4f7d15274fb"
         },
         {
           "path": "ext/armips",
           "repository": "https://github.com/Kingcom/armips.git",
-          "commit": "a8d71f0f279eb0d30ecf6af51473b66ae0cf8e8d",
-          "source": "https://codeload.github.com/Kingcom/armips/tar.gz/a8d71f0f279eb0d30ecf6af51473b66ae0cf8e8d",
-          "sha256": "a520df5b673fc1649661f8506ddf35f62fb55e05d9f5a6c44b4d807b6aab3fbd",
-          "source_directory": "armips-a8d71f0f279eb0d30ecf6af51473b66ae0cf8e8d"
+          "commit": "62adab4ef30da765f5cf22a451eb08a59c54dc8b",
+          "source": "https://codeload.github.com/Kingcom/armips/tar.gz/62adab4ef30da765f5cf22a451eb08a59c54dc8b",
+          "sha256": "f7a65102febb4811a336a06e6d93c7e84cc86548182d54e1b1b4e2bffe562f56",
+          "source_directory": "armips-62adab4ef30da765f5cf22a451eb08a59c54dc8b"
         },
         {
           "path": "ext/armips/ext/filesystem",
@@ -636,10 +620,10 @@
         {
           "path": "ext/SPIRV-Cross",
           "repository": "https://github.com/KhronosGroup/SPIRV-Cross.git",
-          "commit": "4212eef67ed0ca048cb726a6767185504e7695e5",
-          "source": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/4212eef67ed0ca048cb726a6767185504e7695e5",
-          "sha256": "a7adf77b5680795302aee160309c6cb81b0da341d92bd7face01f9a156b65aeb",
-          "source_directory": "SPIRV-Cross-4212eef67ed0ca048cb726a6767185504e7695e5"
+          "commit": "f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+          "source": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7",
+          "sha256": "92b0458889ed77eac9892b3be5a41e3cf716849fd90f39632e159e555abf3d03",
+          "source_directory": "SPIRV-Cross-f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7"
         },
         {
           "path": "ext/rapidjson",
@@ -660,10 +644,10 @@
         {
           "path": "ext/zstd",
           "repository": "https://github.com/facebook/zstd.git",
-          "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
-          "source": "https://codeload.github.com/facebook/zstd/tar.gz/f8745da6ff1ad1e7bab384bd1f9d742439278e99",
-          "sha256": "4b0bd1f0cfb25e61b9103c35f27395530ff5b4c0d2513a00fd745849e85ea52c",
-          "source_directory": "zstd-f8745da6ff1ad1e7bab384bd1f9d742439278e99"
+          "commit": "916e8e70b33317d469a41ee837e47317807815c8",
+          "source": "https://codeload.github.com/facebook/zstd/tar.gz/916e8e70b33317d469a41ee837e47317807815c8",
+          "sha256": "c6fef18ad5398c2d09fdacc58955ba5e8a088494b876aad9d8bb4d7258ead641",
+          "source_directory": "zstd-916e8e70b33317d469a41ee837e47317807815c8"
         },
         {
           "path": "ext/cpu_features",
@@ -676,26 +660,18 @@
         {
           "path": "ext/rcheevos",
           "repository": "https://github.com/RetroAchievements/rcheevos.git",
-          "commit": "ebfe8ca1bf944358e27200d66964fcb4e00e2487",
-          "source": "https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/ebfe8ca1bf944358e27200d66964fcb4e00e2487",
-          "sha256": "5a5afc951f1d485acd1b532a104a2a73b859a359ac0563704b1911c862c3854e",
-          "source_directory": "rcheevos-ebfe8ca1bf944358e27200d66964fcb4e00e2487"
-        },
-        {
-          "path": "ext/naett",
-          "repository": "https://github.com/erkkah/naett.git",
-          "commit": "5f695cfa9fcbf30668a4d3ac4b4abf1cd89a1302",
-          "source": "https://codeload.github.com/erkkah/naett/tar.gz/5f695cfa9fcbf30668a4d3ac4b4abf1cd89a1302",
-          "sha256": "65b68d645290ecd7478747d52feebf73b390021137a10897cc2a692bf6446afe",
-          "source_directory": "naett-5f695cfa9fcbf30668a4d3ac4b4abf1cd89a1302"
+          "commit": "eea6461f172d37d36b0d56568f13a505e0a9fd86",
+          "source": "https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/eea6461f172d37d36b0d56568f13a505e0a9fd86",
+          "sha256": "b7ef4553facaf2fc05d0231e0df6d5d19ac7f140dd47fa40b396107dad5618b0",
+          "source_directory": "rcheevos-eea6461f172d37d36b0d56568f13a505e0a9fd86"
         },
         {
           "path": "ext/libchdr",
           "repository": "https://github.com/rtissera/libchdr.git",
-          "commit": "8bba7745d758627258b315997a860039244cedaf",
-          "source": "https://codeload.github.com/rtissera/libchdr/tar.gz/8bba7745d758627258b315997a860039244cedaf",
-          "sha256": "169e3d2edf86d5501434301fa2505319ebd40aae83d4a5eedf05f6becbf13a3b",
-          "source_directory": "libchdr-8bba7745d758627258b315997a860039244cedaf"
+          "commit": "47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+          "source": "https://codeload.github.com/rtissera/libchdr/tar.gz/47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+          "sha256": "ee1131e748a2c7d7559b7054540ebe49637433901f92071560df52e369f7c7af",
+          "source_directory": "libchdr-47d794151b2b64f6aba60304e6480f4f5a2bc24b"
         },
         {
           "path": "ext/OpenXR-SDK",
@@ -740,10 +716,10 @@
         {
           "path": "ext/aemu_postoffice",
           "repository": "https://github.com/Kethen/aemu_postoffice.git",
-          "commit": "530fee545c27ffb8524a8f496cbbcfdb687fe8c5",
-          "source": "https://codeload.github.com/Kethen/aemu_postoffice/tar.gz/530fee545c27ffb8524a8f496cbbcfdb687fe8c5",
-          "sha256": "b3eb2372c5f4f611ab66e3b596be7ba12fe96b9bb347e7b2bcd4d7c979363e53",
-          "source_directory": "aemu_postoffice-530fee545c27ffb8524a8f496cbbcfdb687fe8c5"
+          "commit": "5605688fa5b5c8d44934b726a01e0a4cb938bb50",
+          "source": "https://codeload.github.com/Kethen/aemu_postoffice/tar.gz/5605688fa5b5c8d44934b726a01e0a4cb938bb50",
+          "sha256": "d2e1dbad2b6909df183b2163092509b0f22a94d6e995e8cfa56c07d587a61bdf",
+          "source_directory": "aemu_postoffice-5605688fa5b5c8d44934b726a01e0a4cb938bb50"
         }
       ],
       "artifact_path": "lib/ppsspp_libretro.so"

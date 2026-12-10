@@ -8,7 +8,7 @@ Home uses installed cores or the configured development bundle, which defaults t
 
 Requires Linux, Python 3.12+, CMake, Make, a C/C++ compiler, pkg-config, and NASM for x86 assembly. Azahar requires CMake 3.25+; the PS2 shader dependencies require CMake 3.22.1+. Hardware cores also need target OpenGL/EGL/GLX and other development libraries. The [Debian Dockerfile](../packaging/debian/Dockerfile) lists the packages used for [release builds](building.md#debian-13-builds-with-docker).
 
-Recipes pin dependencies and submodules and use bundled static libraries where available. Runtime graphics and device interfaces come from the target system. PPSSPP uses pinned FFmpeg archives for both architectures.
+Recipes pin dependencies and submodules and use bundled static libraries where available. Runtime graphics and device interfaces come from the target system. PPSSPP 2.0 builds its bundled FFmpeg sources for both architectures.
 
 ## Native and cross builds
 
