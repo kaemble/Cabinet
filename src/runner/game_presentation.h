@@ -24,6 +24,12 @@ public:
         const shaders::Stack* shaders = nullptr;
     };
 
+    enum class Background
+    {
+        Preserve,
+        Clear
+    };
+
     GamePresentation() = default;
     ~GamePresentation();
     GamePresentation(const GamePresentation&) = delete;
@@ -34,7 +40,8 @@ public:
                               unsigned frame_height = 0, int scaling = 0);
     static SDL_FRect screen_viewport(const Image& frame, const dual_screen::View& view);
 
-    void draw(SDL_Renderer* renderer, const Image& frame, const SDL_FRect& destination, const SDL_FRect* crop = nullptr
+    void draw(SDL_Renderer* renderer, const Image& frame, const SDL_FRect& destination, const SDL_FRect* crop = nullptr,
+              Background background = Background::Preserve
 #ifdef CABINET_ARMADA_DRM
               ,
               ArmadaDrm* scanout = nullptr

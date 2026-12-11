@@ -129,7 +129,7 @@ struct Session
     {
         auto draw = [&]
         {
-            view.draw(target, frame, destination, crop
+            view.draw(target, frame, destination, crop, GamePresentation::Background::Clear
 #ifdef CABINET_ARMADA_DRM
                       , scanout
 #endif

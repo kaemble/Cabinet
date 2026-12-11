@@ -1986,7 +1986,6 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         {
             session.bottom_presentation.reset_shaders();
         }
-        check(SDL_RenderClear(session.renderer));
         int output_w = 0, output_h = 0;
         check(SDL_GetRenderOutputSize(session.renderer, &output_w, &output_h));
         if (session.texture)
@@ -2005,6 +2004,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                                                              frame.width, frame.height, frame.scaling);
                 session.draw_view(session.presentation, session.renderer, frame, dest);
             }
+        }
+        else
+        {
+            check(SDL_RenderClear(session.renderer));
         }
         session.frontend.draw(session.renderer, ui_text, output_w, output_h);
         if (capture)
@@ -2055,7 +2058,6 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             auto& bottom = *session.secondary;
             bottom.begin_draw();
             check(SDL_SetRenderDrawColor(bottom.renderer, 0, 0, 0, 255));
-            check(SDL_RenderClear(bottom.renderer));
             if (auto* image = bottom.texture(session.texture))
             {
                 int w = 0, h = 0;
@@ -2072,6 +2074,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                     check(SDL_SetRenderDrawColor(bottom.renderer, 0, 0, 0, 165));
                     check(SDL_RenderFillRect(bottom.renderer, nullptr));
                 }
+            }
+            else
+            {
+                check(SDL_RenderClear(bottom.renderer));
             }
             check(SDL_RenderPresent(bottom.renderer));
             bottom.end_draw();

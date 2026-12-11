@@ -1585,9 +1585,9 @@ static void crt_pixels(const char* driver)
         frame.scaling = 2;
         auto capture = [&](const SDL_FRect& crop, SDL_Point output_size)
         {
-            require(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255), SDL_GetError());
-            require(SDL_RenderClear(renderer), SDL_GetError());
-            presentation.draw(renderer, frame, {0, 0, float(output_size.x), float(output_size.y)}, &crop);
+            require(SDL_SetRenderDrawColor(renderer, 12, 34, 56, 255), SDL_GetError());
+            presentation.draw(renderer, frame, {0, 0, float(output_size.x), float(output_size.y)}, &crop,
+                              GamePresentation::Background::Clear);
             const bool output_effect = std::any_of(settings.effects.begin(), settings.effects.end(),
                 [](const shaders::Shader& shader)
                 { return shader.enabled && shaders::definition(shader.effect).output_resolution; });
@@ -1595,6 +1595,11 @@ static void crt_pixels(const char* driver)
                     "CRT output was enlarged again after rendering");
             auto* surface = SDL_RenderReadPixels(renderer, nullptr);
             require(surface, SDL_GetError());
+            Uint8 background_r, background_g, background_b;
+            require(SDL_ReadSurfacePixel(surface, output_size.x, 0, &background_r, &background_g, &background_b,
+                                         nullptr), SDL_GetError());
+            require(background_r == 12 && background_g == 34 && background_b == 56,
+                    "Window background was not cleared around the shader output");
             std::vector<std::array<int, 3>> result(output_size.x * output_size.y);
             for (int y = 0; y < output_size.y; ++y)
             {

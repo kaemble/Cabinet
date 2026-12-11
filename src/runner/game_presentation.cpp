@@ -79,7 +79,7 @@ SDL_FRect GamePresentation::screen_viewport(const Image& frame, const dual_scree
 }
 
 void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SDL_FRect& destination,
-                            const SDL_FRect* crop
+                            const SDL_FRect* crop, Background background
 #ifdef CABINET_ARMADA_DRM
                             ,
                             ArmadaDrm* scanout
@@ -174,5 +174,11 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
         return;
     }
 #endif
+    // Keep the clear in the final SDL batch. Vulkan shader preparation and
+    // render-target switches can submit and wait on pending SDL drawing.
+    if (background == Background::Clear)
+    {
+        check(SDL_RenderClear(renderer));
+    }
     check(SDL_RenderTextureRotated(renderer, texture, &source, &destination, 0, nullptr, flip));
 }
