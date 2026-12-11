@@ -59,7 +59,7 @@ bsnes loads cartridge content by path; Home extracts single-file SNES ZIP import
 
 ### Nintendo DS and 3DS
 
-melonDS DS enables OpenGL classic/compute rendering and native JIT support on both architectures. Cabinet uses Software rendering at 1x and OpenGL Compute at higher internal resolutions; changes require restart. The cursor defaults to Never. See [controls](controls.md) for stylus input and [runner](runner.md#dual-screen-ds-and-3ds) for dual-screen mode.
+melonDS DS enables OpenGL classic/compute rendering and native JIT support on both architectures. Cabinet uses OpenGL Compute at every internal resolution; resolution changes require restart. The cursor defaults to Never. See [controls](controls.md) for stylus input and [runner](runner.md#dual-screen-ds-and-3ds) for dual-screen mode.
 
 Azahar supports OpenGL and Vulkan with architecture-appropriate Dynarmic backends. Home opens `3ds`, `3dsx`, `cci`, `cxi`, `app`, `axf`, `elf`, `z3dsx`, `zcci`, and `zcxi` content directly by path. ZIP extraction is disabled for this system. Internal resolution is in Video; other advertised options are under Advanced → More Core options.
 

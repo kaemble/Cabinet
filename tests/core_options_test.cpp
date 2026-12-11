@@ -137,7 +137,8 @@ static void melonds_defaults() {
     Frontend ui; CoreOptions options;
     options.register_options(&advertised, ui);
     options.boot_values = options.values;
-    require(options.values.at("melonds_render_mode") == "software" && options.values.at("melonds_show_cursor") == "disabled" &&
+    require(options.values.at("melonds_render_mode") == "compute" && options.defaults.at("melonds_render_mode") == "compute" &&
+        options.values.at("melonds_show_cursor") == "disabled" &&
         ui.resolution_needs_restart, "melonDS DS native renderer/cursor/restart defaults incorrect");
     options.sync_pending(ui); options.take_update();
     require(!options.sync_pending(ui) && !options.take_update(), "Idle settings repeated renderer work");
@@ -148,10 +149,10 @@ static void melonds_defaults() {
         retro_variable variable{key, nullptr}; require(options.get_variable(variable), "Missing core option");
         return std::string(variable.value);
     };
-    require(effective("melonds_opengl_resolution") == "1" && effective("melonds_render_mode") == "software",
-        "Pending resolution replaced the running software renderer");
+    require(effective("melonds_opengl_resolution") == "1" && effective("melonds_render_mode") == "compute",
+        "Pending resolution changed the running Compute renderer");
     options.set_value({"melonds_show_cursor", "always"}, ui); options.sync_pending(ui);
-    require(effective("melonds_show_cursor") == "always" && effective("melonds_render_mode") == "software",
+    require(effective("melonds_show_cursor") == "always" && effective("melonds_render_mode") == "compute",
         "Another core option edit bypassed the restart requirement");
     ui.pending_core_option = std::pair<std::string, std::string>{"melonds_opengl_resolution", "4"}; ui.mark_core_settings_changed();
     options.sync_pending(ui);
@@ -169,14 +170,14 @@ static void melonds_defaults() {
     restarted_ui.pending_core_option = std::pair<std::string, std::string>{"melonds_opengl_resolution", "1"}; restarted_ui.mark_core_settings_changed();
     restarted.sync_pending(restarted_ui);
     retro_variable active{"melonds_render_mode", nullptr}; restarted.get_variable(active);
-    require(restarted.values.at("melonds_render_mode") == "software" && std::string(active.value) == "compute",
-        "Returning to 1x did not defer the Software renderer until restart");
+    require(restarted.values.at("melonds_render_mode") == "compute" && std::string(active.value) == "compute",
+        "Returning to 1x did not retain the Compute renderer");
     Frontend inherited_ui; CoreOptions inherited;
     inherited.values = {{"melonds_opengl_resolution", "4"}, {"melonds_render_mode", "opengl"}};
     inherited.register_options(&advertised, inherited_ui);
     require(inherited.values.at("melonds_render_mode") == "compute", "Saved/CLI upscaling did not select Compute at boot");
     inherited.restore_values({}, inherited_ui); inherited.sync_pending(inherited_ui);
-    require(inherited.values.at("melonds_opengl_resolution") == "1" && inherited.values.at("melonds_render_mode") == "software" &&
+    require(inherited.values.at("melonds_opengl_resolution") == "1" && inherited.values.at("melonds_render_mode") == "compute" &&
         inherited.values.at("melonds_show_cursor") == "disabled", "Reset did not restore linked DS defaults");
 }
 static int callbacks = 0;

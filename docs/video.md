@@ -13,7 +13,7 @@
 
 `--aspect-ratio auto|16:9|4:3|8:7|stretch` overrides the saved aspect setting. Auto uses the core's ratio, fixed ratios fit inside the window, and Stretch fills it. `--stretch` and `--keep-aspect` select Stretch and Auto. Integer scaling preserves source pixel shape and takes precedence over aspect ratio; high-DPI scaling uses drawable pixels.
 
-Internal resolution is available when advertised by the core and increases GPU load and memory use. Dolphin, Mupen64Plus-Next, Flycast, and melonDS DS require a confirmed restart to apply it. melonDS DS uses Software at 1x and OpenGL Compute above 1x. Resolution and other video settings follow [system/game configuration scope](controls.md#settings-scope).
+Internal resolution is available when advertised by the core and increases GPU load and memory use. Dolphin, Mupen64Plus-Next, Flycast, and melonDS DS require a confirmed restart to apply it. melonDS DS uses OpenGL Compute at every internal resolution. Resolution and other video settings follow [system/game configuration scope](controls.md#settings-scope).
 
 ## Shaders
 

@@ -171,6 +171,10 @@ void CoreOptions::register_definitions(std::vector<Definition> definitions, Fron
         {
             default_value = "disabled";
         }
+        if (key == "melonds_render_mode")
+        {
+            default_value = "compute";
+        }
         if (key == "citra_analog_function")
         {
             default_value = "c_stick";
@@ -337,7 +341,7 @@ void CoreOptions::sync_melonds_renderer(Frontend& ui)
         return;
     }
     ui.resolution_needs_restart = true;
-    const std::string renderer = values["melonds_opengl_resolution"] == "1" ? "software" : "compute";
+    const std::string renderer = "compute";
     const auto definition = std::find_if(ui.all_core_options.begin(), ui.all_core_options.end(),
                                          [](const auto& option)
                                          {
