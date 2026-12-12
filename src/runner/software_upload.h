@@ -1,12 +1,50 @@
 #pragma once
 
-#include <SDL3/SDL_pixels.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_surface.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <new>
+#include <vector>
 
 namespace software_upload
 {
+inline int convert_to_bgra(SDL_PixelFormat format, int width, int height, const void* pixels, int pitch,
+                           std::vector<std::byte>& buffer)
+{
+    constexpr int bgra_bytes = SDL_BYTESPERPIXEL(SDL_PIXELFORMAT_BGRA32);
+    const int source_bytes = SDL_BYTESPERPIXEL(format);
+    if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / bgra_bytes ||
+        !source_bytes || pitch / source_bytes < width)
+    {
+        SDL_SetError("Invalid video frame dimensions or pitch");
+        return 0;
+    }
+    const int target_pitch = width * bgra_bytes;
+    if (static_cast<std::size_t>(height) > buffer.max_size() / target_pitch)
+    {
+        SDL_SetError("Video frame is too large to convert");
+        return 0;
+    }
+    const auto size = static_cast<std::size_t>(target_pitch) * height;
+    if (buffer.size() < size)
+    {
+        try
+        {
+            buffer.resize(size);
+        }
+        catch (const std::bad_alloc&)
+        {
+            SDL_OutOfMemory();
+            return 0;
+        }
+    }
+    return SDL_ConvertPixels(width, height, format, pixels, pitch, SDL_PIXELFORMAT_BGRA32, buffer.data(), target_pitch)
+               ? target_pitch : 0;
+}
+
 inline SDL_PixelFormat xrgb1555_format(const SDL_PixelFormat* formats)
 {
     // Specialize the conversion only when SDL would fall back to this same 32-bit format.

@@ -655,12 +655,19 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         return;
     }
     RestoreCoreContext restore{s};
-    if (!width || !height || pitch > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    constexpr auto max_dimension = static_cast<unsigned>(std::numeric_limits<int>::max());
+    if (!width || !height || width > max_dimension || height > max_dimension || pitch > max_dimension)
     {
         s.callback_error = "Invalid video frame from core";
         return;
     }
     SDL_PixelFormat upload_format = (frame_format == SDL_PIXELFORMAT_XRGB1555) ? s.xrgb1555_upload_format : frame_format;
+    const bool convert_to_bgra = s.vulkan_bgra_upload &&
+                                 (frame_format == SDL_PIXELFORMAT_RGB565 || frame_format == SDL_PIXELFORMAT_XRGB8888);
+    if (convert_to_bgra)
+    {
+        upload_format = SDL_PIXELFORMAT_BGRA32;
+    }
 #ifdef CABINET_ARMADA_DRM
     if (s.dual_screen && s.leased_bottom && s.leased_bottom->native_vulkan() &&
         frame_format != SDL_PIXELFORMAT_RGBA32 && frame_format != SDL_PIXELFORMAT_BGRA32)
@@ -696,12 +703,17 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         s.texture_format = upload_format;
         SDL_SetTextureBlendMode(s.texture, SDL_BLENDMODE_NONE);
     }
-    // XRGB8888 already has BGRA byte order on little-endian platforms; both
-    // presenters ignore alpha. Other core formats use the same CPU upload
-    // conversion SDL's opaque fallback texture would otherwise perform.
     bool uploaded = false;
-    if (upload_format == frame_format ||
-        (frame_format == SDL_PIXELFORMAT_BGRX32 && upload_format == SDL_PIXELFORMAT_BGRA32))
+    if (convert_to_bgra)
+    {
+        // Avoid the synchronous upload on Vulkan's texture unlock. Convert
+        // XRGB8888 too, so shaders and readback still see opaque pixels.
+        const int upload_pitch = software_upload::convert_to_bgra(frame_format, width, height, pixels,
+                                                                  static_cast<int>(pitch), s.software_upload_pixels);
+        uploaded = upload_pitch && SDL_UpdateTexture(s.texture, nullptr, s.software_upload_pixels.data(), upload_pitch);
+    }
+    else if (upload_format == frame_format ||
+             (frame_format == SDL_PIXELFORMAT_BGRX32 && upload_format == SDL_PIXELFORMAT_BGRA32))
     {
         uploaded = SDL_UpdateTexture(s.texture, nullptr, pixels, static_cast<int>(pitch));
     }
@@ -1408,6 +1420,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                        : session.hardware ? session.hardware->create_renderer(session.window)
                                           : SDL_CreateRenderer(session.window, nullptr);
     check(session.renderer != nullptr);
+    const auto* renderer_name = SDL_GetRendererName(session.renderer);
+    session.vulkan_bgra_upload = renderer_name && std::string_view(renderer_name) == "vulkan";
     session.xrgb1555_upload_format = software_upload::xrgb1555_format(static_cast<const SDL_PixelFormat*>(
         SDL_GetPointerProperty(SDL_GetRendererProperties(session.renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER,
                                nullptr)));

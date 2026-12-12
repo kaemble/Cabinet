@@ -16,10 +16,12 @@
 #include "armada_drm.h"
 #endif
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 // One session per process. All core calls and video callbacks run on the main
 // thread for this initial launcher; no concurrent access to the core occurs.
@@ -66,6 +68,8 @@ struct Session
     bool hw_ready = false;
     SDL_PixelFormat texture_format = SDL_PIXELFORMAT_UNKNOWN;
     SDL_PixelFormat xrgb1555_upload_format = SDL_PIXELFORMAT_XRGB1555;
+    bool vulkan_bgra_upload = false;
+    std::vector<std::byte> software_upload_pixels;
     unsigned width = 0, height = 0;
     SDL_PixelFormat format = SDL_PIXELFORMAT_XRGB1555;
     float aspect = 160.0f / 144.0f;

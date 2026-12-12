@@ -30,6 +30,24 @@ void test_formats()
             "Replaced an unsupported fallback");
 }
 
+void test_bgra_upload()
+{
+    const std::uint16_t rgb565[][3] = {{0xf800, 0x07e0, 0}, {0x001f, 0xffff, 0}};
+    const std::uint32_t xrgb8888[][3] = {{0x00ff0000, 0x4000ff00, 0}, {0x800000ff, 0xffffffff, 0}};
+    const unsigned char expected[] = {0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255};
+    std::vector<std::byte> buffer;
+    using software_upload::convert_to_bgra;
+    require(convert_to_bgra(SDL_PIXELFORMAT_RGB565, 2, 2, rgb565, sizeof(rgb565[0]), buffer) == 8,
+            "RGB565 upload did not produce a tightly packed image");
+    require(std::memcmp(buffer.data(), expected, sizeof(expected)) == 0, "RGB565 upload changed colors");
+    const auto* storage = buffer.data();
+    require(convert_to_bgra(SDL_PIXELFORMAT_XRGB8888, 2, 2, xrgb8888, sizeof(xrgb8888[0]), buffer) == 8,
+            "XRGB8888 upload did not produce a tightly packed image");
+    require(buffer.data() == storage, "Upload did not reuse the conversion buffer");
+    require(std::memcmp(buffer.data(), expected, sizeof(expected)) == 0, "XRGB8888 upload changed colors or opacity");
+    require(!convert_to_bgra(SDL_PIXELFORMAT_RGB565, 2, 2, rgb565, 2, buffer), "Accepted a truncated source row");
+}
+
 void test_conversion(SDL_PixelFormat format, unsigned width, unsigned height)
 {
     const auto src_bytes = width * sizeof(std::uint16_t), dst_bytes = width * sizeof(std::uint32_t);
@@ -67,6 +85,7 @@ int main()
     try
     {
         test_formats();
+        test_bgra_upload();
         for (const auto format : {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_ABGR8888})
         {
             test_conversion(format, 257, 256); // Cover every input word, including the unused high bit.
