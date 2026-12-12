@@ -311,21 +311,40 @@ float crt_corner(vec2 position, vec2 aspect, vec2 overscan, float size, float sm
     return clamp((size - length(distance)) * smoothness, 0.0, 1.0);
 }
 
-vec3 crt_sample(vec2 position, float gamma)
+vec3 crt_row(vec2 center, float pixel, float sharpness, float gamma, vec4 coefficients)
 {
-    vec2 pixel = frame_texel_size();
-    float x = position.x / pixel.x - 0.5;
-    float left = (floor(x) + 0.5) * pixel.x;
-    // Reconstruct fractional horizontal taps consistently with nearest or linear native samplers.
-    vec3 value = mix(sample_frame(vec2(left, position.y)), sample_frame(vec2(left + pixel.x, position.y)), fract(x));
-    return pow(max(value, vec3(0.0)), vec3(gamma));
+    vec3 left = sample_frame(center - vec2(pixel, 0.0));
+    vec3 middle = sample_frame(center);
+    vec3 right = sample_frame(center + vec2(pixel, 0.0));
+    vec3 far_right;
+    if (sharpness == 1.0)
+    {
+        far_right = sample_frame(center + vec2(2.0 * pixel, 0.0));
+    }
+    else
+    {
+        // The fractional taps for sharpness 2 and 3 share the same three texels.
+        float step_size = 1.0 / sharpness;
+        far_right = mix(middle, right, 2.0 * step_size);
+        left = mix(middle, left, step_size);
+        right = mix(middle, right, step_size);
+    }
+    vec3 power = vec3(gamma);
+    return clamp(pow(max(left, vec3(0.0)), power) * coefficients.x
+                 + pow(max(middle, vec3(0.0)), power) * coefficients.y
+                 + pow(max(right, vec3(0.0)), power) * coefficients.z
+                 + pow(max(far_right, vec3(0.0)), power) * coefficients.w, vec3(0.0), vec3(1.0));
 }
 
-vec3 crt_beam(float distance, vec3 color, float weight, float luminance)
+vec3 crt_beam(float distance, float filter_width, vec3 color, float weight, float luminance)
 {
-    vec3 width = 2.0 + 2.0 * pow(color, vec3(4.0));
-    vec3 profile = vec3(distance / weight) * inversesqrt(0.5 * width);
-    return (luminance + 1.4) * exp(-pow(profile, width)) / (0.6 + 0.2 * width);
+    vec3 squared = color * color;
+    vec3 width = 2.0 + 2.0 * (squared * squared);
+    vec3 scale = inversesqrt(0.5 * width) / weight;
+    vec3 first = exp(-pow(distance * scale, width));
+    vec3 second = exp(-pow((distance + filter_width) * scale, width));
+    vec3 third = exp(-pow(abs(distance - filter_width) * scale, width));
+    return (first + second + third) * ((luminance + 1.4) / (3.0 * (0.6 + 0.2 * width)));
 }
 
 vec3 crt_saturation(vec3 color, float saturation)
@@ -375,29 +394,18 @@ vec3 crt_geom(vec3 color, vec2 position, float frame_count, float crt_gamma, flo
     vec2 ratio = (xy * input_size - vec2(0.5) + field) / interlace_factor;
     vec2 fraction = fract(ratio);
     xy = (floor(ratio) * interlace_factor + vec2(0.5) - field) / input_size;
-    vec2 one = interlace_factor / vec2(sharpness * input_size.x, input_size.y);
+    vec2 one = interlace_factor / input_size;
 
     const float pi = 3.141592653589;
     vec4 coefficients = max(abs(pi * vec4(1.0 + fraction.x, fraction.x, 1.0 - fraction.x, 2.0 - fraction.x)), vec4(0.0001));
     coefficients = 2.0 * sin(coefficients) * sin(coefficients / 2.0) / (coefficients * coefficients);
     coefficients /= dot(coefficients, vec4(1.0));
-    vec3 row = clamp(crt_sample(xy - vec2(one.x, 0.0), crt_gamma) * coefficients.x
-                     + crt_sample(xy, crt_gamma) * coefficients.y
-                     + crt_sample(xy + vec2(one.x, 0.0), crt_gamma) * coefficients.z
-                     + crt_sample(xy + vec2(2.0 * one.x, 0.0), crt_gamma) * coefficients.w, vec3(0.0), vec3(1.0));
-    xy.y += one.y;
-    vec3 next_row = clamp(crt_sample(xy - vec2(one.x, 0.0), crt_gamma) * coefficients.x
-                          + crt_sample(xy, crt_gamma) * coefficients.y
-                          + crt_sample(xy + vec2(one.x, 0.0), crt_gamma) * coefficients.z
-                          + crt_sample(xy + vec2(2.0 * one.x, 0.0), crt_gamma) * coefficients.w, vec3(0.0), vec3(1.0));
+    vec3 row = crt_row(xy, one.x, sharpness, crt_gamma, coefficients);
+    vec3 next_row = crt_row(xy + vec2(0.0, one.y), one.x, sharpness, crt_gamma, coefficients);
 
     float filter_width = input_size.y / output_size().y / 3.0;
-    vec3 weights = (crt_beam(fraction.y, row, scanline_weight, luminance)
-                    + crt_beam(fraction.y + filter_width, row, scanline_weight, luminance)
-                    + crt_beam(abs(fraction.y - filter_width), row, scanline_weight, luminance)) / 3.0;
-    vec3 next_weights = (crt_beam(1.0 - fraction.y, next_row, scanline_weight, luminance)
-                         + crt_beam(abs(1.0 - fraction.y - filter_width), next_row, scanline_weight, luminance)
-                         + crt_beam(abs(1.0 - fraction.y + filter_width), next_row, scanline_weight, luminance)) / 3.0;
+    vec3 weights = crt_beam(fraction.y, filter_width, row, scanline_weight, luminance);
+    vec3 next_weights = crt_beam(1.0 - fraction.y, filter_width, next_row, scanline_weight, luminance);
     vec3 result = (row * weights + next_row * next_weights) * border;
     vec3 mask = mix(vec3(1.0, 1.0 - dot_mask, 1.0), vec3(1.0 - dot_mask, 1.0, 1.0 - dot_mask),
                     mod(floor(position.x * output_size().x), 2.0));
