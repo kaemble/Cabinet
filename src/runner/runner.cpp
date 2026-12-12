@@ -1386,15 +1386,12 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         session.vulkan.reset();
     }
 #ifdef CABINET_ARMADA_DRM
-    // A software core can explicitly select Vulkan for presentation too. Supply
-    // that renderer's instance so display extensions are enabled before creation.
-    if (armada_video && session.hw.context_type == RETRO_HW_CONTEXT_NONE)
+    const auto* requested_renderer = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
+    // Supply the instance for an explicit Vulkan renderer so it can lease the display.
+    if (armada_video && session.hw.context_type == RETRO_HW_CONTEXT_NONE &&
+        requested_renderer && std::string_view(requested_renderer) == "vulkan")
     {
-        const char* requested_renderer = SDL_getenv("SDL_RENDER_DRIVER");
-        if (requested_renderer && std::string_view(requested_renderer) == "vulkan")
-        {
-            session.vulkan = std::make_unique<VulkanVideo>();
-        }
+        session.vulkan = std::make_unique<VulkanVideo>();
     }
 #endif
     if (options.hdr && session.hw.context_type == RETRO_HW_CONTEXT_NONE && !session.vulkan)
@@ -1416,9 +1413,20 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         // Dolphin's Vulkan swapchain images support transfers. Some cores export sampled-only images.
         session.vulkan->enable_snapshot_transfer();
     }
-    session.renderer = session.vulkan ? session.vulkan->create_renderer(session.window, options.fullscreen, armada_video, options.hdr)
-                       : session.hardware ? session.hardware->create_renderer(session.window)
-                                          : SDL_CreateRenderer(session.window, nullptr);
+#ifdef CABINET_ARMADA_DRM
+    // Leased displays need the Vulkan instance setup above rather than SDL's default device.
+    if (!armada_video && session.hw.context_type == RETRO_HW_CONTEXT_NONE && !session.vulkan &&
+        (!requested_renderer || !*requested_renderer))
+    {
+        session.renderer = SDL_CreateRenderer(session.window, "vulkan");
+    }
+#endif
+    if (!session.renderer)
+    {
+        session.renderer = session.vulkan ? session.vulkan->create_renderer(session.window, options.fullscreen, armada_video, options.hdr)
+                           : session.hardware ? session.hardware->create_renderer(session.window)
+                                              : SDL_CreateRenderer(session.window, nullptr);
+    }
     check(session.renderer != nullptr);
     const auto* renderer_name = SDL_GetRendererName(session.renderer);
     session.vulkan_bgra_upload = renderer_name && std::string_view(renderer_name) == "vulkan";
