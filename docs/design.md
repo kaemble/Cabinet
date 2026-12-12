@@ -100,7 +100,7 @@ A typical launch proceeds as follows:
 
 Treat every step as fallible. Show an actionable error—such as “Core file not found” or “This core does not support this game file”—and return the user to a stable UI state.
 
-Support software-rendered frames, OpenGL/OpenGL ES hardware contexts, and Vulkan hardware rendering through SDL. Dolphin and Flycast prefer Vulkan by default; other cores prefer OpenGL, with explicit CLI overrides for both APIs. Vulkan shares the negotiated device with SDL and snapshots core images on the GPU, using fenced frame slots and GPU barriers for synchronization. Reject unsupported graphics APIs with a clear message. Create the negotiated graphics context before querying audio/video information, then allocate the framebuffer using the reported geometry.
+Support software-rendered frames, OpenGL/OpenGL ES hardware contexts, and Vulkan hardware rendering through SDL. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default; other cores prefer OpenGL, with explicit CLI overrides for both APIs. Vulkan shares the negotiated device with SDL and snapshots core images on the GPU, using fenced frame slots and GPU barriers for synchronization. Reject unsupported graphics APIs with a clear message. Create the negotiated graphics context before querying audio/video information, then allocate the framebuffer using the reported geometry.
 
 ## 7. SDL event and input handling
 

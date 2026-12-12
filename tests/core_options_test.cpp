@@ -57,7 +57,7 @@ static void normalized_catalog()
     definitions[1].key = "fixture_invalid_default";
     definitions[1].values[0] = {"first", nullptr}; definitions[1].values[1] = {"second", nullptr};
     definitions[1].default_value = "missing";
-    definitions[2].key = "mupen64plus-rdp-plugin"; definitions[2].default_value = "parallel";
+    definitions[2].key = "mupen64plus-rdp-plugin"; definitions[2].default_value = "gliden64";
     definitions[2].values[0] = {"angrylion", nullptr}; definitions[2].values[1] = {"gliden64", nullptr};
     definitions[2].values[2] = {"parallel", nullptr};
     definitions[3].key = "mupen64plus-rsp-plugin"; definitions[3].default_value = "hle";
@@ -96,7 +96,9 @@ static void normalized_catalog()
                 options.values.at("fixture_invalid_default") == "second" &&
                 ui.all_core_options[1].name == "fixture_invalid_default",
                 "Invalid defaults/overrides or missing labels were not normalized consistently");
-        require(options.values.at("mupen64plus-rsp-plugin") == "parallel" && ui.core_choices[1].index == 1,
+        require(options.defaults.at("mupen64plus-rdp-plugin") == "parallel" &&
+                options.values.at("mupen64plus-rdp-plugin") == "parallel" &&
+                options.values.at("mupen64plus-rsp-plugin") == "parallel" && ui.core_choices[1].index == 1,
                 "Modern Mupen defaults did not normalize the RDP/RSP dependency");
         require(options.resolution_key == "mupen64plus-parallel-rdp-upscaling" &&
                 ui.resolution_values == std::vector<std::string>{"1x", "2x", "4x"} && ui.resolution_index == 1 &&
@@ -114,6 +116,11 @@ static void normalized_catalog()
         const auto saved = options.persistent_values(ui);
         require(std::find(saved.begin(), saved.end(), std::pair<std::string, std::string>{"fixture_complex", ""}) != saved.end(),
                 "Runtime override replaced the user's persisted value");
+        options.values["mupen64plus-rdp-plugin"] = "gliden64";
+        registerOptions();
+        require(options.values.at("mupen64plus-rdp-plugin") == "gliden64" &&
+                options.resolution_key == "mupen64plus-43screensize",
+                "Configured GLideN64 choice did not override the ParaLLEl default");
         options.register_options(static_cast<const retro_core_option_definition*>(nullptr), ui);
         require(ui.all_core_options.empty() && ui.core_choices.empty() && options.defaults.empty() &&
                 options.resolutions.empty() && options.resolution_key.empty() && !ui.resolution_needs_restart,

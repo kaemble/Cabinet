@@ -767,14 +767,15 @@ static void renderer_restart(const fs::path& root, const std::string& core) {
         quit_game();
     });
     run(options(root, core, {"--no-audio", "--system", "n64", "--core-option", "cabinet_test_mode=mupen"}), [&] {
-        require(std::string(core_read().renderer) == "gliden64", "Wrong initial renderer");
+        require(std::string(core_read().renderer) == "parallel" && std::string(core_read().rsp) == "parallel",
+                "Mupen did not boot with ParaLLEl-RDP and an LLE RSP");
         const auto boot = core_read().boots;
         configuration(); down(3); enter(); down(2); press(SDL_SCANCODE_RIGHT); back();
         restart_from_configuration();
         wait_for([&] { return core_read().boots == boot + 1; }, "Renderer selection did not reinitialize core");
         frames();
-        require(std::string(core_read().renderer) == "parallel" && std::string(core_read().rsp) == "parallel" && core_read().resets == 0,
-                "Renderer restart lost RDP/RSP dependency or only reset the game");
+        require(std::string(core_read().renderer) == "gliden64" && core_read().resets == 0,
+                "Renderer restart did not switch to GLideN64 or only reset the game");
         quit_game();
     });
 }

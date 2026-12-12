@@ -26,14 +26,17 @@ int main() {
         std::filesystem::create_directories(test_home);
         SDL_setenv_unsafe("HOME", test_home.string().c_str(), 1);
         const auto automatic_api = parse({"--rom", "game.iso", "--core", "renamed.so"});
-        for (const auto core : {"dolphin-emu", "Dolphin", "dolphin", "Flycast", "PCEE2", "ARMSX2"})
+        const auto opengl_api = parse({"--rom", "game.iso", "--core", "core.so", "--opengl"});
+        for (const auto core : {"dolphin-emu", "Dolphin", "dolphin", "Flycast", "SwanStation", "Mupen64Plus-Next",
+                                "PCEE2", "ARMSX2"})
+        {
             require(automatic_api.prefers_vulkan(core), "Hardware core did not default to Vulkan");
-        for (const auto core : {"Azahar", "PPSSPP", "Mupen64Plus-Next", "melonDS DS", "Cabinet test core", ""})
+            require(!opengl_api.prefers_vulkan(core), "OpenGL override ignored");
+        }
+        for (const auto core : {"Azahar", "PPSSPP", "melonDS DS", "Cabinet test core", ""})
             require(!automatic_api.prefers_vulkan(core), "Unrelated core default changed to Vulkan");
         const auto vulkan_api = parse({"--rom", "game.iso", "--core", "core.so", "--vulkan"});
         require(vulkan_api.prefers_vulkan("Azahar"), "Vulkan preference ignored");
-        const auto opengl_api = parse({"--rom", "game.iso", "--core", "core.so", "--opengl"});
-        require(!opengl_api.prefers_vulkan("dolphin-emu") && !opengl_api.prefers_vulkan("Flycast"), "OpenGL override ignored");
         require(!parse({"--rom", "game.iso", "--core", "core.so", "--vulkan", "--opengl"}).prefers_vulkan("Flycast"),
             "Last OpenGL flag did not win");
         require(parse({"--rom", "game.iso", "--core", "core.so", "--opengl", "--vulkan"}).prefers_vulkan("Azahar"),

@@ -35,6 +35,7 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
         settings_store::read_game(game_config_dir / "settings.conf", options);
     }
     session.core_options.values = options.core_options;
+    session.core_options.prefer_parallel_rdp = options.hardware_api != HardwareApi::OpenGL;
     if (session.dual_screen)
     {
         session.core_options.runtime_overrides =

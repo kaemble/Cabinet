@@ -338,8 +338,14 @@ int main(int argc, char** argv) {
                 {"mupen64plus-parallel-rdp-upscaling", "Upscaling; 1x|2x|4x"}, {nullptr,nullptr}};
             environment(RETRO_ENVIRONMENT_SET_VARIABLES, vars);
             auto& ui = mupen.frontend;
-            require(ui.core_choices.size() == 4 && ui.visible_core_choices().size() == 4, "Mupen Advanced settings missing");
+            require(ui.core_choices.size() == 4 && ui.visible_core_choices().size() == 2, "Mupen Advanced settings missing");
             require(ui.core_choices[1].key == "mupen64plus-rsp-plugin", "Mupen selectors are not ordered first");
+            require(mupen.core_options.values.at("mupen64plus-rdp-plugin") == "parallel" &&
+                    mupen.core_options.values.at("mupen64plus-rsp-plugin") == "parallel" &&
+                    mupen.core_options.resolution_key == "mupen64plus-parallel-rdp-upscaling",
+                    "Mupen did not start with ParaLLEl-RDP and an LLE RSP");
+            ui.cycle_core_choice(0, -1);
+            mupen.core_options.sync_choices(ui);
             require(mupen.core_options.values.at("mupen64plus-BilinearMode") == "3point" && mupen.core_options.defaults.at("mupen64plus-BilinearMode") == "3point",
                 "GLideN64 did not default to N64 3-point filtering");
             require(mupen.core_options.resolution_key == "mupen64plus-43screensize" && ui.resolution_values[ui.resolution_index] == "640x480", "GLideN64 resolution lost");

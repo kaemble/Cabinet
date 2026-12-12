@@ -51,18 +51,11 @@ Run `cmake --build build` to regenerate the effect catalog, menu metadata, GL/GL
 
 ## Hardware rendering
 
-Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin and Flycast default to Vulkan, while other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. These flags do not select Home's renderer.
+Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. PPSSPP, Azahar, and other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. SwanStation follows the preferred API when its GPU Renderer is set to Auto. These flags do not select Home's renderer.
 
 ArmadaOS builds prefer SDL's `vulkan` renderer for software cores, which supports Cabinet's shader effects. If unavailable, Cabinet falls back to SDL's normal renderer selection. `SDL_RENDER_DRIVER` overrides the preference. HDR and direct bottom-panel leases keep their existing renderer paths. The generic x86_64 and aarch64 builds keep their existing defaults.
 
-For Mupen64Plus-Next, **Advanced** selects RDP/RSP plugins, GLideN64 threading, and texture filtering. GLideN64 is the default, with N64 3-point filtering. ParaLLEl-RDP selects an LLE RSP and has separate internal-resolution settings. Renderer changes require restart. To select Vulkan explicitly:
-
-```sh
-./build/cabinet-runner --rom /games/game.z64 \
-  --core ./build/cores/x86_64/mupen64plus_next_libretro.so --vulkan \
-  --core-option mupen64plus-rdp-plugin=parallel \
-  --core-option mupen64plus-rsp-plugin=parallel
-```
+For Mupen64Plus-Next, **Advanced** selects RDP/RSP plugins, GLideN64 threading, and texture filtering. ParaLLEl-RDP (Vulkan) is the default and selects an LLE RSP. With `--opengl`, the default is GLideN64 with N64 3-point filtering. Saved and explicit plugin choices take precedence over these defaults. Each renderer has separate internal-resolution settings. Renderer changes require a restart.
 
 Dolphin requires the system root containing `dolphin-emu/Sys`:
 

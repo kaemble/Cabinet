@@ -18,6 +18,7 @@ public:
     std::map<std::string, std::string> runtime_overrides;
     std::map<std::string, std::vector<std::string>> resolutions;
     std::string resolution_key;
+    bool prefer_parallel_rdp = true;
     bool changed = false, resolution_restart_pending = false;
 
     retro_core_options_update_display_callback_t update_display = nullptr;

@@ -27,7 +27,8 @@ bool RunnerOptions::prefers_vulkan(std::string_view core_name) const
     }
     // Use the core's reported identity so custom filenames and Wii launches
     // select the same default as Home's bundled cores.
-    return hdr || core_name == "dolphin-emu" || core_name == "Dolphin" || core_name == "dolphin" || core_name == "Flycast" ||
+    return hdr || core_name == "dolphin-emu" || core_name == "Dolphin" || core_name == "dolphin" ||
+           core_name == "Flycast" || core_name == "SwanStation" || core_name == "Mupen64Plus-Next" ||
            core_name == "PCEE2" || core_name == "ARMSX2";
 }
 
@@ -431,9 +432,8 @@ Window, video, audio, and input:
                          The main window displays the top screen and menus.
                          Uses a temporary top/bottom core layout; ignored on other systems.
   --multi-disc           Show Select Disc for cores that report multiple discs.
-  --vulkan               Prefer Vulkan for hardware cores. Default for Dolphin/Flycast.
-  --opengl               Prefer OpenGL/OpenGL ES, overriding the core default.
-                         Other cores default to OpenGL; the last API flag wins.
+  --vulkan               Prefer Vulkan for hardware cores.
+  --opengl               Prefer OpenGL/OpenGL ES. The last API flag wins.
   --no-vsync             Use content-rate timer presentation instead of VSync.
   --vrr                  Pace presentation at content rate for an enabled VRR display.
   --timing-stats         Print timing/audio summaries every five seconds and on exit.
@@ -467,5 +467,6 @@ Examples:
 Relative paths are resolved from the working directory. No library database,
 home window, external font/icon files, or configuration files are required.
 Software video, OpenGL/OpenGL ES, and Vulkan hardware cores are supported.
-Dolphin and Flycast prefer Vulkan by default. Direct3D is not supported.)";
+Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer
+Vulkan by default. Other cores prefer OpenGL. Direct3D is not supported.)";
 }

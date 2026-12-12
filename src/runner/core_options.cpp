@@ -159,6 +159,10 @@ void CoreOptions::register_definitions(std::vector<Definition> definitions, Fron
             return std::find(option.values.begin(), option.values.end(), value) != option.values.end();
         };
         std::string default_value = definition.default_value;
+        if (key == "mupen64plus-rdp-plugin")
+        {
+            default_value = prefer_parallel_rdp ? "parallel" : "gliden64";
+        }
         if (key == "mupen64plus-BilinearMode")
         {
             default_value = "3point";
