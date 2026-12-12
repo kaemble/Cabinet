@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Benchmark Cabinet and RetroArch across the representative games in roms/.
 
-Requires Python 3, C/C++ compilers, glxinfo and vulkaninfo.
+Requires Python 3, C/C++ compilers, and graphics probes for the selected APIs
+(glxinfo on X11, eglinfo on Wayland, and vulkaninfo for Vulkan).
 Each trial uses the same core binary/options in both frontends, with fresh saves
 and shader caches. Hardware cores use working APIs at 1x and 4x internal
 resolution; PCEE2 uses Vulkan only. Software cores run at native resolution
@@ -288,17 +289,32 @@ def build_wrapper(args, artifacts):
     return wrapper
 
 
+def video_driver(environment):
+    requested = environment.get("SDL_VIDEO_DRIVER") or environment.get("SDL_VIDEODRIVER")
+    if requested:
+        return requested
+    if environment.get("WAYLAND_DISPLAY") or environment.get("WAYLAND_SOCKET"):
+        return "wayland"
+    return "x11" if environment.get("DISPLAY") else None
+
+
 def check_gpu(artifacts, environment, apis):
-    if not os.environ.get("DISPLAY"):
-        raise RuntimeError("Run from your desktop session with DISPLAY set (both use X11/XWayland).")
+    driver = video_driver(environment)
     for api in sorted({"vulkan" if api == "vulkan-gpu" else api for api in apis}):
-        tool = "glxinfo" if api == "opengl" else "vulkaninfo"
-        if not shutil.which(tool):
-            raise RuntimeError(f"Install {tool} before running (GPU validation is required).")
-        info = checked([tool, "-B" if api == "opengl" else "--summary"], env=environment)
+        if api == "vulkan":
+            command = ["vulkaninfo", "--summary"]
+        elif driver == "x11":
+            command = ["glxinfo", "-B"]
+        else:
+            platform_name = {"wayland": "wayland", "kmsdrm": "gbm"}.get(driver, "surfaceless")
+            command = ["eglinfo", "-B", "-p", platform_name]
+        if not shutil.which(command[0]):
+            raise RuntimeError(f"Install {command[0]} before running (GPU validation is required).")
+        info = checked(command, env=environment)
         (artifacts / f"{api}-info.txt").write_text(info)
         if api == "opengl":
-            renderer = re.search(r"OpenGL renderer string:\s*(.+)", info)
+            renderer = re.search(r"^OpenGL (?:renderer string|(?:core|compatibility) profile renderer):\s*(.+)",
+                                 info, re.M)
             if not renderer or re.search(r"llvmpipe|softpipe|swrast|software", renderer[1], re.I):
                 raise RuntimeError("OpenGL is not using a hardware GPU; see opengl-info.txt.")
             print(f"OpenGL: {renderer[1]}", flush=True)
@@ -310,7 +326,7 @@ def check_gpu(artifacts, environment, apis):
             print(f"Vulkan: {name[1] if name else 'hardware GPU'}", flush=True)
 
 
-def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper):
+def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, driver=None):
     game_id = hashlib.sha256(str(case["rom"]).encode()).hexdigest()[:12]
     game_folder = f"{case['rom'].stem[:80]}-{game_id}"
     workload = f"{case['api']}-{case['frontend_video_api']}-{case['resolution_scale']}x"
@@ -350,7 +366,6 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper):
             "system_directory": profile / "system", "savefile_directory": profile / "saves",
             "savestate_directory": profile / "states", "savestate_auto_load": "false",
             "savestate_auto_save": "false", "video_driver": "glcore" if api == "opengl" else "vulkan",
-            "video_context_driver": "x" if api == "opengl" else "vk_x",
             "video_fullscreen": "true", "video_windowed_fullscreen": "true",
             "video_force_aspect": "true", "video_scale_integer": "true" if args.scale == "integer" else "false",
             "video_smooth": "true" if args.scale == "bilinear" else "false",
@@ -365,6 +380,9 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper):
             "notification_show_autoconfig": "false", "notification_show_set_initial_disk": "false",
             "rewind_enable": "false", "log_verbosity": "true", "libretro_log_level": "2",
         }
+        if driver in ("x11", "wayland"):
+            context = "x" if driver == "x11" else "wayland"
+            config["video_context_driver"] = context if api == "opengl" else f"vk_{context}"
         if case["system"] == "wii":
             # Dolphin's shared core option supplies the Nunchuk. Connect one
             # RetroPad and leave other ports empty, matching Cabinet's Wii setup.
@@ -406,8 +424,8 @@ def run_trial(args, profile, command, base_env, row):
     (profile / "environment.json").write_text(json.dumps(
         {key: value for key, value in environment.items()
          if key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SDL_RENDER_DRIVER",
-                    "SDL_GPU_DRIVER", "MESA_SHADER_CACHE_DIR", "__GL_SHADER_DISK_CACHE_PATH", "SDL_VIDEODRIVER",
-                    "VK_LOADER_DRIVERS_DISABLE", "DRI_PRIME", "__NV_PRIME_RENDER_OFFLOAD",
+                    "SDL_GPU_DRIVER", "MESA_SHADER_CACHE_DIR", "__GL_SHADER_DISK_CACHE_PATH", "SDL_VIDEO_DRIVER",
+                    "SDL_VIDEODRIVER", "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "VK_LOADER_DRIVERS_DISABLE", "DRI_PRIME", "__NV_PRIME_RENDER_OFFLOAD",
                     "__GLX_VENDOR_LIBRARY_NAME", "VK_DRIVER_FILES", "VK_ICD_FILENAMES")
          or key.startswith("CABINET_BENCHMARK_")}, indent=2) + "\n")
     if args.prepare_only:
@@ -486,7 +504,8 @@ def main():
     parser.add_argument("--cxx", default="c++", help="C++17 compiler for the timing wrapper")
     parser.add_argument("--prepare-only", action="store_true", help="Generate profiles/CSV without GPU checks or launching games")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    parser.add_argument("--output", type=Path, default=ROOT / f"build/benchmarks/frontends-{timestamp}.csv")
+    parser.add_argument("--output", type=Path, default=ROOT / f"references/benchmarks/frontends-{timestamp}.csv",
+                        help="CSV path (default: references/benchmarks/frontends-<timestamp>.csv)")
     args = parser.parse_args()
     if (not 1 <= args.frames <= 10000000 or not 0 <= args.warmup_frames <= 10000000 or
             args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0):
@@ -521,7 +540,9 @@ def main():
     artifacts.mkdir()
     environment = os.environ.copy()
     environment.pop("CABINET_HOME_CONTROL", None)
-    environment["SDL_VIDEODRIVER"] = "x11"
+    driver = video_driver(environment)
+    if driver:
+        environment["SDL_VIDEO_DRIVER"] = driver
     disabled = environment.get("VK_LOADER_DRIVERS_DISABLE", "")
     environment["VK_LOADER_DRIVERS_DISABLE"] = ",".join(filter(None, (disabled, "*lvp*")))
     executable = artifacts / "dump-core-options"
@@ -560,7 +581,7 @@ def main():
         "warmup_core_calls": args.warmup_frames, "measured_core_calls": args.frames,
         "session_end": "wrapper exits after measuring, before teardown or saves",
         "scene": "fresh boot, no input, no save state", "cache": "fresh per trial",
-        "frontends": args.frontend, "scale": args.scale,
+        "frontends": args.frontend, "scale": args.scale, "video_driver": driver,
         "fullscreen": True, "audio": False, "core_log_level": "warn (2)",
         "system_dir": args.system_dir, "firmware": args.firmware,
         "cases": cases,
@@ -577,7 +598,7 @@ def main():
                 frontends = args.frontend if repeat % 2 else list(reversed(args.frontend))
                 for frontend in frontends:
                     print(f"{case['system']} {case['rom']} {case['api']} / {case['frontend_video_api']} {case['resolution_scale']}x: {frontend}, trial {repeat}/{args.repeats}", flush=True)
-                    profile, command = prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper)
+                    profile, command = prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, driver)
                     row = run_trial(args, profile, command, environment, {
                         **{key: value for key, value in case.items() if key in FIELDS},
                         "frontend": frontend, "repeat": repeat, "scale": args.scale, "requested_frames": args.frames,

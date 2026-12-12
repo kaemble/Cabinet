@@ -223,8 +223,9 @@ class BenchmarkTest(unittest.TestCase):
                 case = {"system": "gc", "core": "dolphin", "rom": Path("game.iso"), "api": api,
                         "frontend_video_api": api, "resolution_scale": 4,
                         "core_options": {**fixed, "dolphin_efb_scale": "4"}}
+                driver = "x11" if api == "opengl" else "wayland"
                 profile, command = benchmark.prepare_trial(
-                    args, self.profile, case, frontend, 1, Path("AppRun"), self.wrapper)
+                    args, self.profile, case, frontend, 1, Path("AppRun"), self.wrapper, driver)
                 proxy = profile / "dolphin_libretro.so"
                 self.assertEqual(proxy.resolve(), self.wrapper)
                 if frontend == "cabinet":
@@ -242,6 +243,8 @@ class BenchmarkTest(unittest.TestCase):
                     self.assertIn('libretro_log_level = "2"', config)
                     self.assertIn('video_fullscreen = "true"', config)
                     self.assertIn('video_windowed_fullscreen = "true"', config)
+                    context = "x" if driver == "x11" else "vk_wayland"
+                    self.assertIn(f'video_context_driver = "{context}"', config)
                     self.assertNotIn("video_window_width", config)
                     self.assertNotIn("video_window_height", config)
                     self.assertIn(f'core_options_path = "{profile / "core-options.cfg"}"', config)
@@ -405,8 +408,11 @@ Key: example_two
                     presenters.append("vulkan-gpu")
                     for presenter in presenters:
                         extra.extend(["--presentation-api", presenter])
-                subprocess.run(command + extra + ["--output", str(output)],
-                               env={**os.environ, "TEST_OPTIONS_PHASE": "environment", "SDL_GPU_DRIVER": "other"},
+                environment = {**os.environ, "TEST_OPTIONS_PHASE": "environment", "SDL_GPU_DRIVER": "other",
+                               "WAYLAND_DISPLAY": "wayland-test"}
+                for key in ("DISPLAY", "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER"):
+                    environment.pop(key, None)
+                subprocess.run(command + extra + ["--output", str(output)], env=environment,
                                capture_output=True, text=True, check=True, timeout=30)
                 with output.open() as source:
                     rows = list(csv.DictReader(source))
@@ -420,6 +426,8 @@ Key: example_two
                     environment = json.loads((profile / "environment.json").read_text())
                     presenter = row["frontend_video_api"]
                     self.assertEqual(profile.parent.name, f"software-{presenter}-1x")
+                    self.assertEqual(environment["SDL_VIDEO_DRIVER"], "wayland")
+                    self.assertNotIn("DISPLAY", environment)
                     if presenter == "vulkan-gpu":
                         self.assertEqual(environment["SDL_RENDER_DRIVER"], "gpu")
                         self.assertEqual(environment["SDL_GPU_DRIVER"], "vulkan")
@@ -433,13 +441,28 @@ Key: example_two
         self.assertEqual(result.returncode, 2)
         self.assertIn("requires --frontend cabinet", result.stderr)
 
-    def test_vulkan_gpu_uses_the_vulkan_hardware_check(self):
+    def test_vulkan_gpu_uses_the_vulkan_hardware_check_without_x11(self):
         info = "GPU0:\n    deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU\n    deviceName = Example GPU\n"
-        with (patch.dict(os.environ, DISPLAY=":0"), patch.object(benchmark.shutil, "which", return_value=True),
+        with (patch.dict(os.environ, clear=True), patch.object(benchmark.shutil, "which", return_value=True),
               patch.object(benchmark, "checked", return_value=info) as checked, redirect_stdout(io.StringIO())):
             benchmark.check_gpu(self.profile, {}, {"vulkan", "vulkan-gpu"})
         checked.assert_called_once_with(["vulkaninfo", "--summary"], env={})
         self.assertEqual((self.profile / "vulkan-info.txt").read_text(), info)
+
+    def test_opengl_probe_uses_selected_window_system_and_rejects_cpu_renderer(self):
+        for driver, command, info in (
+            ({}, ["eglinfo", "-B", "-p", "wayland"], "OpenGL core profile renderer: Example GPU\n"),
+            ({"SDL_VIDEO_DRIVER": "x11"}, ["glxinfo", "-B"], "OpenGL renderer string: Example GPU\n"),
+        ):
+            with self.subTest(driver=driver):
+                environment = {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-test", **driver}
+                with (patch.object(benchmark.shutil, "which", return_value=True),
+                      patch.object(benchmark, "checked", return_value=info) as checked, redirect_stdout(io.StringIO())):
+                    benchmark.check_gpu(self.profile, environment, {"opengl"})
+                    checked.assert_called_once_with(command, env=environment)
+                    checked.return_value = info.replace("Example GPU", "llvmpipe")
+                    with self.assertRaisesRegex(RuntimeError, "OpenGL is not using a hardware GPU"):
+                        benchmark.check_gpu(self.profile, environment, {"opengl"})
 
     def test_software_presenters_keep_identical_core_workloads_and_separate_profiles(self):
         game = {"system": "nes", "core": "fceumm", "rom": Path("game.nes")}
