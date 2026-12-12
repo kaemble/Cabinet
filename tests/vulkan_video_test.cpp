@@ -12,6 +12,17 @@
 
 static std::atomic<bool> ProbeArmed{false}, FenceWaitEntered{false}, QueueAcquired{false};
 static bool QueueAvailableDuringWait = false;
+static unsigned QueueSubmissions = 0;
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL __real_vkQueueSubmit(
+    VkQueue Queue, uint32_t Count, const VkSubmitInfo* Submissions, VkFence Fence);
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL __wrap_vkQueueSubmit(
+    VkQueue Queue, uint32_t Count, const VkSubmitInfo* Submissions, VkFence Fence)
+{
+    ++QueueSubmissions;
+    return __real_vkQueueSubmit(Queue, Count, Submissions, Fence);
+}
 
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL __real_vkWaitForFences(
     VkDevice Device, uint32_t Count, const VkFence* Fences, VkBool32 WaitAll, uint64_t Timeout);
@@ -95,8 +106,12 @@ int main(int argc, char**) {
             auto renderer = video.create_renderer(window, argc > 1);
             ShaderChain shader_chain;
             shaders::Stack shader_settings;
-            shader_settings.effects = {shaders::Shader(shaders::Effect::ColorCorrection)};
-            shader_settings.effects[0].enabled = true;
+            shader_settings.effects = {shaders::Shader(shaders::Effect::Smaa),
+                                       shaders::Shader(shaders::Effect::ColorCorrection)};
+            for (auto& shader : shader_settings.effects)
+            {
+                shader.enabled = true;
+            }
             SecondaryWindow bottom;
             bottom.create(window, renderer, nullptr, &video, "Vulkan screens", 320, 240);
             require(video.frame(32, 32) == nullptr, "Startup without an exported image was not deferred");
@@ -217,7 +232,15 @@ int main(int argc, char**) {
                         const bool capture = n == 0 || n % 2 != 0;
                         texture = video.frame(size, size, capture);
                         require(SDL_RenderClear(renderer), SDL_GetError());
-                        require(SDL_RenderTexture(renderer, shader_chain.draw(renderer, texture, size, size, shader_settings), nullptr, nullptr), SDL_GetError());
+#ifdef CABINET_TEST_QUEUE_WAIT_PROBE
+                        // SDL uses a Vulkan dispatch table; this counts the runner's direct submissions.
+                        const auto submissions = QueueSubmissions;
+#endif
+                        auto* shaded = shader_chain.draw(renderer, texture, size, size, shader_settings);
+#ifdef CABINET_TEST_QUEUE_WAIT_PROBE
+                        require(QueueSubmissions == submissions + 1, "SMAA and color correction did not share one submission");
+#endif
+                        require(SDL_RenderTexture(renderer, shaded, nullptr, nullptr), SDL_GetError());
                         if (n == 46 || n == 47) {
                             auto pixels = SDL_RenderReadPixels(renderer, nullptr); require(pixels, SDL_GetError());
                             Uint8 r, g, b, a;

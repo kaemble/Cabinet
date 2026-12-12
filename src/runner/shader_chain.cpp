@@ -36,16 +36,18 @@ ShaderRenderer shader_renderer(SDL_Renderer* renderer)
 struct EffectPass : ShaderPass
 {
     SDL_Renderer* renderer;
+    VulkanShaderBatch* batch;
     std::vector<std::unique_ptr<ShaderPass>> stages;
     std::vector<SDL_Texture*> lookups;
 
-    EffectPass(SDL_Renderer* renderer, shaders::Effect effect, bool vulkan) : ShaderPass(effect), renderer(renderer)
+    EffectPass(SDL_Renderer* renderer, shaders::Effect effect, VulkanShaderBatch* batch)
+        : ShaderPass(effect), renderer(renderer), batch(batch)
     {
         const auto& program = shaders::program(effect);
         for (std::size_t stage = 0; stage < program.stages.size(); ++stage)
         {
-            stages.push_back(vulkan ? create_vulkan_shader_pass(renderer, effect, stage)
-                                    : create_gl_shader_pass(renderer, effect, stage));
+            stages.push_back(batch ? batch->create_pass(effect, stage)
+                                   : create_gl_shader_pass(renderer, effect, stage));
         }
     }
     ~EffectPass() override
@@ -53,6 +55,10 @@ struct EffectPass : ShaderPass
         stages.clear();
         for (auto* texture : lookups)
         {
+            if (batch)
+            {
+                batch->release_texture(texture);
+            }
             SDL_DestroyTexture(texture);
         }
     }
@@ -91,6 +97,10 @@ struct EffectPass : ShaderPass
             }
             SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
             lookups.push_back(texture);
+            if (batch)
+            {
+                batch->retain_texture(texture);
+            }
         }
         stages.front()->paper_white_nits = paper_white_nits;
         if (stages.size() == 1 && lookups.empty())
@@ -120,12 +130,22 @@ struct ShaderChain::Impl
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* normalized = nullptr;
     unsigned width = 0, height = 0;
+    std::unique_ptr<VulkanShaderBatch> batch;
     std::vector<std::unique_ptr<ShaderPass>> passes;
     unsigned frame_count = 0;
+    void destroy_normalized()
+    {
+        if (batch && normalized)
+        {
+            batch->release_texture(normalized);
+        }
+        SDL_DestroyTexture(normalized);
+        normalized = nullptr;
+    }
     ~Impl()
     {
         passes.clear();
-        SDL_DestroyTexture(normalized);
+        destroy_normalized();
     }
 };
 
@@ -169,6 +189,10 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
     {
         impl = std::make_unique<Impl>();
         impl->renderer = renderer;
+        if (backend.vulkan)
+        {
+            impl->batch = create_vulkan_shader_batch(renderer);
+        }
     }
     SDL_FRect source = crop ? *crop : SDL_FRect{0, 0, float(width), float(height)};
     width = static_cast<unsigned>(std::lround(source.w));
@@ -188,7 +212,7 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
         // on the GPU only when an effect is enabled.
         if (!state.normalized || state.width != width || state.height != height)
         {
-            SDL_DestroyTexture(state.normalized);
+            state.destroy_normalized();
             state.normalized =
                 SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width, height);
             if (!state.normalized)
@@ -196,6 +220,10 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
                 throw std::runtime_error(SDL_GetError());
             }
             SDL_SetTextureBlendMode(state.normalized, SDL_BLENDMODE_NONE);
+            if (state.batch)
+            {
+                state.batch->retain_texture(state.normalized);
+            }
             state.width = width;
             state.height = height;
         }
@@ -218,6 +246,10 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
     }
     std::size_t pass = 0;
     const unsigned frame_count = state.frame_count++;
+    if (state.batch)
+    {
+        state.batch->begin();
+    }
     // Expand highlights after all SDR effects, preserving the user's order within each group.
     for (int hdr_stage = 0; hdr_stage <= int(hdr); ++hdr_stage)
     {
@@ -238,7 +270,7 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
             }
             if (!state.passes[pass] || state.passes[pass]->effect != shader.effect)
             {
-                state.passes[pass] = std::make_unique<EffectPass>(renderer, shader.effect, backend.vulkan);
+                state.passes[pass] = std::make_unique<EffectPass>(renderer, shader.effect, state.batch.get());
             }
             if (definition.output_resolution && output_size.x > 0 && output_size.y > 0)
             {
@@ -252,5 +284,9 @@ SDL_Texture* ShaderChain::draw(SDL_Renderer* renderer, SDL_Texture* input, unsig
         }
     }
     state.passes.resize(pass);
+    if (state.batch)
+    {
+        state.batch->submit();
+    }
     return input;
 }

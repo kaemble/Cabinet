@@ -10,6 +10,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 namespace
 {
@@ -21,38 +22,49 @@ void check(VkResult result)
     }
 }
 
-struct VulkanPass
+constexpr std::uint32_t slot_count = 3;
+constexpr VkImageSubresourceRange color_range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+VkImage texture_image(SDL_Texture* texture)
+{
+    return reinterpret_cast<VkImage>(SDL_GetNumberProperty(SDL_GetTextureProperties(texture),
+                                                          SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, 0));
+}
+
+struct VulkanBatch : VulkanShaderBatch
 {
     SDL_Renderer* renderer;
-    bool hdr_output;
     VkDevice device = VK_NULL_HANDLE;
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
     std::uint32_t family = 0;
     VkCommandPool commands = VK_NULL_HANDLE;
-    VkDescriptorPool descriptors = VK_NULL_HANDLE;
-    VkDescriptorSetLayout bindings = VK_NULL_HANDLE;
-    VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkRenderPass render_pass = VK_NULL_HANDLE;
-    VkPipeline pipeline = VK_NULL_HANDLE;
-    VkSampler sampler = VK_NULL_HANDLE, linear_sampler = VK_NULL_HANDLE;
-    VkImage output = VK_NULL_HANDLE;
-    VkDeviceMemory memory = VK_NULL_HANDLE;
-    VkImageView output_view = VK_NULL_HANDLE;
-    VkFramebuffer framebuffer = VK_NULL_HANDLE;
-    SDL_Texture* texture = nullptr;
-    unsigned width = 0, height = 0;
+    struct View
+    {
+        VkImage image;
+        VkFormat format;
+        VkImageView handle = VK_NULL_HANDLE;
+    };
+    struct SampledImage
+    {
+        VkImage image;
+        VkImageView attachment = VK_NULL_HANDLE;
+        VkFormat attachment_format = VK_FORMAT_UNDEFINED;
+        std::vector<View> views{};
+    };
     struct Slot
     {
         VkCommandBuffer command = VK_NULL_HANDLE;
-        VkDescriptorSet descriptor = VK_NULL_HANDLE;
         VkFence fence = VK_NULL_HANDLE;
-        std::vector<VkImageView> source_views;
+        bool pending = false;
+        std::vector<View> views;
     };
-    std::array<Slot, 3> slots{};
-    std::size_t slot_index = 0;
+    std::array<Slot, slot_count> slots{};
+    std::size_t next_slot = 0, slot_index = 0;
+    std::unordered_map<SDL_Texture*, SampledImage> owned;
+    std::vector<VkImage> visible_sources;
 
-    VulkanPass(SDL_Renderer* renderer, bool hdr_output) : renderer(renderer), hdr_output(hdr_output)
+    explicit VulkanBatch(SDL_Renderer* renderer) : renderer(renderer)
     {
         const auto props = SDL_GetRendererProperties(renderer);
         device = static_cast<VkDevice>(SDL_GetPointerProperty(props, SDL_PROP_RENDERER_VULKAN_DEVICE_POINTER, nullptr));
@@ -66,14 +78,193 @@ struct VulkanPass
         }
         vkGetDeviceQueue(device, family, 0, &queue);
     }
+    ~VulkanBatch() override
+    {
+        if (commands)
+        {
+            vkQueueWaitIdle(queue);
+            vkDestroyCommandPool(device, commands, nullptr);
+        }
+        for (auto& slot : slots)
+        {
+            destroy_views(slot.views);
+            if (slot.fence)
+            {
+                vkDestroyFence(device, slot.fence, nullptr);
+            }
+        }
+    }
+    std::unique_ptr<ShaderPass> create_pass(shaders::Effect effect, std::size_t stage) override;
+
+    void destroy_views(std::vector<View>& views)
+    {
+        for (const auto& view : views)
+        {
+            vkDestroyImageView(device, view.handle, nullptr);
+        }
+        views.clear();
+    }
+    void retain_texture(SDL_Texture* texture) override
+    {
+        owned.try_emplace(texture, texture_image(texture));
+    }
+    void retain_target(SDL_Texture* texture, VkImage image, VkImageView view, VkFormat format)
+    {
+        owned.try_emplace(texture, image, view, format);
+    }
+    void release_texture(SDL_Texture* texture) override
+    {
+        // SDL may still be sampling an outgoing image, outside the batch fence.
+        SDL_FlushRenderer(renderer);
+        vkQueueWaitIdle(queue);
+        if (const auto found = owned.find(texture); found != owned.end())
+        {
+            destroy_views(found->second.views);
+            owned.erase(found);
+        }
+    }
+    VkImageView sampled_view(std::vector<View>& views, VkImage image, VkFormat format)
+    {
+        for (const auto& view : views)
+        {
+            if (view.image == image && view.format == format)
+            {
+                return view.handle;
+            }
+        }
+        VkImageViewUsageCreateInfo usage{};
+        usage.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
+        usage.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+        VkImageViewCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        info.pNext = &usage;
+        info.image = image;
+        info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        info.format = format;
+        info.subresourceRange = color_range;
+        auto& view = views.emplace_back(image, format);
+        check(vkCreateImageView(device, &info, nullptr, &view.handle));
+        return view.handle;
+    }
+    VkImageView sample(SDL_Texture* texture, VkFormat format, VkImageMemoryBarrier* barriers,
+                       std::uint32_t& barrier_count)
+    {
+        const auto found = owned.find(texture);
+        auto* retained = found == owned.end() ? nullptr : &found->second;
+        const auto image = retained ? retained->image : texture_image(texture);
+        // A stage's outgoing render-pass dependency covers its output, including reinterpreted views.
+        if ((!retained || !retained->attachment) &&
+            std::find(visible_sources.begin(), visible_sources.end(), image) == visible_sources.end())
+        {
+            visible_sources.push_back(image);
+            auto& barrier = barriers[barrier_count++];
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            barrier.oldLayout = barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = image;
+            barrier.subresourceRange = color_range;
+        }
+        if (retained && retained->attachment_format == format)
+        {
+            return retained->attachment;
+        }
+        return sampled_view(retained ? retained->views : slots[slot_index].views, image, format);
+    }
+    void begin() override
+    {
+        if (!commands)
+        {
+            VkCommandPoolCreateInfo pool{};
+            pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+            pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+            pool.queueFamilyIndex = family;
+            check(vkCreateCommandPool(device, &pool, nullptr, &commands));
+        }
+        slot_index = next_slot++ % slots.size();
+        auto& slot = slots[slot_index];
+        if (!slot.fence)
+        {
+            VkFenceCreateInfo fence{};
+            fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+            check(vkCreateFence(device, &fence, nullptr, &slot.fence));
+        }
+        if (!slot.command)
+        {
+            VkCommandBufferAllocateInfo allocate{};
+            allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+            allocate.commandPool = commands;
+            allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            allocate.commandBufferCount = 1;
+            check(vkAllocateCommandBuffers(device, &allocate, &slot.command));
+        }
+        if (slot.pending)
+        {
+            check(vkWaitForFences(device, 1, &slot.fence, VK_TRUE, UINT64_MAX));
+            slot.pending = false;
+        }
+        check(vkResetCommandBuffer(slot.command, 0));
+        destroy_views(slot.views);
+        visible_sources.clear();
+        VkCommandBufferBeginInfo begin{};
+        begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check(vkBeginCommandBuffer(slot.command, &begin));
+    }
+    void submit() override
+    {
+        // Submit SDL uploads and normalization before the recorded stages sample them.
+        if (!SDL_FlushRenderer(renderer))
+        {
+            throw std::runtime_error(SDL_GetError());
+        }
+        auto& slot = slots[slot_index];
+        check(vkEndCommandBuffer(slot.command));
+        VkSubmitInfo submit{};
+        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &slot.command;
+        check(vkResetFences(device, 1, &slot.fence));
+        check(vkQueueSubmit(queue, 1, &submit, slot.fence));
+        slot.pending = true;
+    }
+};
+
+struct VulkanPass
+{
+    VulkanBatch& batch;
+    VkDevice device;
+    bool hdr_output;
+    VkDescriptorPool descriptors = VK_NULL_HANDLE;
+    VkDescriptorSetLayout bindings = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkRenderPass render_pass = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE, linear_sampler = VK_NULL_HANDLE;
+    VkImage output = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView output_view = VK_NULL_HANDLE;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    SDL_Texture* texture = nullptr;
+    unsigned width = 0, height = 0;
+    std::array<VkDescriptorSet, slot_count> sets{};
+
+    VulkanPass(VulkanBatch& batch, bool hdr_output) : batch(batch), device(batch.device), hdr_output(hdr_output)
+    {
+    }
     VkFormat target_format() const
     {
         return hdr_output ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
     }
     void destroy_target()
     {
-        SDL_DestroyTexture(texture);
-        texture = nullptr;
+        if (texture)
+        {
+            batch.release_texture(texture);
+            SDL_DestroyTexture(texture);
+            texture = nullptr;
+        }
         if (framebuffer)
         {
             vkDestroyFramebuffer(device, framebuffer, nullptr);
@@ -97,21 +288,7 @@ struct VulkanPass
     }
     ~VulkanPass()
     {
-        // Resource changes and teardown are outside steady-state processing.
-        SDL_FlushRenderer(renderer);
-        vkQueueWaitIdle(queue);
         destroy_target();
-        for (auto& slot : slots)
-        {
-            for (auto view : slot.source_views)
-            {
-                vkDestroyImageView(device, view, nullptr);
-            }
-            if (slot.fence)
-            {
-                vkDestroyFence(device, slot.fence, nullptr);
-            }
-        }
         if (pipeline)
         {
             vkDestroyPipeline(device, pipeline, nullptr);
@@ -139,10 +316,6 @@ struct VulkanPass
         if (bindings)
         {
             vkDestroyDescriptorSetLayout(device, bindings, nullptr);
-        }
-        if (commands)
-        {
-            vkDestroyCommandPool(device, commands, nullptr);
         }
     }
     void initialize(std::span<const std::uint32_t> fragment_code, std::uint32_t input_count,
@@ -187,8 +360,8 @@ struct VulkanPass
         const std::array<VkSubpassDependency, 2> dependencies{
             {{VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
               VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0},
-             {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-              VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT, 0}}};
+             {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+              VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, 0}}};
         VkRenderPassCreateInfo pass_info{};
         pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
         pass_info.attachmentCount = 1;
@@ -285,38 +458,21 @@ struct VulkanPass
         check(vkCreateSampler(device, &sampler_info, nullptr, &sampler));
         sampler_info.magFilter = sampler_info.minFilter = VK_FILTER_LINEAR;
         check(vkCreateSampler(device, &sampler_info, nullptr, &linear_sampler));
-        VkCommandPoolCreateInfo pool{};
-        pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-        pool.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-        pool.queueFamilyIndex = family;
-        check(vkCreateCommandPool(device, &pool, nullptr, &commands));
-        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                  static_cast<std::uint32_t>(slots.size()) * input_count};
+        VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, slot_count * input_count};
         VkDescriptorPoolCreateInfo descriptor_info{};
         descriptor_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        descriptor_info.maxSets = slots.size();
+        descriptor_info.maxSets = slot_count;
         descriptor_info.poolSizeCount = 1;
         descriptor_info.pPoolSizes = &size;
         check(vkCreateDescriptorPool(device, &descriptor_info, nullptr, &descriptors));
-        for (auto& slot : slots)
-        {
-            VkCommandBufferAllocateInfo allocate{};
-            allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            allocate.commandPool = commands;
-            allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocate.commandBufferCount = 1;
-            check(vkAllocateCommandBuffers(device, &allocate, &slot.command));
-            VkDescriptorSetAllocateInfo set{};
-            set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-            set.descriptorPool = descriptors;
-            set.descriptorSetCount = 1;
-            set.pSetLayouts = &bindings;
-            check(vkAllocateDescriptorSets(device, &set, &slot.descriptor));
-            VkFenceCreateInfo fence{};
-            fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-            check(vkCreateFence(device, &fence, nullptr, &slot.fence));
-        }
+        std::array<VkDescriptorSetLayout, slot_count> layouts;
+        layouts.fill(bindings);
+        VkDescriptorSetAllocateInfo set{};
+        set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        set.descriptorPool = descriptors;
+        set.descriptorSetCount = slot_count;
+        set.pSetLayouts = layouts.data();
+        check(vkAllocateDescriptorSets(device, &set, sets.data()));
     }
     void create_target(unsigned frame_width, unsigned frame_height)
     {
@@ -324,7 +480,6 @@ struct VulkanPass
         {
             return;
         }
-        check(vkQueueWaitIdle(queue));
         destroy_target();
         width = frame_width;
         height = frame_height;
@@ -332,18 +487,19 @@ struct VulkanPass
         image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         image.imageType = VK_IMAGE_TYPE_2D;
         image.format = target_format();
-        image.flags = hdr_renderer(renderer) && !hdr_output ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
+        image.flags = hdr_renderer(batch.renderer) && !hdr_output ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
         image.extent = {width, height, 1};
         image.mipLevels = image.arrayLayers = 1;
         image.samples = VK_SAMPLE_COUNT_1_BIT;
         image.tiling = VK_IMAGE_TILING_OPTIMAL;
-        image.usage =
-            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        // SDL's view of the wrapped image includes both transfer usages.
+        image.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                      VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         check(vkCreateImage(device, &image, nullptr, &output));
         VkMemoryRequirements requirements;
         vkGetImageMemoryRequirements(device, output, &requirements);
         VkPhysicalDeviceMemoryProperties properties;
-        vkGetPhysicalDeviceMemoryProperties(gpu, &properties);
+        vkGetPhysicalDeviceMemoryProperties(batch.gpu, &properties);
         std::uint32_t type = 0;
         while (type < properties.memoryTypeCount &&
                (!(requirements.memoryTypeBits & (1u << type)) ||
@@ -366,7 +522,7 @@ struct VulkanPass
         view.image = output;
         view.viewType = VK_IMAGE_VIEW_TYPE_2D;
         view.format = image.format;
-        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        view.subresourceRange = color_range;
         check(vkCreateImageView(device, &view, nullptr, &output_view));
         VkFramebufferCreateInfo fb{};
         fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
@@ -386,102 +542,65 @@ struct VulkanPass
                               reinterpret_cast<std::int64_t>(output));
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_VULKAN_LAYOUT_NUMBER,
                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        texture = SDL_CreateTextureWithProperties(renderer, props);
+        texture = SDL_CreateTextureWithProperties(batch.renderer, props);
         SDL_DestroyProperties(props);
         if (!texture)
         {
             throw std::runtime_error(SDL_GetError());
         }
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
+        batch.retain_target(texture, output, output_view, image.format);
     }
-    SDL_Texture* draw(SDL_Texture* input, unsigned frame_width, unsigned frame_height,
-                      std::span<const std::uint32_t> fragment_code, std::span<const float> parameters,
-                      VkFormat input_format, bool linear_filter, std::span<const ShaderInput> auxiliary = {})
+    SDL_Texture* record(SDL_Texture* input, unsigned frame_width, unsigned frame_height,
+                        std::span<const std::uint32_t> fragment_code, std::span<const float> parameters,
+                        VkFormat input_format, bool linear_filter, std::span<const ShaderInput> auxiliary = {})
     {
-        if (!SDL_FlushRenderer(renderer))
-        {
-            throw std::runtime_error(SDL_GetError());
-        }
         const auto input_count = static_cast<std::uint32_t>(auxiliary.size() + 1);
         const auto constant_size = static_cast<std::uint32_t>(parameters.size_bytes());
         initialize(fragment_code, input_count, constant_size);
         create_target(frame_width, frame_height);
-        auto& slot = slots[slot_index++ % slots.size()];
-        check(vkWaitForFences(device, 1, &slot.fence, VK_TRUE, UINT64_MAX));
-        for (auto view : slot.source_views)
-        {
-            vkDestroyImageView(device, view, nullptr);
-        }
-        slot.source_views.clear();
+        const auto command = batch.slots[batch.slot_index].command;
+        const auto descriptor = sets[batch.slot_index];
         std::array<VkDescriptorImageInfo, shaders::maximum_sampler_count> sources{};
         std::array<VkWriteDescriptorSet, shaders::maximum_sampler_count> writes{};
         std::array<VkImageMemoryBarrier, shaders::maximum_sampler_count> barriers{};
+        std::uint32_t barrier_count = 0;
         for (std::size_t i = 0; i < input_count; ++i)
         {
             auto* sampled = i == 0 ? input : auxiliary[i - 1].texture;
-            const auto props = SDL_GetTextureProperties(sampled);
-            VkImageViewCreateInfo view{};
-            view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-            view.image = reinterpret_cast<VkImage>(SDL_GetNumberProperty(props, SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, 0));
-            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            view.format = i == 0 ? input_format : sampled_texture_format(sampled, false);
-            VkImageViewUsageCreateInfo usage{};
-            usage.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
-            usage.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
-            view.pNext = &usage;
-            view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-            VkImageView source_view = VK_NULL_HANDLE;
-            check(vkCreateImageView(device, &view, nullptr, &source_view));
-            slot.source_views.push_back(source_view);
+            const auto format = i == 0 ? input_format : sampled_texture_format(sampled, false);
             sources[i] = {(i == 0 ? linear_filter : auxiliary[i - 1].linear) ? linear_sampler : sampler,
-                          source_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                          batch.sample(sampled, format, barriers.data(), barrier_count),
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             auto& write = writes[i];
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            write.dstSet = slot.descriptor;
+            write.dstSet = descriptor;
             write.dstBinding = static_cast<std::uint32_t>(i);
             write.descriptorCount = 1;
             write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             write.pImageInfo = &sources[i];
-            auto& barrier = barriers[i];
-            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-            barrier.oldLayout = barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = view.image;
-            barrier.subresourceRange = view.subresourceRange;
         }
         vkUpdateDescriptorSets(device, input_count, writes.data(), 0, nullptr);
-        check(vkResetCommandBuffer(slot.command, 0));
-        VkCommandBufferBeginInfo begin{};
-        begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        check(vkBeginCommandBuffer(slot.command, &begin));
-        vkCmdPipelineBarrier(slot.command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
-                             0, nullptr, 0, nullptr, input_count, barriers.data());
+        if (barrier_count)
+        {
+            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                                 0, nullptr, 0, nullptr, barrier_count, barriers.data());
+        }
         VkRenderPassBeginInfo pass{};
         pass.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         pass.renderPass = render_pass;
         pass.framebuffer = framebuffer;
         pass.renderArea.extent = {width, height};
-        vkCmdBeginRenderPass(slot.command, &pass, VK_SUBPASS_CONTENTS_INLINE);
-        vkCmdBindPipeline(slot.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        vkCmdBindDescriptorSets(slot.command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &slot.descriptor, 0,
-                                nullptr);
+        vkCmdBeginRenderPass(command, &pass, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &descriptor, 0, nullptr);
         VkViewport viewport{0, 0, float(width), float(height), 0, 1};
         VkRect2D scissor{{0, 0}, {width, height}};
-        vkCmdSetViewport(slot.command, 0, 1, &viewport);
-        vkCmdSetScissor(slot.command, 0, 1, &scissor);
-        vkCmdPushConstants(slot.command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constant_size, parameters.data());
-        vkCmdDraw(slot.command, 3, 1, 0, 0);
-        vkCmdEndRenderPass(slot.command);
-        check(vkEndCommandBuffer(slot.command));
-        VkSubmitInfo submit{};
-        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &slot.command;
-        check(vkResetFences(device, 1, &slot.fence));
-        check(vkQueueSubmit(queue, 1, &submit, slot.fence));
+        vkCmdSetViewport(command, 0, 1, &viewport);
+        vkCmdSetScissor(command, 0, 1, &scissor);
+        vkCmdPushConstants(command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constant_size, parameters.data());
+        vkCmdDraw(command, 3, 1, 0, 0);
+        vkCmdEndRenderPass(command);
         return texture;
     }
 };
@@ -491,8 +610,8 @@ struct VulkanEffectPass : ShaderPass
     VulkanPass pass;
     std::size_t stage;
 
-    VulkanEffectPass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage)
-        : ShaderPass(effect), pass(renderer, shaders::definition(effect).hdr), stage(stage)
+    VulkanEffectPass(VulkanBatch& batch, shaders::Effect effect, std::size_t stage)
+        : ShaderPass(effect), pass(batch, shaders::definition(effect).hdr), stage(stage)
     {
     }
 
@@ -511,19 +630,25 @@ struct VulkanEffectPass : ShaderPass
         std::copy_n(values.begin(), size, parameters.begin());
         const auto source = shader_source_values(input, crop, flipped, frame_count, width, height);
         std::copy(source.begin(), source.end(), parameters.begin() + size);
-        const auto input_format = sampled_texture_format(input, hdr_renderer(pass.renderer));
+        const auto input_format = sampled_texture_format(input, hdr_renderer(pass.batch.renderer));
         const bool linear_input = samples_linear_rgb(input_format);
         parameters[size + 7] = (pass.hdr_output == linear_input) ? 0.f : (pass.hdr_output ? 1.f : 2.f);
-        return pass.draw(input, width, height, shaders::program(effect).stages[stage].fragment,
-                         std::span(parameters.data(), size + source.size()), input_format, false, auxiliary);
+        return pass.record(input, width, height, shaders::program(effect).stages[stage].fragment,
+                           std::span(parameters.data(), size + source.size()), input_format, false, auxiliary);
     }
 };
 
+std::unique_ptr<ShaderPass> VulkanBatch::create_pass(shaders::Effect effect, std::size_t stage)
+{
+    return std::make_unique<VulkanEffectPass>(*this, effect, stage);
+}
+
 struct SharpPass : VulkanSharpScaler
 {
+    VulkanBatch batch;
     VulkanPass pass;
 
-    explicit SharpPass(SDL_Renderer* renderer) : pass(renderer, false)
+    explicit SharpPass(SDL_Renderer* renderer) : batch(renderer), pass(batch, false)
     {
     }
 
@@ -541,17 +666,19 @@ struct SharpPass : VulkanSharpScaler
         const std::array parameters{source.x, source.y, source.w, source.h,
                                     x - destination.x, y - destination.y, destination.w, destination.h,
                                     static_cast<float>(factor), flipped ? 1.f : 0.f};
-        auto* output = pass.draw(input, static_cast<unsigned>(width), static_cast<unsigned>(height),
-                                 vulkan_sharp_bilinear_shader, parameters, sampled_texture_format(input, false), true);
+        batch.begin();
+        auto* output = pass.record(input, static_cast<unsigned>(width), static_cast<unsigned>(height),
+                                   vulkan_sharp_bilinear_shader, parameters, sampled_texture_format(input, false), true);
+        batch.submit();
         destination = {x, y, width, height};
         return output;
     }
 };
 } // namespace
 
-std::unique_ptr<ShaderPass> create_vulkan_shader_pass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage)
+std::unique_ptr<VulkanShaderBatch> create_vulkan_shader_batch(SDL_Renderer* renderer)
 {
-    return std::make_unique<VulkanEffectPass>(renderer, effect, stage);
+    return std::make_unique<VulkanBatch>(renderer);
 }
 
 std::unique_ptr<VulkanSharpScaler> create_vulkan_sharp_scaler(SDL_Renderer* renderer)

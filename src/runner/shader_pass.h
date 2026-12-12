@@ -48,4 +48,16 @@ public:
 std::unique_ptr<VulkanSharpScaler> create_vulkan_sharp_scaler(SDL_Renderer* renderer);
 
 std::unique_ptr<ShaderPass> create_gl_shader_pass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage);
-std::unique_ptr<ShaderPass> create_vulkan_shader_pass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage);
+
+class VulkanShaderBatch
+{
+  public:
+    virtual ~VulkanShaderBatch() = default;
+    virtual std::unique_ptr<ShaderPass> create_pass(shaders::Effect effect, std::size_t stage) = 0;
+    virtual void retain_texture(SDL_Texture* texture) = 0;
+    virtual void release_texture(SDL_Texture* texture) = 0;
+    virtual void begin() = 0;
+    virtual void submit() = 0;
+};
+
+std::unique_ptr<VulkanShaderBatch> create_vulkan_shader_batch(SDL_Renderer* renderer);
