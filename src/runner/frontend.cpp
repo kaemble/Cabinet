@@ -556,32 +556,26 @@ void Frontend::update(bool focused, std::uint64_t now)
                                   button(SDL_GAMEPAD_BUTTON_SOUTH),
                                   button(SDL_GAMEPAD_BUTTON_EAST)};
     const std::array<bool, SDL_SCANCODE_COUNT> no_keys{};
-    const bool* keys = focused ? SDL_GetKeyboardState(nullptr) : no_keys.data();
-    bool held = std::any_of(nav.begin(), nav.end(),
-                            [](bool v)
-                            {
-                                return v;
-                            });
-    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
-    {
-        if (b != SDL_GAMEPAD_BUTTON_GUIDE || home_shortcut)
-        {
-            held |= button(static_cast<SDL_GamepadButton>(b));
-        }
-    }
-    for (int k = 1; k < SDL_SCANCODE_COUNT; ++k)
-    {
-        held |= keys[k];
-    }
-    if (pad)
-    {
-        for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a)
-        {
-            held |= std::abs(static_cast<int>(SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(a)))) > 8000;
-        }
-    }
     if (blocked)
     {
+        // Only wait for all controls to be released after a menu or focus transition.
+        bool held = std::find(nav.begin(), nav.end(), true) != nav.end();
+        for (int b = 0; pad && !held && b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
+        {
+            if (b != SDL_GAMEPAD_BUTTON_GUIDE || home_shortcut)
+            {
+                held = button(static_cast<SDL_GamepadButton>(b));
+            }
+        }
+        if (focused && !held)
+        {
+            const bool* keys = SDL_GetKeyboardState(nullptr);
+            held = std::find(keys + 1, keys + SDL_SCANCODE_COUNT, true) != keys + SDL_SCANCODE_COUNT;
+        }
+        for (int a = 0; pad && !held && a < SDL_GAMEPAD_AXIS_COUNT; ++a)
+        {
+            held = std::abs(static_cast<int>(SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(a)))) > 8000;
+        }
         if (!held)
         {
             blocked = false;

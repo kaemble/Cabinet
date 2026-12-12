@@ -386,7 +386,12 @@ static void tests() {
         require(!ui.paused(), "East must resume from main menu");
         tick();
         require(!ui.gameplay()[RETRO_DEVICE_ID_JOYPAD_A], "Held resume button leaked to game");
+        require(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX, 12000), SDL_GetError());
         button(SDL_GAMEPAD_BUTTON_EAST, false);
+        tick();
+        require(!ui.input().axes[2], "Held right stick must keep gameplay blocked after resume");
+        require(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX, 0), SDL_GetError());
+        tick();
         button(SDL_GAMEPAD_BUTTON_EAST, true);
         require(ui.gameplay()[RETRO_DEVICE_ID_JOYPAD_A], "Fresh gameplay press must work after resume");
         button(SDL_GAMEPAD_BUTTON_EAST, false);

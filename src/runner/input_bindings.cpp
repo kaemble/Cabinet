@@ -470,23 +470,6 @@ void InputBindings::reset()
     save(defaults);
     bindings = defaults;
 }
-int InputBindings::pad_value(SDL_Gamepad* pad, int source, int stick_deadzone, int trigger_deadzone)
-{
-    if (!pad || !source)
-    {
-        return 0;
-    }
-    if (source < 100)
-    {
-        return SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(source - 1)) ? 32767 : 0;
-    }
-    int axis = (source - 100) / 2;
-    int value = SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(axis));
-    value = std::clamp((source & 1) ? value : -value, 0, 32767);
-    const int percent = (axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER) ? trigger_deadzone : stick_deadzone;
-    const int deadzone = std::clamp(percent, 0, 30) * 32767 / 100;
-    return (value <= deadzone) ? 0 : (value - deadzone) * 32767 / (32767 - deadzone);
-}
 static bool key_or_mouse_down(int source, const bool* keys, std::uint32_t mouse_buttons)
 {
     if (!source)
@@ -502,12 +485,35 @@ static bool key_or_mouse_down(int source, const bool* keys, std::uint32_t mouse_
 InputSnapshot InputBindings::sample(SDL_Gamepad* pad, const bool* keys, std::uint32_t mouse_buttons, int stick_deadzone,
                                     int trigger_deadzone) const
 {
+    // Opposite directions and multiple bindings can share a physical axis.
+    constexpr int unsampled = 32768;
+    std::array<int, SDL_GAMEPAD_AXIS_COUNT> axes;
+    axes.fill(unsampled);
+    auto pad_value = [&](int source)
+    {
+        if (!pad || !source)
+        {
+            return 0;
+        }
+        if (source < 100)
+        {
+            return SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(source - 1)) ? 32767 : 0;
+        }
+        const int axis = (source - 100) / 2;
+        auto& raw = axes[axis];
+        if (raw == unsampled)
+        {
+            raw = SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(axis));
+        }
+        const int value = std::clamp((source & 1) ? raw : -raw, 0, 32767);
+        const int percent = (axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER) ? trigger_deadzone : stick_deadzone;
+        const int deadzone = std::clamp(percent, 0, 30) * 32767 / 100;
+        return (value <= deadzone) ? 0 : (value - deadzone) * 32767 / (32767 - deadzone);
+    };
     InputSnapshot out;
     for (const auto& b : bindings)
     {
-        int value = key_or_mouse_down(b.key, keys, mouse_buttons)
-                        ? 32767
-                        : pad_value(pad, b.pad, stick_deadzone, trigger_deadzone);
+        int value = key_or_mouse_down(b.key, keys, mouse_buttons) ? 32767 : pad_value(b.pad);
         for (int source : b.extra_keys)
         {
             if (key_or_mouse_down(source, keys, mouse_buttons))
@@ -517,7 +523,7 @@ InputSnapshot InputBindings::sample(SDL_Gamepad* pad, const bool* keys, std::uin
         }
         for (int source : b.extra_pads)
         {
-            value = std::max(value, pad_value(pad, source, stick_deadzone, trigger_deadzone));
+            value = std::max(value, pad_value(source));
         }
         if (b.target < 16)
         {

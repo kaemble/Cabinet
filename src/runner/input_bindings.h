@@ -63,7 +63,6 @@ public:
         return source >= mouse_source_base && source < mouse_source_base + 16;
     }
     static std::string key_name(int source);
-    static int pad_value(SDL_Gamepad* pad, int source, int stick_deadzone = 5, int trigger_deadzone = 5);
     static int capture(SDL_Gamepad* pad);
 
 private:
