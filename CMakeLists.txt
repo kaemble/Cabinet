@@ -309,6 +309,11 @@ if(BUILD_TESTING)
   target_link_libraries(scaling_test PRIVATE cabinet_runner_core)
   add_test(NAME integer_scaling COMMAND scaling_test)
   set_tests_properties(integer_scaling PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_VIDEO_DRIVER=dummy")
+
+  add_executable(software_upload_test tests/software_upload_test.cpp)
+  target_link_libraries(software_upload_test PRIVATE cabinet_runner_core)
+  add_test(NAME software_upload COMMAND software_upload_test)
+
   add_executable(vulkan_video_test tests/vulkan_video_test.cpp)
   target_link_libraries(vulkan_video_test PRIVATE cabinet_runner_core)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

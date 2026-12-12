@@ -1,0 +1,82 @@
+#include "software_upload.h"
+
+#include <SDL3/SDL_surface.h>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace
+{
+void require(bool ok, const char* message)
+{
+    if (!ok)
+    {
+        throw std::runtime_error(message);
+    }
+}
+
+void test_formats()
+{
+    using software_upload::xrgb1555_format;
+    constexpr SDL_PixelFormat argb[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_UNKNOWN};
+    constexpr SDL_PixelFormat abgr[] = {SDL_PIXELFORMAT_ABGR8888, SDL_PIXELFORMAT_UNKNOWN};
+    constexpr SDL_PixelFormat packed[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_XRGB1555, SDL_PIXELFORMAT_UNKNOWN};
+    constexpr SDL_PixelFormat rgb565[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_RGB565, SDL_PIXELFORMAT_UNKNOWN};
+    constexpr SDL_PixelFormat other[] = {SDL_PIXELFORMAT_RGBA8888, SDL_PIXELFORMAT_UNKNOWN};
+    require(xrgb1555_format(argb) == argb[0] && xrgb1555_format(abgr) == abgr[0], "Missed native 32-bit fallback");
+    require(xrgb1555_format(packed) == SDL_PIXELFORMAT_XRGB1555, "Replaced a native XRGB1555 format");
+    require(xrgb1555_format(rgb565) == SDL_PIXELFORMAT_XRGB1555, "Replaced SDL's opaque 16-bit fallback");
+    require(xrgb1555_format(other) == SDL_PIXELFORMAT_XRGB1555 && xrgb1555_format(nullptr) == SDL_PIXELFORMAT_XRGB1555,
+            "Replaced an unsupported fallback");
+}
+
+void test_conversion(SDL_PixelFormat format, unsigned width, unsigned height)
+{
+    const auto src_bytes = width * sizeof(std::uint16_t), dst_bytes = width * sizeof(std::uint32_t);
+    const auto src_pitch = src_bytes + 3, dst_pitch = dst_bytes + 5;
+    const std::byte padding{0x4b};
+    std::vector<std::uint16_t> input(width * height);
+    std::vector<std::uint32_t> expected(width * height);
+    std::vector<std::byte> src(src_pitch * height + 1, padding), dst(dst_pitch * height + 1, padding);
+    for (unsigned y = 0; y < height; ++y)
+    {
+        for (unsigned x = 0; x < width; ++x)
+        {
+            input[y * width + x] = static_cast<std::uint16_t>(y * width + x);
+        }
+        std::memcpy(src.data() + 1 + y * src_pitch, input.data() + y * width, src_bytes);
+    }
+    require(SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_XRGB1555, input.data(), static_cast<int>(src_bytes),
+                              format, expected.data(), static_cast<int>(dst_bytes)), SDL_GetError());
+    software_upload::convert_xrgb1555(format, width, height, src.data() + 1, src_pitch, dst.data() + 1, dst_pitch);
+    require(dst.front() == padding, "Conversion wrote before the destination");
+    for (unsigned y = 0; y < height; ++y)
+    {
+        const auto* row = dst.data() + 1 + y * dst_pitch;
+        require(std::memcmp(row, expected.data() + y * width, dst_bytes) == 0, "Conversion disagrees with SDL");
+        for (auto i = dst_bytes; i < dst_pitch; ++i)
+        {
+            require(row[i] == padding, "Conversion overwrote row padding");
+        }
+    }
+}
+}
+
+int main()
+{
+    try
+    {
+        test_formats();
+        for (const auto format : {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_ABGR8888})
+        {
+            test_conversion(format, 257, 256); // Cover every input word, including the unused high bit.
+            test_conversion(format, 3, 7);
+        }
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

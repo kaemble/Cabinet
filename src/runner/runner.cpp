@@ -12,6 +12,7 @@
 #include "save_storage.h"
 #include "runner_pacing.h"
 #include "runner_diagnostics.h"
+#include "software_upload.h"
 #include "dual_screen.h"
 #include <string_view>
 
@@ -659,7 +660,7 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         s.callback_error = "Invalid video frame from core";
         return;
     }
-    SDL_PixelFormat upload_format = frame_format;
+    SDL_PixelFormat upload_format = (frame_format == SDL_PIXELFORMAT_XRGB1555) ? s.xrgb1555_upload_format : frame_format;
 #ifdef CABINET_ARMADA_DRM
     if (s.dual_screen && s.leased_bottom && s.leased_bottom->native_vulkan() &&
         frame_format != SDL_PIXELFORMAT_RGBA32 && frame_format != SDL_PIXELFORMAT_BGRA32)
@@ -667,6 +668,13 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         upload_format = SDL_PIXELFORMAT_BGRA32;
     }
 #endif
+    const bool expand_1555 = frame_format == SDL_PIXELFORMAT_XRGB1555 && upload_format != frame_format &&
+                             upload_format == s.xrgb1555_upload_format;
+    if (expand_1555 && pitch / sizeof(std::uint16_t) < width)
+    {
+        s.callback_error = "Invalid video frame pitch from core";
+        return;
+    }
     if (!s.texture || s.texture_is_hardware || s.width != width || s.height != height ||
         s.texture_format != upload_format)
     {
@@ -703,8 +711,16 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         int target_pitch = 0;
         if (SDL_LockTexture(s.texture, nullptr, &target, &target_pitch))
         {
-            uploaded = SDL_ConvertPixels(width, height, frame_format, pixels, static_cast<int>(pitch), upload_format,
-                                         target, target_pitch);
+            if (expand_1555)
+            {
+                software_upload::convert_xrgb1555(upload_format, width, height, pixels, pitch, target, target_pitch);
+                uploaded = true;
+            }
+            else
+            {
+                uploaded = SDL_ConvertPixels(width, height, frame_format, pixels, static_cast<int>(pitch),
+                                             upload_format, target, target_pitch);
+            }
             SDL_UnlockTexture(s.texture);
         }
     }
@@ -1392,6 +1408,9 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                        : session.hardware ? session.hardware->create_renderer(session.window)
                                           : SDL_CreateRenderer(session.window, nullptr);
     check(session.renderer != nullptr);
+    session.xrgb1555_upload_format = software_upload::xrgb1555_format(static_cast<const SDL_PixelFormat*>(
+        SDL_GetPointerProperty(SDL_GetRendererProperties(session.renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER,
+                               nullptr)));
     session.frontend.shaders_supported = ShaderChain::supported(session.renderer);
     if (!session.frontend.shaders_supported)
     {

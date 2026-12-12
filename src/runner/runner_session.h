@@ -65,6 +65,7 @@ struct Session
     retro_hw_render_callback hw{};
     bool hw_ready = false;
     SDL_PixelFormat texture_format = SDL_PIXELFORMAT_UNKNOWN;
+    SDL_PixelFormat xrgb1555_upload_format = SDL_PIXELFORMAT_XRGB1555;
     unsigned width = 0, height = 0;
     SDL_PixelFormat format = SDL_PIXELFORMAT_XRGB1555;
     float aspect = 160.0f / 144.0f;
