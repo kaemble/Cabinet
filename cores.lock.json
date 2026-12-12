@@ -133,7 +133,8 @@
         },
         "aarch64": {
           "platform": "unix",
-          "ARCH": "aarch64"
+          "ARCH": "aarch64",
+          "LD": "$(CXX) -fuse-ld=bfd"
         }
       }
     },

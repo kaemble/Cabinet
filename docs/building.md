@@ -81,7 +81,7 @@ ArmadaOS cross-builds compile Cabinet, static SDL, and the cores with `-O3 -marc
 
 Docker core builds strip staged binaries before recording bundle checksums. Rerunning a build also strips completed cores in the selection.
 
-`--jobs` sets build parallelism and the thread count for links that GCC or Clang send to mold. Recipes that explicitly select another linker keep that selection.
+`--jobs` sets build parallelism and the thread count for links that GCC or Clang send to mold. Recipes that explicitly select another linker keep that selection. The aarch64 bsnes recipe selects GNU ld.bfd to avoid a mold linking issue.
 
 Outputs and resumable work directories are under `release/docker/PRESET/IMAGE_ID/`. The script prints the exact path after a successful build. That directory contains:
 
