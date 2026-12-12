@@ -1,80 +1,29 @@
 // gcc -O2 -Wall dump_core_options.c -o dump_core_options -ldl
 
+#include "../third_party/libretro/libretro.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdbool.h>
-#include <stdint.h>
 #include <string.h>
 #include <dlfcn.h>
 
-#define RETRO_ENVIRONMENT_GET_OVERSCAN                2
-#define RETRO_ENVIRONMENT_GET_CAN_DUPE                3
-#define RETRO_ENVIRONMENT_SET_VARIABLES              16
-#define RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE        17
-#define RETRO_ENVIRONMENT_GET_LIBRETRO_PATH          19
-#define RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY       31
-#define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY         32
-#define RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION   52
-#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS           53
-#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL      54
-#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY   55
-#define RETRO_ENVIRONMENT_GET_PREFERRED_HW           56
-#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2        67
-#define RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL   68
+static bool probe_only = false;
 
-#define RETRO_NUM_CORE_OPTION_VALUES_MAX 128
+static void finish_options(void)
+{
+    // Probes run in their own process. Leave as soon as the complete table is
+    // available, before cores initialize graphics or require more callbacks.
+    if (probe_only)
+    {
+        fflush(stdout);
+        _Exit(EXIT_SUCCESS);
+    }
+}
 
-struct retro_variable {
-    const char *key;
-    const char *value;
-};
-
-struct retro_core_option_value {
-    const char *value;
-    const char *label;
-};
-
-struct retro_core_option_definition {
-    const char *key;
-    const char *desc;
-    const char *info;
-    struct retro_core_option_value values[RETRO_NUM_CORE_OPTION_VALUES_MAX];
-    const char *default_value;
-};
-
-struct retro_core_options_intl {
-    struct retro_core_option_definition *us;
-    struct retro_core_option_definition *local;
-};
-
-struct retro_core_option_v2_category {
-    const char *key;
-    const char *desc;
-    const char *info;
-};
-
-struct retro_core_option_v2_definition {
-    const char *key;
-    const char *desc;
-    const char *desc_categorized;
-    const char *info;
-    const char *info_categorized;
-    const char *category_key;
-    struct retro_core_option_value values[RETRO_NUM_CORE_OPTION_VALUES_MAX];
-    const char *default_value;
-};
-
-struct retro_core_options_v2 {
-    struct retro_core_option_v2_category *categories;
-    struct retro_core_option_v2_definition *definitions;
-};
-
-struct retro_core_options_v2_intl {
-    struct retro_core_options_v2 *us;
-    struct retro_core_options_v2 *local;
-};
-
-typedef bool (*retro_environment_t)(unsigned cmd, void *data);
+static void ignore_log(enum retro_log_level level, const char *format, ...)
+{
+    (void)level;
+    (void)format;
+}
 
 // print options
 static bool options_found = false;
@@ -98,6 +47,7 @@ static void print_legacy_variables(const struct retro_variable *vars) {
         }
         printf("\n");
     }
+    finish_options();
 }
 
 static void print_v1_options(const struct retro_core_option_definition *defs) {
@@ -119,6 +69,7 @@ static void print_v1_options(const struct retro_core_option_definition *defs) {
         }
         printf("\n");
     }
+    finish_options();
 }
 
 static void print_v2_options(const struct retro_core_options_v2 *v2) {
@@ -144,11 +95,23 @@ static void print_v2_options(const struct retro_core_options_v2 *v2) {
         }
         printf("\n");
     }
+    finish_options();
 }
 
 // environment callback
 static bool core_environment_callback(unsigned cmd, void *data) {
     switch (cmd) {
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+            ((struct retro_log_callback *)data)->log = ignore_log;
+            return true;
+
+        case RETRO_ENVIRONMENT_GET_LANGUAGE:
+            *(unsigned *)data = RETRO_LANGUAGE_ENGLISH;
+            return true;
+
+        case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+            return true;
+
         case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
             if (data) *(unsigned *)data = 2; /* Tell core we support V2 */
             return true;
@@ -195,11 +158,12 @@ static bool core_environment_callback(unsigned cmd, void *data) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) {
-        fprintf(stderr, "Usage: %s <path_to_core.so>\n", argv[0]);
+    if (argc < 2 || argc > 4 || (argc > 2 && strcmp(argv[2], "--probe") != 0)) {
+        fprintf(stderr, "Usage: %s <path_to_core.so> [--probe [content]]\n", argv[0]);
         return EXIT_FAILURE;
     }
 
+    probe_only = argc > 2;
     const char *core_path = argv[1];
     void *handle = dlopen(core_path, RTLD_LAZY);
     if (!handle) {
@@ -221,6 +185,48 @@ int main(int argc, char **argv) {
     /* Register environment callback and initialize core */
     retro_set_environment(core_environment_callback);
     retro_init();
+
+    // melonDS registers its options when content is first opened, before it
+    // creates a console. A probe exits in that registration callback.
+    if (probe_only && !options_found && argc == 4)
+    {
+        struct retro_system_info info = {0};
+        struct retro_game_info game = {0};
+        void (*get_info)(struct retro_system_info *) = dlsym(handle, "retro_get_system_info");
+        bool (*load_game)(const struct retro_game_info *) = dlsym(handle, "retro_load_game");
+        if (!get_info || !load_game)
+        {
+            return EXIT_FAILURE;
+        }
+        get_info(&info);
+        game.path = argv[3];
+        if (!info.need_fullpath)
+        {
+            FILE *content = fopen(game.path, "rb");
+            if (!content || fseek(content, 0, SEEK_END) != 0)
+            {
+                return EXIT_FAILURE;
+            }
+            const long size = ftell(content);
+            if (size <= 0 || fseek(content, 0, SEEK_SET) != 0)
+            {
+                fclose(content);
+                return EXIT_FAILURE;
+            }
+            void *bytes = malloc((size_t)size);
+            if (!bytes || fread(bytes, 1, (size_t)size, content) != (size_t)size)
+            {
+                fclose(content);
+                free(bytes);
+                return EXIT_FAILURE;
+            }
+            fclose(content);
+            game.data = bytes;
+            game.size = (size_t)size;
+        }
+        load_game(&game);
+        free((void *)game.data);
+    }
 
     if (!options_found) {
         printf("No core options were registered during retro_init().\n");
