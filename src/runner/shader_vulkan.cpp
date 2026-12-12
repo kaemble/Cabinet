@@ -39,16 +39,21 @@ struct VulkanBatch : VulkanShaderBatch
     VkQueue queue = VK_NULL_HANDLE;
     std::uint32_t family = 0;
     VkCommandPool commands = VK_NULL_HANDLE;
+    struct SampledView
+    {
+        VkImageView handle = VK_NULL_HANDLE;
+        std::uint64_t id = 0;
+    };
     struct View
     {
         VkImage image;
         VkFormat format;
-        VkImageView handle = VK_NULL_HANDLE;
+        SampledView sampled{};
     };
     struct SampledImage
     {
         VkImage image;
-        VkImageView attachment = VK_NULL_HANDLE;
+        SampledView attachment{};
         VkFormat attachment_format = VK_FORMAT_UNDEFINED;
         std::vector<View> views{};
     };
@@ -61,6 +66,7 @@ struct VulkanBatch : VulkanShaderBatch
     };
     std::array<Slot, slot_count> slots{};
     std::size_t next_slot = 0, slot_index = 0;
+    std::uint64_t next_view_id = 1;
     std::unordered_map<SDL_Texture*, SampledImage> owned;
     std::vector<VkImage> visible_sources;
 
@@ -100,7 +106,7 @@ struct VulkanBatch : VulkanShaderBatch
     {
         for (const auto& view : views)
         {
-            vkDestroyImageView(device, view.handle, nullptr);
+            vkDestroyImageView(device, view.sampled.handle, nullptr);
         }
         views.clear();
     }
@@ -110,7 +116,7 @@ struct VulkanBatch : VulkanShaderBatch
     }
     void retain_target(SDL_Texture* texture, VkImage image, VkImageView view, VkFormat format)
     {
-        owned.try_emplace(texture, image, view, format);
+        owned.try_emplace(texture, image, SampledView{view, next_view_id++}, format);
     }
     void release_texture(SDL_Texture* texture) override
     {
@@ -123,13 +129,13 @@ struct VulkanBatch : VulkanShaderBatch
             owned.erase(found);
         }
     }
-    VkImageView sampled_view(std::vector<View>& views, VkImage image, VkFormat format)
+    SampledView sampled_view(std::vector<View>& views, VkImage image, VkFormat format)
     {
         for (const auto& view : views)
         {
             if (view.image == image && view.format == format)
             {
-                return view.handle;
+                return view.sampled;
             }
         }
         VkImageViewUsageCreateInfo usage{};
@@ -143,17 +149,18 @@ struct VulkanBatch : VulkanShaderBatch
         info.format = format;
         info.subresourceRange = color_range;
         auto& view = views.emplace_back(image, format);
-        check(vkCreateImageView(device, &info, nullptr, &view.handle));
-        return view.handle;
+        check(vkCreateImageView(device, &info, nullptr, &view.sampled.handle));
+        view.sampled.id = next_view_id++;
+        return view.sampled;
     }
-    VkImageView sample(SDL_Texture* texture, VkFormat format, VkImageMemoryBarrier* barriers,
+    SampledView sample(SDL_Texture* texture, VkFormat format, VkImageMemoryBarrier* barriers,
                        std::uint32_t& barrier_count)
     {
         const auto found = owned.find(texture);
         auto* retained = found == owned.end() ? nullptr : &found->second;
         const auto image = retained ? retained->image : texture_image(texture);
         // A stage's outgoing render-pass dependency covers its output, including reinterpreted views.
-        if ((!retained || !retained->attachment) &&
+        if ((!retained || !retained->attachment.handle) &&
             std::find(visible_sources.begin(), visible_sources.end(), image) == visible_sources.end())
         {
             visible_sources.push_back(image);
@@ -249,6 +256,13 @@ struct VulkanPass
     SDL_Texture* texture = nullptr;
     unsigned width = 0, height = 0;
     std::array<VkDescriptorSet, slot_count> sets{};
+    struct Binding
+    {
+        std::uint64_t view_id;
+        VkSampler sampler;
+        bool operator==(const Binding&) const = default;
+    };
+    std::array<std::array<Binding, shaders::maximum_sampler_count>, slot_count> bound_sources{};
 
     VulkanPass(VulkanBatch& batch, bool hdr_output) : batch(batch), device(batch.device), hdr_output(hdr_output)
     {
@@ -559,28 +573,41 @@ struct VulkanPass
         const auto constant_size = static_cast<std::uint32_t>(parameters.size_bytes());
         initialize(fragment_code, input_count, constant_size);
         create_target(frame_width, frame_height);
-        const auto command = batch.slots[batch.slot_index].command;
-        const auto descriptor = sets[batch.slot_index];
+        const auto slot = batch.slot_index;
+        const auto command = batch.slots[slot].command;
+        const auto descriptor = sets[slot];
         std::array<VkDescriptorImageInfo, shaders::maximum_sampler_count> sources{};
         std::array<VkWriteDescriptorSet, shaders::maximum_sampler_count> writes{};
         std::array<VkImageMemoryBarrier, shaders::maximum_sampler_count> barriers{};
-        std::uint32_t barrier_count = 0;
-        for (std::size_t i = 0; i < input_count; ++i)
+        std::uint32_t barrier_count = 0, write_count = 0;
+        for (std::uint32_t i = 0; i < input_count; ++i)
         {
             auto* sampled = i == 0 ? input : auxiliary[i - 1].texture;
             const auto format = i == 0 ? input_format : sampled_texture_format(sampled, false);
-            sources[i] = {(i == 0 ? linear_filter : auxiliary[i - 1].linear) ? linear_sampler : sampler,
-                          batch.sample(sampled, format, barriers.data(), barrier_count),
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            auto& write = writes[i];
+            const auto view = batch.sample(sampled, format, barriers.data(), barrier_count);
+            const bool linear = i == 0 ? linear_filter : auxiliary[i - 1].linear;
+            const Binding binding{view.id, linear ? linear_sampler : sampler};
+            auto& bound = bound_sources[slot][i];
+            // View IDs distinguish recreated targets even if Vulkan recycles their handles.
+            if (bound == binding)
+            {
+                continue;
+            }
+            bound = binding;
+            sources[write_count] = {binding.sampler, view.handle, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            auto& write = writes[write_count];
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             write.dstSet = descriptor;
-            write.dstBinding = static_cast<std::uint32_t>(i);
+            write.dstBinding = i;
             write.descriptorCount = 1;
             write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            write.pImageInfo = &sources[i];
+            write.pImageInfo = &sources[write_count];
+            ++write_count;
         }
-        vkUpdateDescriptorSets(device, input_count, writes.data(), 0, nullptr);
+        if (write_count)
+        {
+            vkUpdateDescriptorSets(device, write_count, writes.data(), 0, nullptr);
+        }
         if (barrier_count)
         {
             vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,

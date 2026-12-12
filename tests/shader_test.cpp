@@ -1665,7 +1665,7 @@ static void crt_pixels(const char* driver)
                             }
                         }
                     }
-                    for (int preset = 0; preset < 7; ++preset)
+                    for (int preset = 0; preset < 8; ++preset)
                     {
                         settings.effects = {shaders::Shader(shaders::Effect::CrtGeom)};
                         settings.effects[0].enabled = true;
@@ -1701,6 +1701,10 @@ static void crt_pixels(const char* driver)
                             parameters[10] = 110;
                             parameters[11] = 95;
                             parameters[13] = 3;
+                        }
+                        if (preset == 7)
+                        {
+                            parameters[13] = 2;
                         }
                         const auto actual = capture(crop, output_size);
                         for (int y = 0; y < output_size.y; ++y)
@@ -1782,6 +1786,18 @@ static void crt_pixels(const char* driver)
                                             "An effect after CRT did not preserve display resolution");
                                 }
                             }
+                        }
+                        if (std::string_view(driver) == "vulkan")
+                        {
+                            // Warm each descriptor slot, then recreate the input to the second pass.
+                            for (int i = 0; i < 3; ++i)
+                            {
+                                require(capture(crop, output_size) == with_cas,
+                                        "The shader stack changed when descriptor slots were reused");
+                            }
+                            capture(crop, {63, 47});
+                            require(capture(crop, output_size) == with_cas,
+                                    "The second shader sampled a stale target after resizing");
                         }
                         std::swap(settings.effects[0], settings.effects[1]);
                         const auto cas_first = capture(crop, output_size);
