@@ -41,6 +41,10 @@ void test_bgra_upload()
             "RGB565 upload did not produce a tightly packed image");
     require(std::memcmp(buffer.data(), expected, sizeof(expected)) == 0, "RGB565 upload changed colors");
     const auto* storage = buffer.data();
+    const std::uint16_t xrgb1555[][3] = {{0xfc00, 0x03e0, 0}, {0x001f, 0x7fff, 0}};
+    require(convert_to_bgra(SDL_PIXELFORMAT_XRGB1555, 2, 2, xrgb1555, sizeof(xrgb1555[0]), buffer) == 8,
+            "XRGB1555 upload did not produce a tightly packed image");
+    require(std::memcmp(buffer.data(), expected, sizeof(expected)) == 0, "XRGB1555 upload changed colors or opacity");
     require(convert_to_bgra(SDL_PIXELFORMAT_XRGB8888, 2, 2, xrgb8888, sizeof(xrgb8888[0]), buffer) == 8,
             "XRGB8888 upload did not produce a tightly packed image");
     require(buffer.data() == storage, "Upload did not reuse the conversion buffer");

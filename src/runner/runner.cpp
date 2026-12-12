@@ -663,7 +663,8 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
     }
     SDL_PixelFormat upload_format = (frame_format == SDL_PIXELFORMAT_XRGB1555) ? s.xrgb1555_upload_format : frame_format;
     const bool convert_to_bgra = s.vulkan_bgra_upload &&
-                                 (frame_format == SDL_PIXELFORMAT_RGB565 || frame_format == SDL_PIXELFORMAT_XRGB8888);
+                                 (frame_format == SDL_PIXELFORMAT_RGB565 || frame_format == SDL_PIXELFORMAT_XRGB8888 ||
+                                  frame_format == SDL_PIXELFORMAT_XRGB1555);
     if (convert_to_bgra)
     {
         upload_format = SDL_PIXELFORMAT_BGRA32;
