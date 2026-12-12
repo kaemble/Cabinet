@@ -14,6 +14,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -384,31 +385,61 @@ Key: example_two
         self.assertIn("Second/game.nes", lines[1])
         self.assertIn("median 600.00 core calls/s (2 successful trials)", lines[1])
 
-    def test_cabinet_only_cli_prepares_both_presenters_without_retroarch(self):
+    def test_cabinet_only_cli_prepares_default_and_opt_in_presenters(self):
         roms = self.profile / "roms"
         cores = self.profile / "cores"
         roms.mkdir()
         cores.mkdir()
         (roms / "NES Game.nes").write_bytes(b"test")
         (cores / "fceumm_libretro.so").symlink_to(self.core)
-        output = self.profile / "results.csv"
-        subprocess.run([sys.executable, str(ROOT / "tools/benchmark_frontends.py"),
-                        "--frontend", "cabinet", "--core-api", "software", "--system", "nes",
-                        "--runner", sys.executable, "--retroarch", str(self.profile / "missing"),
-                        "--roms-dir", str(roms), "--cores-dir", str(cores),
-                        "--prepare-only", "--output", str(output)],
-                       env={**os.environ, "TEST_OPTIONS_PHASE": "environment"},
-                       capture_output=True, text=True, check=True, timeout=30)
-        with output.open() as source:
-            rows = list(csv.DictReader(source))
-        self.assertEqual(len(rows), 6)
-        self.assertEqual({row["frontend"] for row in rows}, {"cabinet"})
-        self.assertEqual({row["frontend_video_api"] for row in rows}, {"opengl", "vulkan"})
-        self.assertEqual({row["status"] for row in rows}, {"prepared"})
-        self.assertEqual(len({row["core_options_sha256"] for row in rows}), 1)
-        for row in rows:
-            environment = json.loads((Path(row["log"]).parent / "environment.json").read_text())
-            self.assertEqual(environment["SDL_RENDER_DRIVER"], row["frontend_video_api"])
+        command = [sys.executable, str(ROOT / "tools/benchmark_frontends.py"),
+                   "--frontend", "cabinet", "--core-api", "software", "--system", "nes",
+                   "--runner", sys.executable, "--retroarch", str(self.profile / "missing"),
+                   "--roms-dir", str(roms), "--cores-dir", str(cores), "--prepare-only"]
+        for explicit in (False, True):
+            with self.subTest(explicit=explicit):
+                output = self.profile / f"results-{explicit}.csv"
+                presenters = ["opengl", "vulkan"]
+                extra = []
+                if explicit:
+                    presenters.append("vulkan-gpu")
+                    for presenter in presenters:
+                        extra.extend(["--presentation-api", presenter])
+                subprocess.run(command + extra + ["--output", str(output)],
+                               env={**os.environ, "TEST_OPTIONS_PHASE": "environment", "SDL_GPU_DRIVER": "other"},
+                               capture_output=True, text=True, check=True, timeout=30)
+                with output.open() as source:
+                    rows = list(csv.DictReader(source))
+                self.assertEqual(len(rows), len(presenters) * 3)
+                self.assertEqual({row["frontend"] for row in rows}, {"cabinet"})
+                self.assertEqual({row["frontend_video_api"] for row in rows}, set(presenters))
+                self.assertEqual({row["status"] for row in rows}, {"prepared"})
+                self.assertEqual(len({row["core_options_sha256"] for row in rows}), 1)
+                for row in rows:
+                    profile = Path(row["log"]).parent
+                    environment = json.loads((profile / "environment.json").read_text())
+                    presenter = row["frontend_video_api"]
+                    self.assertEqual(profile.parent.name, f"software-{presenter}-1x")
+                    if presenter == "vulkan-gpu":
+                        self.assertEqual(environment["SDL_RENDER_DRIVER"], "gpu")
+                        self.assertEqual(environment["SDL_GPU_DRIVER"], "vulkan")
+                    else:
+                        self.assertEqual(environment["SDL_RENDER_DRIVER"], presenter)
+
+    def test_vulkan_gpu_rejects_retroarch(self):
+        result = subprocess.run([sys.executable, str(ROOT / "tools/benchmark_frontends.py"),
+                                 "--frontend", "retroarch", "--presentation-api", "vulkan-gpu"],
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("requires --frontend cabinet", result.stderr)
+
+    def test_vulkan_gpu_uses_the_vulkan_hardware_check(self):
+        info = "GPU0:\n    deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU\n    deviceName = Example GPU\n"
+        with (patch.dict(os.environ, DISPLAY=":0"), patch.object(benchmark.shutil, "which", return_value=True),
+              patch.object(benchmark, "checked", return_value=info) as checked, redirect_stdout(io.StringIO())):
+            benchmark.check_gpu(self.profile, {}, {"vulkan", "vulkan-gpu"})
+        checked.assert_called_once_with(["vulkaninfo", "--summary"], env={})
+        self.assertEqual((self.profile / "vulkan-info.txt").read_text(), info)
 
     def test_software_presenters_keep_identical_core_workloads_and_separate_profiles(self):
         game = {"system": "nes", "core": "fceumm", "rom": Path("game.nes")}
@@ -432,18 +463,21 @@ Key: example_two
 
     def test_summary_keeps_software_presentation_backends_separate(self):
         cases = list(benchmark.benchmark_cases(
-            {"system": "nes", "core": "fceumm", "rom": Path("game.nes")}, {}, {}))
+            {"system": "nes", "core": "fceumm", "rom": Path("game.nes")}, {}, {},
+            presentation_apis=["opengl", "vulkan", "vulkan-gpu"]))
         results = [{**case, "frontend": "cabinet", "status": "ok", "core_calls_per_s": rate}
-                   for case, rate in zip(cases, (100, 500), strict=True)]
+                   for case, rate in zip(cases, (100, 500, 300), strict=True)]
         output = io.StringIO()
         with redirect_stdout(output):
             benchmark.summarize_results(cases, results)
         lines = output.getvalue().splitlines()
-        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(lines), 3)
         self.assertIn("software / opengl", lines[0])
         self.assertIn("median 100.00", lines[0])
-        self.assertIn("software / vulkan", lines[1])
+        self.assertIn("software / vulkan ", lines[1])
         self.assertIn("median 500.00", lines[1])
+        self.assertIn("software / vulkan-gpu", lines[2])
+        self.assertIn("median 300.00", lines[2])
 
     def test_bios_is_copied_to_both_frontends_without_modifying_the_source(self):
         roms = self.profile / "roms"

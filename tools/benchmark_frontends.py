@@ -5,8 +5,9 @@ Requires Python 3, C/C++ compilers, glxinfo and vulkaninfo.
 Each trial uses the same core binary/options in both frontends, with fresh saves
 and shader caches. Hardware cores use working APIs at 1x and 4x internal
 resolution; PCEE2 uses Vulkan only. Software cores run at native resolution
-with independently selected OpenGL and Vulkan presentation. Both frontends run fullscreen. Wii trials use a Wii
-Remote with a Nunchuk.
+with independently selected OpenGL and Vulkan presentation. Cabinet can also
+try the SDL GPU renderer with Vulkan. Both frontends run fullscreen. Wii trials
+use a Wii Remote with a Nunchuk.
 N64 uses GLideN64 for OpenGL and ParaLLEl-RDP for Vulkan.
 
 A shared libretro wrapper skips --warmup-frames calls, then times exactly --frames
@@ -290,7 +291,7 @@ def build_wrapper(args, artifacts):
 def check_gpu(artifacts, environment, apis):
     if not os.environ.get("DISPLAY"):
         raise RuntimeError("Run from your desktop session with DISPLAY set (both use X11/XWayland).")
-    for api in sorted(apis):
+    for api in sorted({"vulkan" if api == "vulkan-gpu" else api for api in apis}):
         tool = "glxinfo" if api == "opengl" else "vulkaninfo"
         if not shutil.which(tool):
             raise RuntimeError(f"Install {tool} before running (GPU validation is required).")
@@ -388,11 +389,14 @@ def read_measurement(path, args, api):
 
 def run_trial(args, profile, command, base_env, row):
     environment = base_env.copy()
+    presenter = row["frontend_video_api"]
+    if presenter == "vulkan-gpu":
+        environment["SDL_GPU_DRIVER"] = "vulkan"
     environment.update(HOME=str(profile / "home"), XDG_CONFIG_HOME=str(profile / "config"),
                        XDG_DATA_HOME=str(profile), XDG_CACHE_HOME=str(profile / "cache"),
                        MESA_SHADER_CACHE_DIR=str(profile / "cache/mesa"),
                        __GL_SHADER_DISK_CACHE_PATH=str(profile / "cache/nvidia"),
-                       SDL_RENDER_DRIVER=row["frontend_video_api"],
+                       SDL_RENDER_DRIVER="gpu" if presenter == "vulkan-gpu" else presenter,
                        CABINET_BENCHMARK_CORE=str(row["core_path"]),
                        CABINET_BENCHMARK_WARMUP=str(args.warmup_frames),
                        CABINET_BENCHMARK_FRAMES=str(args.frames),
@@ -402,7 +406,7 @@ def run_trial(args, profile, command, base_env, row):
     (profile / "environment.json").write_text(json.dumps(
         {key: value for key, value in environment.items()
          if key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SDL_RENDER_DRIVER",
-                    "MESA_SHADER_CACHE_DIR", "__GL_SHADER_DISK_CACHE_PATH", "SDL_VIDEODRIVER",
+                    "SDL_GPU_DRIVER", "MESA_SHADER_CACHE_DIR", "__GL_SHADER_DISK_CACHE_PATH", "SDL_VIDEODRIVER",
                     "VK_LOADER_DRIVERS_DISABLE", "DRI_PRIME", "__NV_PRIME_RENDER_OFFLOAD",
                     "__GLX_VENDOR_LIBRARY_NAME", "VK_DRIVER_FILES", "VK_ICD_FILENAMES")
          or key.startswith("CABINET_BENCHMARK_")}, indent=2) + "\n")
@@ -464,8 +468,9 @@ def main():
                         help="Frontend to run (repeatable; default: both)")
     parser.add_argument("--core-api", action="append", choices=("software", "opengl", "vulkan"),
                         help="Filter core rendering APIs (repeatable; default: all supported)")
-    parser.add_argument("--presentation-api", action="append", choices=("opengl", "vulkan"),
-                        help="Software-core presentation APIs (repeatable; default: both). Hardware cores use their core API.")
+    parser.add_argument("--presentation-api", action="append", choices=("opengl", "vulkan", "vulkan-gpu"),
+                        help="Software-core presenters (repeatable; default: opengl and vulkan). "
+                             "vulkan-gpu requires --frontend cabinet. Hardware cores use their core API.")
     parser.add_argument("--resolution-scale", action="append", type=int, choices=(1, 4),
                         help="Filter internal resolution scales (repeatable; default: all supported)")
     parser.add_argument("--rom", action="append", type=Path,
@@ -491,6 +496,8 @@ def main():
         if values:
             setattr(args, name, list(dict.fromkeys(values)))
     args.frontend = args.frontend or ["cabinet", "retroarch"]
+    if "vulkan-gpu" in (args.presentation_api or ()) and args.frontend != ["cabinet"]:
+        parser.error("--presentation-api vulkan-gpu requires --frontend cabinet without RetroArch")
     args.rom = [path.resolve() for path in args.rom or []]
     for name in ("runner", "retroarch", "cores_dir", "roms_dir", "output"):
         setattr(args, name, getattr(args, name).resolve())
