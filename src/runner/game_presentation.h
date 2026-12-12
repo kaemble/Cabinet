@@ -5,6 +5,8 @@
 #include "shader_chain.h"
 #include <SDL3/SDL.h>
 
+class VulkanSharpScaler;
+
 #ifdef CABINET_ARMADA_DRM
 class ArmadaDrm;
 #endif
@@ -30,7 +32,7 @@ public:
         Clear
     };
 
-    GamePresentation() = default;
+    GamePresentation();
     ~GamePresentation();
     GamePresentation(const GamePresentation&) = delete;
     GamePresentation& operator=(const GamePresentation&) = delete;
@@ -57,6 +59,7 @@ public:
 private:
     void reset_intermediate();
     ShaderChain shader_chain;
+    std::unique_ptr<VulkanSharpScaler> sharp_scaler;
     SDL_Texture* intermediate = nullptr;
     SDL_Point intermediate_dimensions{};
 };

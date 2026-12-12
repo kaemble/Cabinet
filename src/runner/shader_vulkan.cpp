@@ -3,9 +3,11 @@
 #include "vulkan_texture_format.h"
 #include "shader_programs.h"
 #include "effect_vertex_shaders.h"
+#include "vulkan_sharp_bilinear_shader.h"
 #include <vulkan/vulkan.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -19,10 +21,10 @@ void check(VkResult result)
     }
 }
 
-struct VulkanPass : ShaderPass
+struct VulkanPass
 {
-    std::size_t stage;
     SDL_Renderer* renderer;
+    bool hdr_output;
     VkDevice device = VK_NULL_HANDLE;
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
@@ -50,8 +52,7 @@ struct VulkanPass : ShaderPass
     std::array<Slot, 3> slots{};
     std::size_t slot_index = 0;
 
-    VulkanPass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage)
-        : ShaderPass(effect), stage(stage), renderer(renderer)
+    VulkanPass(SDL_Renderer* renderer, bool hdr_output) : renderer(renderer), hdr_output(hdr_output)
     {
         const auto props = SDL_GetRendererProperties(renderer);
         device = static_cast<VkDevice>(SDL_GetPointerProperty(props, SDL_PROP_RENDERER_VULKAN_DEVICE_POINTER, nullptr));
@@ -67,7 +68,7 @@ struct VulkanPass : ShaderPass
     }
     VkFormat target_format() const
     {
-        return shaders::definition(effect).hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        return hdr_output ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
     }
     void destroy_target()
     {
@@ -94,7 +95,7 @@ struct VulkanPass : ShaderPass
         output = VK_NULL_HANDLE;
         memory = VK_NULL_HANDLE;
     }
-    ~VulkanPass() override
+    ~VulkanPass()
     {
         // Resource changes and teardown are outside steady-state processing.
         SDL_FlushRenderer(renderer);
@@ -144,13 +145,13 @@ struct VulkanPass : ShaderPass
             vkDestroyCommandPool(device, commands, nullptr);
         }
     }
-    void initialize()
+    void initialize(std::span<const std::uint32_t> fragment_code, std::uint32_t input_count,
+                    std::uint32_t constant_size)
     {
         if (pipeline)
         {
             return;
         }
-        const auto input_count = static_cast<std::uint32_t>(shaders::program(effect).stages[stage].inputs.size() + 1);
         std::vector<VkDescriptorSetLayoutBinding> binding(input_count);
         for (std::uint32_t i = 0; i < input_count; ++i)
         {
@@ -161,8 +162,6 @@ struct VulkanPass : ShaderPass
         set_info.bindingCount = input_count;
         set_info.pBindings = binding.data();
         check(vkCreateDescriptorSetLayout(device, &set_info, nullptr, &bindings));
-        const auto constant_size =
-            static_cast<std::uint32_t>((shaders::parameter_vector_count(effect) + 3) * 4 * sizeof(float));
         VkPushConstantRange constants{VK_SHADER_STAGE_FRAGMENT_BIT, 0, constant_size};
         VkPipelineLayoutCreateInfo layout_info{};
         layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -209,12 +208,11 @@ struct VulkanPass : ShaderPass
             check(vkCreateShaderModule(device, &info, nullptr, &result));
             return result;
         };
-        const auto& code = shaders::program(effect).stages[stage];
         const auto vertex = module(shaders::fullscreen_vertex);
         VkShaderModule fragment = VK_NULL_HANDLE;
         try
         {
-            fragment = module(code.fragment);
+            fragment = module(fragment_code);
             std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
             for (auto& stage : stages)
             {
@@ -334,7 +332,7 @@ struct VulkanPass : ShaderPass
         image.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         image.imageType = VK_IMAGE_TYPE_2D;
         image.format = target_format();
-        image.flags = hdr_renderer(renderer) && !shaders::definition(effect).hdr ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
+        image.flags = hdr_renderer(renderer) && !hdr_output ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
         image.extent = {width, height, 1};
         image.mipLevels = image.arrayLayers = 1;
         image.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -381,7 +379,7 @@ struct VulkanPass : ShaderPass
         check(vkCreateFramebuffer(device, &fb, nullptr, &framebuffer));
         const auto props = SDL_CreateProperties();
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER,
-                              shaders::definition(effect).hdr ? SDL_PIXELFORMAT_RGBA64_FLOAT : SDL_PIXELFORMAT_RGBA32);
+                              hdr_output ? SDL_PIXELFORMAT_RGBA64_FLOAT : SDL_PIXELFORMAT_RGBA32);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, width);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, height);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_NUMBER,
@@ -397,14 +395,16 @@ struct VulkanPass : ShaderPass
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
     }
     SDL_Texture* draw(SDL_Texture* input, unsigned frame_width, unsigned frame_height,
-                      const shaders::Shader& settings, unsigned frame_count, const SDL_FRect& crop, bool flipped,
-                      std::span<const ShaderInput> auxiliary) override
+                      std::span<const std::uint32_t> fragment_code, std::span<const float> parameters,
+                      VkFormat input_format, bool linear_filter, std::span<const ShaderInput> auxiliary = {})
     {
         if (!SDL_FlushRenderer(renderer))
         {
             throw std::runtime_error(SDL_GetError());
         }
-        initialize();
+        const auto input_count = static_cast<std::uint32_t>(auxiliary.size() + 1);
+        const auto constant_size = static_cast<std::uint32_t>(parameters.size_bytes());
+        initialize(fragment_code, input_count, constant_size);
         create_target(frame_width, frame_height);
         auto& slot = slots[slot_index++ % slots.size()];
         check(vkWaitForFences(device, 1, &slot.fence, VK_TRUE, UINT64_MAX));
@@ -413,8 +413,6 @@ struct VulkanPass : ShaderPass
             vkDestroyImageView(device, view, nullptr);
         }
         slot.source_views.clear();
-        bool linear_input = false;
-        const auto input_count = static_cast<std::uint32_t>(auxiliary.size() + 1);
         std::array<VkDescriptorImageInfo, shaders::maximum_sampler_count> sources{};
         std::array<VkWriteDescriptorSet, shaders::maximum_sampler_count> writes{};
         std::array<VkImageMemoryBarrier, shaders::maximum_sampler_count> barriers{};
@@ -426,11 +424,7 @@ struct VulkanPass : ShaderPass
             view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
             view.image = reinterpret_cast<VkImage>(SDL_GetNumberProperty(props, SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, 0));
             view.viewType = VK_IMAGE_VIEW_TYPE_2D;
-            view.format = sampled_texture_format(sampled, i == 0 && hdr_renderer(renderer));
-            if (i == 0)
-            {
-                linear_input = samples_linear_rgb(view.format);
-            }
+            view.format = i == 0 ? input_format : sampled_texture_format(sampled, false);
             VkImageViewUsageCreateInfo usage{};
             usage.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
             usage.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -439,7 +433,7 @@ struct VulkanPass : ShaderPass
             VkImageView source_view = VK_NULL_HANDLE;
             check(vkCreateImageView(device, &view, nullptr, &source_view));
             slot.source_views.push_back(source_view);
-            sources[i] = {(i > 0 && auxiliary[i - 1].linear) ? linear_sampler : sampler,
+            sources[i] = {(i == 0 ? linear_filter : auxiliary[i - 1].linear) ? linear_sampler : sampler,
                           source_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             auto& write = writes[i];
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -478,21 +472,7 @@ struct VulkanPass : ShaderPass
         VkRect2D scissor{{0, 0}, {width, height}};
         vkCmdSetViewport(slot.command, 0, 1, &viewport);
         vkCmdSetScissor(slot.command, 0, 1, &scissor);
-        auto values = shaders::uniform_values(settings);
-        if (effect == shaders::Effect::AutoHdr)
-        {
-            // The reference expresses peak luminance as a multiple of diffuse white.
-            values[0] = paper_white_nits > 0.f ? std::max(1.f, values[0] / paper_white_nits) : 1.f;
-        }
-        const auto size = shaders::parameter_vector_count(effect) * 4;
-        std::array<float, (shaders::maximum_parameter_vectors + 3) * 4> parameters{};
-        std::copy_n(values.begin(), size, parameters.begin());
-        const auto source_values = shader_source_values(input, crop, flipped, frame_count, width, height);
-        std::copy(source_values.begin(), source_values.end(), parameters.begin() + size);
-        const bool linear_output = shaders::definition(effect).hdr;
-        parameters[size + 7] = (linear_output == linear_input) ? 0.f : (linear_output ? 1.f : 2.f);
-        vkCmdPushConstants(slot.command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                           static_cast<std::uint32_t>((size + 12) * sizeof(float)), parameters.data());
+        vkCmdPushConstants(slot.command, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, constant_size, parameters.data());
         vkCmdDraw(slot.command, 3, 1, 0, 0);
         vkCmdEndRenderPass(slot.command);
         check(vkEndCommandBuffer(slot.command));
@@ -505,9 +485,76 @@ struct VulkanPass : ShaderPass
         return texture;
     }
 };
+
+struct VulkanEffectPass : ShaderPass
+{
+    VulkanPass pass;
+    std::size_t stage;
+
+    VulkanEffectPass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage)
+        : ShaderPass(effect), pass(renderer, shaders::definition(effect).hdr), stage(stage)
+    {
+    }
+
+    SDL_Texture* draw(SDL_Texture* input, unsigned width, unsigned height, const shaders::Shader& settings,
+                      unsigned frame_count, const SDL_FRect& crop, bool flipped,
+                      std::span<const ShaderInput> auxiliary) override
+    {
+        auto values = shaders::uniform_values(settings);
+        if (effect == shaders::Effect::AutoHdr)
+        {
+            // The reference expresses peak luminance as a multiple of diffuse white.
+            values[0] = paper_white_nits > 0.f ? std::max(1.f, values[0] / paper_white_nits) : 1.f;
+        }
+        const auto size = shaders::parameter_vector_count(effect) * 4;
+        std::array<float, (shaders::maximum_parameter_vectors + 3) * 4> parameters{};
+        std::copy_n(values.begin(), size, parameters.begin());
+        const auto source = shader_source_values(input, crop, flipped, frame_count, width, height);
+        std::copy(source.begin(), source.end(), parameters.begin() + size);
+        const auto input_format = sampled_texture_format(input, hdr_renderer(pass.renderer));
+        const bool linear_input = samples_linear_rgb(input_format);
+        parameters[size + 7] = (pass.hdr_output == linear_input) ? 0.f : (pass.hdr_output ? 1.f : 2.f);
+        return pass.draw(input, width, height, shaders::program(effect).stages[stage].fragment,
+                         std::span(parameters.data(), size + source.size()), input_format, false, auxiliary);
+    }
+};
+
+struct SharpPass : VulkanSharpScaler
+{
+    VulkanPass pass;
+
+    explicit SharpPass(SDL_Renderer* renderer) : pass(renderer, false)
+    {
+    }
+
+    SDL_Texture* draw(SDL_Texture* input, const SDL_FRect& source, bool flipped, SDL_FRect& destination,
+                      int factor) override
+    {
+        // Draw only covered pixel centers, even if aspect fitting gives a fractional viewport.
+        const float x = std::ceil(destination.x - .5f), y = std::ceil(destination.y - .5f);
+        const float width = std::ceil(destination.x + destination.w - .5f) - x;
+        const float height = std::ceil(destination.y + destination.h - .5f) - y;
+        if (width <= 0 || height <= 0)
+        {
+            return nullptr;
+        }
+        const std::array parameters{source.x, source.y, source.w, source.h,
+                                    x - destination.x, y - destination.y, destination.w, destination.h,
+                                    static_cast<float>(factor), flipped ? 1.f : 0.f};
+        auto* output = pass.draw(input, static_cast<unsigned>(width), static_cast<unsigned>(height),
+                                 vulkan_sharp_bilinear_shader, parameters, sampled_texture_format(input, false), true);
+        destination = {x, y, width, height};
+        return output;
+    }
+};
 } // namespace
 
 std::unique_ptr<ShaderPass> create_vulkan_shader_pass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage)
 {
-    return std::make_unique<VulkanPass>(renderer, effect, stage);
+    return std::make_unique<VulkanEffectPass>(renderer, effect, stage);
+}
+
+std::unique_ptr<VulkanSharpScaler> create_vulkan_sharp_scaler(SDL_Renderer* renderer)
+{
+    return std::make_unique<SharpPass>(renderer);
 }

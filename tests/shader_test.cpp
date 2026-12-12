@@ -1792,7 +1792,7 @@ static void crt_pixels(const char* driver)
                         }
                         settings.effects[1].enabled = false;
                         const auto source_only = capture(crop, output_size);
-                        require(presentation.intermediate_size().x == 64 &&
+                        require((std::string_view(driver) == "vulkan" || presentation.intermediate_size().x == 64) &&
                                     std::all_of(source_only.begin(), source_only.end(), [](const auto& pixel)
                                                 { return std::abs(pixel[0] - 128) <= 1; }),
                                 "Disabling CRT did not restore source-resolution scaling");
@@ -1841,6 +1841,90 @@ static void crt_pixels(const char* driver)
     SDL_DestroyWindow(window);
 }
 
+static void sharp_bilinear_pixels()
+{
+    auto* window = SDL_CreateWindow("Sharp bilinear pixels", 48, 40, SDL_WINDOW_VULKAN);
+    require(window, SDL_GetError());
+    auto* renderer = SDL_CreateRenderer(window, "vulkan");
+    require(renderer, SDL_GetError());
+    auto* input = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 8, 10);
+    auto* target = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 48, 40);
+    require(input && target, SDL_GetError());
+    require(SDL_SetTextureBlendMode(input, SDL_BLENDMODE_NONE), SDL_GetError());
+    std::array<Uint8, 8 * 10 * 4> pixels{};
+    for (int y = 0; y < 10; ++y)
+    {
+        for (int x = 0; x < 8; ++x)
+        {
+            auto* pixel = &pixels[(y * 8 + x) * 4];
+            pixel[0] = (97 * x + 23 * y) % 256;
+            pixel[1] = (17 * x + 73 * y) % 256;
+            pixel[2] = (83 * x + 43 * y) % 256;
+            pixel[3] = 255;
+        }
+    }
+    require(SDL_UpdateTexture(input, nullptr, pixels.data(), 8 * 4), SDL_GetError());
+    GamePresentation native, fallback;
+    GamePresentation::Image frame;
+    frame.texture = input;
+    frame.width = 8;
+    frame.height = 10;
+    const SDL_FRect crop{2, 1, 5, 7};
+    const auto capture = [&](SDL_Texture* target, GamePresentation& presentation, SDL_FRect destination,
+                             const SDL_FRect* source)
+    {
+        require(SDL_SetRenderTarget(renderer, target), SDL_GetError());
+        require(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255), SDL_GetError());
+        presentation.draw(renderer, frame, destination, source, GamePresentation::Background::Clear);
+        auto* surface = SDL_RenderReadPixels(renderer, nullptr);
+        require(surface, SDL_GetError());
+        std::array<std::array<Uint8, 3>, 48 * 40> result{};
+        for (int y = 0; y < 40; ++y)
+        {
+            for (int x = 0; x < 48; ++x)
+            {
+                auto& pixel = result[y * 48 + x];
+                require(SDL_ReadSurfacePixel(surface, x, y, &pixel[0], &pixel[1], &pixel[2], nullptr), SDL_GetError());
+            }
+        }
+        SDL_DestroySurface(surface);
+        require(SDL_SetRenderTarget(renderer, nullptr), SDL_GetError());
+        if (!target)
+        {
+            require(SDL_RenderPresent(renderer), SDL_GetError());
+        }
+        return result;
+    };
+    for (const auto* source : {static_cast<const SDL_FRect*>(nullptr), &crop})
+    {
+        for (bool flipped : {false, true})
+        {
+            frame.flipped = flipped;
+            for (const auto& destination : {SDL_FRect{2, 3, 32, 30}, SDL_FRect{2.25f, 3.75f, 25.2f, 23.6f},
+                                            SDL_FRect{2, 3, 12, 11}})
+            {
+                const auto expected = capture(target, fallback, destination, source);
+                const auto actual = capture(nullptr, native, destination, source);
+                require(native.intermediate_size().x == 0, "Vulkan sharp scaling used an SDL intermediate");
+                for (std::size_t i = 0; i < actual.size(); ++i)
+                {
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        require(std::abs(actual[i][c] - expected[i][c]) <= 2,
+                                "Vulkan sharp scaling differs from two-pass SDL scaling");
+                    }
+                }
+            }
+        }
+    }
+    native.reset();
+    fallback.reset();
+    SDL_DestroyTexture(target);
+    SDL_DestroyTexture(input);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+}
+
 int main(int argc, char** argv)
 {
     try
@@ -1857,6 +1941,10 @@ int main(int argc, char** argv)
         {
             hdr_display_pixels();
         }
+        else if (argc > 1 && std::string_view(argv[1]) == "vulkan-sharp")
+        {
+            sharp_bilinear_pixels();
+        }
         else if (argc > 1)
         {
             pixels(argv[1]);
@@ -1864,6 +1952,7 @@ int main(int argc, char** argv)
             if (std::string_view(argv[1]) == "vulkan")
             {
                 hdr_pixels();
+                sharp_bilinear_pixels();
             }
             viewport_pixels(argv[1]);
             cas_pixels(argv[1]);

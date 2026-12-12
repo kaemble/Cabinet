@@ -37,5 +37,15 @@ class ShaderPass
                               std::span<const ShaderInput> auxiliary = {}) = 0;
 };
 
+class VulkanSharpScaler
+{
+public:
+    virtual ~VulkanSharpScaler() = default;
+    virtual SDL_Texture* draw(SDL_Texture* input, const SDL_FRect& source, bool flipped,
+                              SDL_FRect& destination, int factor) = 0;
+};
+
+std::unique_ptr<VulkanSharpScaler> create_vulkan_sharp_scaler(SDL_Renderer* renderer);
+
 std::unique_ptr<ShaderPass> create_gl_shader_pass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage);
 std::unique_ptr<ShaderPass> create_vulkan_shader_pass(SDL_Renderer* renderer, shaders::Effect effect, std::size_t stage);

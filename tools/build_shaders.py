@@ -317,11 +317,12 @@ inline const Program& program(Effect effect)
 """
 
 
-def spirv_array(compiler, directory, name, stage, code):
+def spirv_array(compiler, directory, name, stage, code, include_dir=None):
     path = directory / (name + "." + stage)
     path.write_text(code)
     output = path.with_suffix(".spv")
-    subprocess.run([str(compiler), "-V", str(path), "-o", str(output)], check=True)
+    includes = [f"-I{include_dir}"] if include_dir is not None else []
+    subprocess.run([str(compiler), "-V", *includes, str(path), "-o", str(output)], check=True)
     data = output.read_bytes()
     words = struct.unpack("<" + "I" * (len(data) // 4), data)
     result = f"inline constexpr std::uint32_t {name}[] = {{\n"
@@ -370,6 +371,7 @@ def effect_headers(root, compiler):
 
 INTERNAL_GROUPS = {
     "internal": ("vulkan_snapshot_shader.h", [("vulkan_snapshot_shader", "vulkan_snapshot.comp")]),
+    "sharp": ("vulkan_sharp_bilinear_shader.h", [("vulkan_sharp_bilinear_shader", "vulkan_sharp_bilinear.frag")]),
     "armada": ("armada_display_shaders.h", [("armada_display_vertex", "armada_display.vert"),
                                           ("armada_display_fragment", "armada_display.frag")]),
 }
@@ -382,7 +384,7 @@ def internal_headers(root, compiler, group):
     with tempfile.TemporaryDirectory(prefix="cabinet-internal-shaders-") as directory:
         for symbol, filename in stages:
             path = root / "assets/shaders/internal" / filename
-            result += spirv_array(compiler, Path(directory), symbol, path.suffix[1:], path.read_text())
+            result += spirv_array(compiler, Path(directory), symbol, path.suffix[1:], path.read_text(), path.parent)
     return {header: result}
 
 

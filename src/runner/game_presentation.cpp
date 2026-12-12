@@ -1,11 +1,13 @@
 #include "game_presentation.h"
 #include "hdr_output.h"
+#include "shader_pass.h"
 #ifdef CABINET_ARMADA_DRM
 #include "armada_drm.h"
 #endif
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string_view>
 
 namespace
 {
@@ -16,7 +18,34 @@ void check(bool success)
         throw std::runtime_error(SDL_GetError());
     }
 }
+
+bool can_scale_with_vulkan(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect& source)
+{
+    const auto* name = SDL_GetRendererName(renderer);
+    if (!name || std::string_view(name) != "vulkan" || hdr_renderer(renderer) || SDL_GetRenderTarget(renderer) ||
+        !SDL_GetNumberProperty(SDL_GetTextureProperties(texture), SDL_PROP_TEXTURE_VULKAN_TEXTURE_NUMBER, 0))
+    {
+        return false;
+    }
+    const auto format = texture_pixel_format(texture);
+    if (format != SDL_PIXELFORMAT_RGBA32 && format != SDL_PIXELFORMAT_BGRA32 &&
+        format != SDL_PIXELFORMAT_RGBX32 && format != SDL_PIXELFORMAT_BGRX32)
+    {
+        return false;
+    }
+    float sx, sy, width, height;
+    SDL_RendererLogicalPresentation mode;
+    return SDL_GetRenderScale(renderer, &sx, &sy) && sx == 1 && sy == 1 &&
+           SDL_GetRenderLogicalPresentation(renderer, nullptr, nullptr, &mode) &&
+           mode == SDL_LOGICAL_PRESENTATION_DISABLED && SDL_GetTextureSize(texture, &width, &height) &&
+           source.x >= 0 && source.y >= 0 && source.w >= 1 && source.h >= 1 &&
+           source.x + source.w <= width && source.y + source.h <= height &&
+           source.x == std::floor(source.x) && source.y == std::floor(source.y) &&
+           source.w == std::floor(source.w) && source.h == std::floor(source.h);
 }
+}
+
+GamePresentation::GamePresentation() = default;
 
 GamePresentation::~GamePresentation()
 {
@@ -25,6 +54,7 @@ GamePresentation::~GamePresentation()
 
 void GamePresentation::reset()
 {
+    sharp_scaler.reset();
     reset_shaders();
     reset_intermediate();
 }
@@ -115,29 +145,46 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
         reset_shaders();
     }
     const auto filter = (frame.scaling == 1 || frame.scaling == 2) ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+    const int factor = (frame.scaling == 2)
+                           ? std::max(1, static_cast<int>(std::floor(std::min(destination.w / source.w,
+                                                                               destination.h / source.h))))
+                           : 1;
 #ifdef CABINET_ARMADA_DRM
     if (scanout && scanout->native_vulkan())
     {
         // Native Vulkan applies the integer enlargement in its shader, avoiding
         // SDL's synchronous render-target switches and an intermediate texture.
-        int factor = 1;
-        if (frame.scaling == 2)
-        {
-            factor =
-                std::max(1, static_cast<int>(std::floor(std::min(destination.w / source.w, destination.h / source.h))));
-        }
         check(SDL_SetTextureScaleMode(texture, filter));
         scanout->render_texture(texture, source, destination, flip, factor);
         return;
     }
 #endif
-    const int factor = (frame.scaling == 2)
-                           ? std::max(1, static_cast<int>(std::floor(std::min(destination.w / source.w,
-                                                                               destination.h / source.h))))
-                           : 1;
     // Isolate a viewport before linear filtering so taps at its edges repeat its own pixels.
     const bool isolate_crop = crop && texture == frame.texture && filter == SDL_SCALEMODE_LINEAR;
-    if (isolate_crop || factor > 1)
+    const bool needs_intermediate = isolate_crop || factor > 1;
+    SDL_FRect output = destination;
+    auto output_filter = filter;
+    bool scaled = false;
+    if (needs_intermediate
+#ifdef CABINET_ARMADA_DRM
+        && !scanout
+#endif
+        && can_scale_with_vulkan(renderer, texture, source))
+    {
+        if (!sharp_scaler)
+        {
+            sharp_scaler = create_vulkan_sharp_scaler(renderer);
+        }
+        if (auto* result = sharp_scaler->draw(texture, source, flip != SDL_FLIP_NONE, output, factor))
+        {
+            texture = result;
+            source = {0, 0, output.w, output.h};
+            flip = SDL_FLIP_NONE;
+            output_filter = SDL_SCALEMODE_NEAREST;
+            scaled = true;
+        }
+    }
+    if (needs_intermediate && !scaled)
     {
         const int width = static_cast<int>(source.w) * factor, height = static_cast<int>(source.h) * factor;
         const bool floating = texture_pixel_format(texture) == SDL_PIXELFORMAT_RGBA64_FLOAT;
@@ -166,7 +213,7 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
     {
         reset_intermediate();
     }
-    check(SDL_SetTextureScaleMode(texture, filter));
+    check(SDL_SetTextureScaleMode(texture, output_filter));
 #ifdef CABINET_ARMADA_DRM
     if (scanout)
     {
@@ -180,5 +227,5 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
     {
         check(SDL_RenderClear(renderer));
     }
-    check(SDL_RenderTextureRotated(renderer, texture, &source, &destination, 0, nullptr, flip));
+    check(SDL_RenderTextureRotated(renderer, texture, &source, &output, 0, nullptr, flip));
 }

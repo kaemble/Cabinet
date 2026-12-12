@@ -77,6 +77,15 @@ add_custom_command(OUTPUT ${CABINET_INTERNAL_HEADERS}
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/vulkan_snapshot.comp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py" "${CABINET_GLSLANG_VALIDATOR}"
   COMMENT "Compiling Vulkan snapshot shader" VERBATIM)
+set(CABINET_SHARP_SHADER_HEADER "${CABINET_SHADER_OUTPUT_DIR}/vulkan_sharp_bilinear_shader.h")
+add_custom_command(OUTPUT "${CABINET_SHARP_SHADER_HEADER}"
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py"
+    --output-dir "${CABINET_SHADER_OUTPUT_DIR}" --group sharp --glslang "${CABINET_GLSLANG_VALIDATOR}"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/vulkan_sharp_bilinear.frag"
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/sharp_bilinear.glsl"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py" "${CABINET_GLSLANG_VALIDATOR}"
+  COMMENT "Compiling Vulkan sharp bilinear shader" VERBATIM)
+list(APPEND CABINET_INTERNAL_HEADERS "${CABINET_SHARP_SHADER_HEADER}")
 option(CABINET_ARMADA_DRM "Support direct bottom-panel leases on Armada" OFF)
 if(CABINET_ARMADA_DRM)
   set(CABINET_ARMADA_SHADER_HEADER "${CABINET_SHADER_OUTPUT_DIR}/armada_display_shaders.h")
@@ -85,6 +94,7 @@ if(CABINET_ARMADA_DRM)
       --output-dir "${CABINET_SHADER_OUTPUT_DIR}" --group armada --glslang "${CABINET_GLSLANG_VALIDATOR}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/armada_display.vert"
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/armada_display.frag"
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/internal/sharp_bilinear.glsl"
       "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_shaders.py" "${CABINET_GLSLANG_VALIDATOR}"
     COMMENT "Compiling Armada display shaders" VERBATIM)
   list(APPEND CABINET_INTERNAL_HEADERS "${CABINET_ARMADA_SHADER_HEADER}")
