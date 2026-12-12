@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the shared timing boundary without a display or emulated game."""
 
+import csv
 import importlib.util
 from contextlib import redirect_stdout
 import io
@@ -214,7 +215,7 @@ class BenchmarkTest(unittest.TestCase):
     def test_frontends_share_wrapper_options_and_explicit_warning_log_level(self):
         system = self.profile / "assets"
         (system / "dolphin-emu/Sys").mkdir(parents=True)
-        args = SimpleNamespace(runner=Path("runner"), system_dir=system, firmware={})
+        args = SimpleNamespace(runner=Path("runner"), system_dir=system, firmware={}, scale="bilinear")
         fixed = benchmark.CORES["dolphin"]["options"]
         for api in ("opengl", "vulkan"):
             for frontend in ("cabinet", "retroarch"):
@@ -287,13 +288,31 @@ Key: example_two
                 (roms / f"{prefix} Game{extensions[0]}").touch()
         for prefix in ("PS1", "PS2", "SAT"):
             (roms / f"{prefix} bios.bin").touch()
-        args = SimpleNamespace(roms_dir=roms, cores_dir=cores, system=None)
+        args = SimpleNamespace(roms_dir=roms, cores_dir=cores, system=None, rom=[], core_api=None)
         games = benchmark.discover_games(args)
         self.assertEqual(len(games), 18)
         self.assertEqual({game["system"] for game in games}, set(benchmark.SYSTEMS))
         (roms / "DC Game/track.bin").unlink()
         with self.assertRaisesRegex(RuntimeError, "Missing disc track"):
             benchmark.discover_games(args)
+
+    def test_selection_does_not_require_unselected_games_or_cores(self):
+        roms = self.profile / "roms"
+        cores = self.profile / "cores"
+        roms.mkdir()
+        cores.mkdir()
+        rom = roms / "NES Selected.nes"
+        rom.touch()
+        (cores / "fceumm_libretro.so").touch()
+        args = SimpleNamespace(roms_dir=roms, cores_dir=cores, system=None, rom=[rom], core_api=None)
+        self.assertEqual([game["rom"] for game in benchmark.discover_games(args)], [rom])
+        args.rom = [roms / "NES Missing.nes"]
+        with self.assertRaisesRegex(RuntimeError, "Some --rom paths"):
+            benchmark.discover_games(args)
+        args.rom = []
+        args.system = ["nes", "gc"]
+        args.core_api = ["software"]
+        self.assertEqual([game["core"] for game in benchmark.discover_games(args)], ["fceumm"])
 
     def test_n64_backend_and_resolution_are_explicit_for_every_case(self):
         choices = {
@@ -325,7 +344,7 @@ Key: example_two
             (directory / "game.cue").write_text('FILE "track.bin" BINARY\n')
             (directory / "track.bin").touch()
         (roms / "SAT bios.bin").touch()
-        args = SimpleNamespace(roms_dir=roms, cores_dir=cores, system=["saturn"])
+        args = SimpleNamespace(roms_dir=roms, cores_dir=cores, system=["saturn"], rom=[], core_api=None)
         games = benchmark.discover_games(args)
         self.assertEqual([game["rom"] for game in games],
                          [roms / "SAT First/game.cue", roms / "SAT Second/game.cue"])
@@ -334,7 +353,7 @@ Key: example_two
             benchmark.discover_games(args)
 
     def test_games_with_identical_filenames_have_isolated_profiles(self):
-        args = SimpleNamespace(runner=Path("runner"), system_dir=None, firmware={})
+        args = SimpleNamespace(runner=Path("runner"), system_dir=None, firmware={}, scale="bilinear")
         profiles = []
         for directory in ("First", "Second"):
             case = {"system": "nes", "core": "fceumm", "rom": self.profile / directory / "game.nes",
@@ -351,7 +370,7 @@ Key: example_two
 
     def test_summary_does_not_combine_different_games_from_the_same_system(self):
         cases = [{"system": "nes", "rom": Path(directory) / "game.nes", "api": "software",
-                  "resolution_scale": 1} for directory in ("First", "Second")]
+                  "resolution_scale": 1, "frontend_video_api": "opengl"} for directory in ("First", "Second")]
         results = [{**case, "frontend": "cabinet", "status": "ok", "core_calls_per_s": rate}
                    for case, rates in zip(cases, ((100, 200), (500, 700)), strict=True) for rate in rates]
         results.append({**cases[0], "frontend": "cabinet", "status": "failed", "core_calls_per_s": 10000})
@@ -365,12 +384,73 @@ Key: example_two
         self.assertIn("Second/game.nes", lines[1])
         self.assertIn("median 600.00 core calls/s (2 successful trials)", lines[1])
 
+    def test_cabinet_only_cli_prepares_both_presenters_without_retroarch(self):
+        roms = self.profile / "roms"
+        cores = self.profile / "cores"
+        roms.mkdir()
+        cores.mkdir()
+        (roms / "NES Game.nes").write_bytes(b"test")
+        (cores / "fceumm_libretro.so").symlink_to(self.core)
+        output = self.profile / "results.csv"
+        subprocess.run([sys.executable, str(ROOT / "tools/benchmark_frontends.py"),
+                        "--frontend", "cabinet", "--core-api", "software", "--system", "nes",
+                        "--runner", sys.executable, "--retroarch", str(self.profile / "missing"),
+                        "--roms-dir", str(roms), "--cores-dir", str(cores),
+                        "--prepare-only", "--output", str(output)],
+                       env={**os.environ, "TEST_OPTIONS_PHASE": "environment"},
+                       capture_output=True, text=True, check=True, timeout=30)
+        with output.open() as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual(len(rows), 6)
+        self.assertEqual({row["frontend"] for row in rows}, {"cabinet"})
+        self.assertEqual({row["frontend_video_api"] for row in rows}, {"opengl", "vulkan"})
+        self.assertEqual({row["status"] for row in rows}, {"prepared"})
+        self.assertEqual(len({row["core_options_sha256"] for row in rows}), 1)
+        for row in rows:
+            environment = json.loads((Path(row["log"]).parent / "environment.json").read_text())
+            self.assertEqual(environment["SDL_RENDER_DRIVER"], row["frontend_video_api"])
+
+    def test_software_presenters_keep_identical_core_workloads_and_separate_profiles(self):
+        game = {"system": "nes", "core": "fceumm", "rom": Path("game.nes")}
+        cases = list(benchmark.benchmark_cases(game, {}, {}))
+        self.assertEqual([case["frontend_video_api"] for case in cases], ["opengl", "vulkan"])
+        self.assertEqual(cases[0]["core_options_sha256"], cases[1]["core_options_sha256"])
+        args = SimpleNamespace(runner=Path("runner"), system_dir=None, firmware={}, scale="bilinear")
+        profiles = []
+        for case in cases:
+            profile, command = benchmark.prepare_trial(args, self.profile, case, "cabinet", 1,
+                                                        None, self.wrapper)
+            self.assertNotIn("--opengl", command)
+            self.assertNotIn("--vulkan", command)
+            profiles.append(profile)
+        self.assertNotEqual(*profiles)
+        self.assertEqual(list(benchmark.benchmark_cases(game, {}, {}, core_apis=["vulkan"])), [])
+        self.assertEqual(list(benchmark.benchmark_cases(game, {}, {}, scales=[4])), [])
+        selected = list(benchmark.benchmark_cases(game, {}, {}, presentation_apis=["vulkan"]))
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["frontend_video_api"], "vulkan")
+
+    def test_summary_keeps_software_presentation_backends_separate(self):
+        cases = list(benchmark.benchmark_cases(
+            {"system": "nes", "core": "fceumm", "rom": Path("game.nes")}, {}, {}))
+        results = [{**case, "frontend": "cabinet", "status": "ok", "core_calls_per_s": rate}
+                   for case, rate in zip(cases, (100, 500), strict=True)]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            benchmark.summarize_results(cases, results)
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("software / opengl", lines[0])
+        self.assertIn("median 100.00", lines[0])
+        self.assertIn("software / vulkan", lines[1])
+        self.assertIn("median 500.00", lines[1])
+
     def test_bios_is_copied_to_both_frontends_without_modifying_the_source(self):
         roms = self.profile / "roms"
         roms.mkdir()
         source = roms / "PS1 bios.bin"
         source.write_bytes(b"bios fixture")
-        args = SimpleNamespace(roms_dir=roms, system_dir=None, runner=Path("runner"))
+        args = SimpleNamespace(roms_dir=roms, system_dir=None, runner=Path("runner"), scale="bilinear")
         args.firmware = benchmark.firmware_sources(args, [{"system": "psx"}])
         case = {"system": "psx", "core": "swanstation", "rom": roms / "game.pbp", "api": "vulkan",
                 "frontend_video_api": "vulkan", "resolution_scale": 1, "core_options": {}}
@@ -407,7 +487,7 @@ Key: example_two
         self.assertTrue(all(case["core_options"]["dolphin_wiimote_default_device"] == "nunchuk" for case in wii_cases))
         system = self.profile / "assets"
         (system / "dolphin-emu/Sys").mkdir(parents=True)
-        args = SimpleNamespace(runner=Path("runner"), system_dir=system, firmware={})
+        args = SimpleNamespace(runner=Path("runner"), system_dir=system, firmware={}, scale="bilinear")
         for case in wii_cases:
             option_files = []
             for frontend in ("cabinet", "retroarch"):

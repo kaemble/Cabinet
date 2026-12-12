@@ -4,8 +4,8 @@
 Requires Python 3, C/C++ compilers, glxinfo and vulkaninfo.
 Each trial uses the same core binary/options in both frontends, with fresh saves
 and shader caches. Hardware cores use working APIs at 1x and 4x internal
-resolution; PCEE2 uses Vulkan only. Software cores run once at native resolution
-with OpenGL presentation. Both frontends run fullscreen. Wii trials use a Wii
+resolution; PCEE2 uses Vulkan only. Software cores run at native resolution
+with independently selected OpenGL and Vulkan presentation. Both frontends run fullscreen. Wii trials use a Wii
 Remote with a Nunchuk.
 N64 uses GLideN64 for OpenGL and ParaLLEl-RDP for Vulkan.
 
@@ -15,6 +15,8 @@ submission. core_calls_per_s is emulation throughput, not unique gameplay FPS or
 physical scanout. Startup, warmup and shutdown are excluded; subsequent shader
 compilation remains included. The wrapper exits before saves/teardown.
 
+Select --frontend, --core-api, --presentation-api (software cores), --resolution-scale,
+--scale, and --rom (all repeatable except --scale) to narrow the workload.
 Use --system gc (repeatable) to select systems, or --prepare-only to inspect the
 full matrix, firmware copies, configurations and commands without running games.
 All matching games for each selected system are included.
@@ -126,7 +128,7 @@ BIOS = {
 }
 FIELDS = [
     "system", "game", "rom", "core", "core_path", "core_sha256", "core_backend",
-    "frontend", "api", "frontend_video_api", "resolution_scale", "repeat", "status", "exit_code",
+    "frontend", "api", "frontend_video_api", "resolution_scale", "scale", "repeat", "status", "exit_code",
     "requested_frames", "warmup_core_calls", "core_calls", "measured_s", "core_calls_per_s",
     "video_api", "wall_s", "core_log_level", "core_options_sha256", "log", "command",
 ]
@@ -154,12 +156,18 @@ def discover_games(args):
     games = []
     for system in args.system or SYSTEMS:
         prefix, core, extensions = SYSTEMS[system]
+        if args.core_api and not set(args.core_api).intersection(CORES[core].get("apis", ("software",))):
+            continue
         matches = []
         for path in sorted(args.roms_dir.iterdir()):
             if not path.name.casefold().startswith(prefix.casefold() + " "):
                 continue
             candidates = sorted(path.rglob("*")) if path.is_dir() else [path]
             matches.extend(p for p in candidates if p.is_file() and p.suffix.lower() in extensions)
+        if args.rom:
+            matches = [rom for rom in matches if rom.resolve() in args.rom]
+            if not matches:
+                continue
         if not matches:
             raise RuntimeError(f"No {prefix} games found in {args.roms_dir}")
         core_path = args.cores_dir / f"{core}_libretro.so"
@@ -171,6 +179,8 @@ def discover_games(args):
                     if not (rom.parent / (quoted or plain)).is_file():
                         raise RuntimeError(f"Missing disc track: {rom.parent / (quoted or plain)}")
             games.append({"system": system, "core": core, "rom": rom, "core_path": core_path})
+    if args.rom and {game["rom"].resolve() for game in games} != set(args.rom):
+        raise RuntimeError("Some --rom paths did not match the selected systems and ROM directory")
     return games
 
 
@@ -207,11 +217,15 @@ def inspect_core(executable, game, artifacts):
     return parse_catalog(catalog)
 
 
-def benchmark_cases(game, defaults, choices):
+def benchmark_cases(game, defaults, choices, core_apis=None, presentation_apis=None, scales=None):
     profile = CORES[game["core"]]
     for api in profile.get("apis", ("software",)):
+        if core_apis and api not in core_apis:
+            continue
         resolution = profile.get("api_resolutions", {}).get(api, profile.get("resolution"))
         for scale in (1, 4) if resolution else (1,):
+            if scales and scale not in scales:
+                continue
             overrides = profile.get("options", {}).copy()
             if game["system"] == "wii":
                 overrides["dolphin_wiimote_default_device"] = "nunchuk"
@@ -228,9 +242,11 @@ def benchmark_cases(game, defaults, choices):
                     raise RuntimeError(f"{game['core']} does not support {key}={value}")
             options = {**defaults, **overrides}
             options_hash = hashlib.sha256(config_text(options).encode()).hexdigest()
-            yield {**game, "game": game["rom"].name, "api": api, "resolution_scale": scale,
-                   "core_backend": backend, "core_options": options, "core_options_sha256": options_hash,
-                   "frontend_video_api": "opengl" if api == "software" else api}
+            presenters = (presentation_apis or ("opengl", "vulkan")) if api == "software" else (api,)
+            for presenter in presenters:
+                yield {**game, "game": game["rom"].name, "api": api, "resolution_scale": scale,
+                       "core_backend": backend, "core_options": options, "core_options_sha256": options_hash,
+                       "frontend_video_api": presenter}
 
 
 def find_system_dir(required_assets):
@@ -296,7 +312,8 @@ def check_gpu(artifacts, environment, apis):
 def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper):
     game_id = hashlib.sha256(str(case["rom"]).encode()).hexdigest()[:12]
     game_folder = f"{case['rom'].stem[:80]}-{game_id}"
-    profile = artifacts / "trials" / case["system"] / game_folder / f"{case['api']}-{case['resolution_scale']}x" / f"{repeat}-{frontend}"
+    workload = f"{case['api']}-{case['frontend_video_api']}-{case['resolution_scale']}x"
+    profile = artifacts / "trials" / case["system"] / game_folder / workload / f"{repeat}-{frontend}"
     profile.mkdir(parents=True)
     for folder in ("home", "config", "cache", "system", "saves", "states"):
         (profile / folder).mkdir()
@@ -317,8 +334,10 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper):
         command = [str(args.runner), "--core", str(proxy), "--rom", str(case["rom"]),
                    "--system", case["system"], "--data-dir", str(profile),
                    "--system-dir", str(profile / "system"),
-                   "--scale", "bilinear",
-                   f"--{api}", "--fast-forward", "--no-vsync", "--no-audio", "--core-log-level", "warn"]
+                   "--scale", args.scale,
+                   "--fast-forward", "--no-vsync", "--no-audio", "--core-log-level", "warn"]
+        if case["api"] != "software":
+            command.append(f"--{case['api']}")
         for key, value in sorted(case["core_options"].items()):
             command.extend(["--core-option", f"{key}={value}"])
     else:
@@ -332,8 +351,9 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper):
             "savestate_auto_save": "false", "video_driver": "glcore" if api == "opengl" else "vulkan",
             "video_context_driver": "x" if api == "opengl" else "vk_x",
             "video_fullscreen": "true", "video_windowed_fullscreen": "true",
-            "video_force_aspect": "true", "video_scale_integer": "false",
-            "video_smooth": "true", "video_shader_enable": "false", "video_threaded": "false",
+            "video_force_aspect": "true", "video_scale_integer": "true" if args.scale == "integer" else "false",
+            "video_smooth": "true" if args.scale == "bilinear" else "false",
+            "video_shader_enable": "false", "video_threaded": "false",
             "video_vsync": "false", "video_adaptive_vsync": "false",
             "video_swap_interval": "1", "video_black_frame_insertion": "0",
             "video_gpu_index": "0", "video_hard_sync": "false", "video_frame_delay": "0",
@@ -425,9 +445,10 @@ def summarize_results(cases, results):
             rates = [row["core_calls_per_s"] for row in results if row["system"] == case["system"]
                      and row["rom"] == case["rom"] and row["api"] == case["api"]
                      and row["resolution_scale"] == case["resolution_scale"]
+                     and row["frontend_video_api"] == case["frontend_video_api"]
                      and row["frontend"] == frontend and row["status"] == "ok"]
             if rates:
-                print(f"{case['system']} {case['rom']} {case['api']} {case['resolution_scale']}x {frontend}: "
+                print(f"{case['system']} {case['rom']} {case['api']} / {case['frontend_video_api']} {case['resolution_scale']}x {frontend}: "
                       f"median {statistics.median(rates):.2f} core calls/s ({len(rates)} successful trials)")
 
 
@@ -439,6 +460,18 @@ def main():
     parser.add_argument("--cores-dir", type=Path, default=ROOT / "cores")
     parser.add_argument("--roms-dir", type=Path, default=ROOT / "roms")
     parser.add_argument("--system", action="append", choices=SYSTEMS, help="Benchmark only this system (repeatable)")
+    parser.add_argument("--frontend", action="append", choices=("cabinet", "retroarch"),
+                        help="Frontend to run (repeatable; default: both)")
+    parser.add_argument("--core-api", action="append", choices=("software", "opengl", "vulkan"),
+                        help="Filter core rendering APIs (repeatable; default: all supported)")
+    parser.add_argument("--presentation-api", action="append", choices=("opengl", "vulkan"),
+                        help="Software-core presentation APIs (repeatable; default: both). Hardware cores use their core API.")
+    parser.add_argument("--resolution-scale", action="append", type=int, choices=(1, 4),
+                        help="Filter internal resolution scales (repeatable; default: all supported)")
+    parser.add_argument("--rom", action="append", type=Path,
+                        help="Select a ROM from --roms-dir (repeatable; default: all matching games)")
+    parser.add_argument("--scale", choices=("nearest", "bilinear", "integer"), default="bilinear",
+                        help="Presentation scaling (default: bilinear)")
     parser.add_argument("--system-dir", type=Path, help="Firmware/assets root (auto-detected); BIOS files also read from roms/")
     parser.add_argument("--frames", type=int, default=3600, help="Measured retro_run() calls per trial (default: 3600)")
     parser.add_argument("--warmup-frames", type=int, default=600, help="Unmeasured core calls before timing (default: 600)")
@@ -453,14 +486,22 @@ def main():
     if (not 1 <= args.frames <= 10000000 or not 0 <= args.warmup_frames <= 10000000 or
             args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0):
         parser.error("frames must be 1..10000000; warmup-frames 0..10000000; repeats and timeout positive")
-    if args.system:
-        args.system = list(dict.fromkeys(args.system))
+    for name in ("system", "frontend", "core_api", "presentation_api", "resolution_scale"):
+        values = getattr(args, name)
+        if values:
+            setattr(args, name, list(dict.fromkeys(values)))
+    args.frontend = args.frontend or ["cabinet", "retroarch"]
+    args.rom = [path.resolve() for path in args.rom or []]
     for name in ("runner", "retroarch", "cores_dir", "roms_dir", "output"):
         setattr(args, name, getattr(args, name).resolve())
     for name in ("runner", "retroarch"):
+        if ("cabinet" if name == "runner" else "retroarch") not in args.frontend:
+            continue
         if not getattr(args, name).is_file() or not os.access(getattr(args, name), os.X_OK):
             parser.error(f"Not executable: {getattr(args, name)}")
     games = discover_games(args)
+    if not games:
+        parser.error("No games match the selected systems, ROMs and core APIs")
     required_assets = {asset for game in games for asset in CORES[game["core"]].get("assets", ())}
     args.system_dir = args.system_dir.resolve() if args.system_dir else find_system_dir(required_assets)
     if required_assets and (not args.system_dir or any(not (args.system_dir / asset).is_dir() for asset in required_assets)):
@@ -487,26 +528,37 @@ def main():
         if core not in catalogs:
             catalogs[core] = inspect_core(executable, game, artifacts)
         digest = hashlib.sha256(game["core_path"].read_bytes()).hexdigest()
-        cases.extend({**case, "core_sha256": digest} for case in benchmark_cases(game, *catalogs[core]))
+        cases.extend({**case, "core_sha256": digest} for case in benchmark_cases(
+            game, *catalogs[core], args.core_api, args.presentation_api, args.resolution_scale))
+    if not cases:
+        parser.error("No benchmark cases match the selected games, core APIs and resolution scales")
     if not args.prepare_only:
         check_gpu(artifacts, environment, {case["frontend_video_api"] for case in cases})
-    checked([str(args.retroarch), "--appimage-extract"], cwd=artifacts)
-    app_run = artifacts / "squashfs-root/AppRun"
-    if not app_run.is_file():
-        raise RuntimeError("AppImage extraction did not produce AppRun")
+    app_run = None
+    if "retroarch" in args.frontend:
+        if args.retroarch.suffix == ".AppImage":
+            checked([str(args.retroarch), "--appimage-extract"], cwd=artifacts)
+            app_run = artifacts / "squashfs-root/AppRun"
+            if not app_run.is_file():
+                raise RuntimeError("AppImage extraction did not produce AppRun")
+        else:
+            app_run = args.retroarch
     (artifacts / "metadata.json").write_text(json.dumps({
-        "created_utc": timestamp, "runner_sha256": hashlib.sha256(args.runner.read_bytes()).hexdigest(),
-        "retroarch_sha256": hashlib.sha256(args.retroarch.read_bytes()).hexdigest(),
+        "created_utc": timestamp,
+        "frontend_sha256": {name: hashlib.sha256(
+            (args.runner if name == "cabinet" else args.retroarch).read_bytes()).hexdigest()
+            for name in args.frontend},
         "timing_wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
         "measurement": "actual retro_run() calls / monotonic seconds between matching call boundaries, including frontend work and final presentation submission",
         "warmup_core_calls": args.warmup_frames, "measured_core_calls": args.frames,
         "session_end": "wrapper exits after measuring, before teardown or saves",
         "scene": "fresh boot, no input, no save state", "cache": "fresh per trial",
+        "frontends": args.frontend, "scale": args.scale,
         "fullscreen": True, "audio": False, "core_log_level": "warn (2)",
         "system_dir": args.system_dir, "firmware": args.firmware,
         "cases": cases,
     }, default=str, indent=2) + "\n")
-    print(f"{len(games)} games, {len(cases)} API/resolution cases, {len(cases) * 2 * args.repeats} trials", flush=True)
+    print(f"{len(games)} games, {len(cases)} API/resolution cases, {len(cases) * len(args.frontend) * args.repeats} trials", flush=True)
     results = []
     with args.output.open("x", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=FIELDS)
@@ -515,13 +567,13 @@ def main():
         for repeat in range(1, args.repeats + 1):
             ordered = cases if repeat % 2 else list(reversed(cases))
             for case in ordered:
-                frontends = ("cabinet", "retroarch") if repeat % 2 else ("retroarch", "cabinet")
+                frontends = args.frontend if repeat % 2 else list(reversed(args.frontend))
                 for frontend in frontends:
-                    print(f"{case['system']} {case['rom']} {case['api']} {case['resolution_scale']}x: {frontend}, trial {repeat}/{args.repeats}", flush=True)
+                    print(f"{case['system']} {case['rom']} {case['api']} / {case['frontend_video_api']} {case['resolution_scale']}x: {frontend}, trial {repeat}/{args.repeats}", flush=True)
                     profile, command = prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper)
                     row = run_trial(args, profile, command, environment, {
                         **{key: value for key, value in case.items() if key in FIELDS},
-                        "frontend": frontend, "repeat": repeat, "requested_frames": args.frames,
+                        "frontend": frontend, "repeat": repeat, "scale": args.scale, "requested_frames": args.frames,
                         "warmup_core_calls": args.warmup_frames, "core_log_level": "warn (2)",
                     })
                     writer.writerow(row)

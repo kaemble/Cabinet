@@ -100,4 +100,17 @@ For throughput comparisons, use the same ROM, scene, internal resolution, and wi
 
 Repeat with `--vulkan`. Reports include `elapsed_s`, `runs_per_s` (core calls), `video_fps` (new frames), and the negotiated `video_api`. Core calls may cover multiple video intervals, so call rate is not necessarily game frame rate. `--load-state FILE` resets timing counters after loading; `--frames` still counts display loops from startup.
 
+`tools/benchmark_frontends.py` automates repeated, uncapped Cabinet and RetroArch trials with isolated settings, saves, and shader caches. To compare OpenGL and Vulkan presentation for software-rendered cores in Cabinet:
+
+```sh
+python3 tools/benchmark_frontends.py --frontend cabinet --core-api software \
+  --system gb --system gba --system nes --system snes --repeats 4
+```
+
+Software cores use both presentation APIs by default. `--presentation-api opengl` or `--presentation-api vulkan` restricts that selection; hardware cores always present through their core API. `--core-api opengl` or `--core-api vulkan` filters hardware rendering cases. These API flags, `--frontend`, `--system`, `--rom`, and `--resolution-scale 1` or `4` can be repeated. `--rom` selects an exact path within `--roms-dir`; `--scale` chooses nearest, bilinear (default), or integer presentation scaling. Both frontends run fullscreen under X11/XWayland. RetroArch is required only when selected; `--retroarch` accepts a native executable or AppImage.
+
+Each trial warms up for 600 core calls and measures the next 3600 by default. `--warmup-frames` and `--frames` adjust these counts. Repeats alternate case and frontend order. The CSV records core rendering and presentation APIs separately; summaries report median core calls per second for each game, API pair, resolution, and frontend. This measures combined emulation and frontend throughput through final presentation submission, rather than GPU execution time or display latency. Scenes start from fresh boot without input. A CPU-bound core can hide presentation differences.
+
+Use `--prepare-only` to inspect commands, options, and per-trial environments without launching games. Normal runs require `glxinfo`/`vulkaninfo` for the selected APIs and reject CPU graphics drivers. Results and artifacts go under `build/benchmarks/`, or the path supplied with `--output`.
+
 **Interface → Show stats** displays new video frames per second, average presentation interval, and core idle percentage. Idle measures time outside synchronous `retro_run()` calls, excluding asynchronous worker activity; it is not total CPU utilization. Measurements pause in menus and restart on resume.
