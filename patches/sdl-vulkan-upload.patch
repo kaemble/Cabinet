@@ -1,0 +1,65 @@
+--- a/src/render/vulkan/SDL_render_vulkan.c
++++ b/src/render/vulkan/SDL_render_vulkan.c
+@@ -665,5 +665,8 @@
+     if (rendererData->currentUploadBuffer) {
+         for (uint32_t i = 0; i < rendererData->swapchainImageCount; ++i) {
+-            for (int j = 0; j < rendererData->currentUploadBuffer[i]; ++j) {
++            if (!rendererData->uploadBuffers[i]) {
++                continue;
++            }
++            for (int j = 0; j < SDL_max(1, rendererData->currentUploadBuffer[i]); ++j) {
+                 VULKAN_DestroyBuffer(rendererData, &rendererData->uploadBuffers[i][j]);
+             }
+@@ -1093,9 +1096,13 @@
+     rendererData->currentConstantBufferIndex = 0;
+ 
+-    // Release any upload buffers that were inflight
+-    for (int i = 0; i < rendererData->currentUploadBuffer[rendererData->currentCommandBufferIndex]; ++i) {
+-        VULKAN_DestroyBuffer(rendererData, &rendererData->uploadBuffers[rendererData->currentCommandBufferIndex][i]);
+-    }
+-    rendererData->currentUploadBuffer[rendererData->currentCommandBufferIndex] = 0;
++    // Cabinet: retain just the first mapped upload per completed command buffer.
++    int slot = rendererData->currentCommandBufferIndex;
++    for (int i = 0; i < rendererData->currentUploadBuffer[slot]; ++i) {
++        VULKAN_Buffer *upload = &rendererData->uploadBuffers[slot][i];
++        if (i != 0 || upload->size > 8 * 1024 * 1024) {
++            VULKAN_DestroyBuffer(rendererData, upload);
++        }
++    }
++    rendererData->currentUploadBuffer[slot] = 0;
+ }
+ 
+@@ -2162,5 +2169,8 @@
+     if (rendererData->currentUploadBuffer) {
+         for (uint32_t i = 0; i < rendererData->swapchainImageCount; ++i) {
+-            for (int j = 0; j < rendererData->currentUploadBuffer[i]; ++j) {
++            if (!rendererData->uploadBuffers[i]) {
++                continue;
++            }
++            for (int j = 0; j < SDL_max(1, rendererData->currentUploadBuffer[i]); ++j) {
+                 VULKAN_DestroyBuffer(rendererData, &rendererData->uploadBuffers[i][j]);
+             }
+@@ -2903,12 +2913,15 @@
+     VULKAN_Buffer *uploadBuffer = &rendererData->uploadBuffers[rendererData->currentCommandBufferIndex][currentUploadBufferIndex];
+ 
+-    rc = VULKAN_AllocateBuffer(rendererData, uploadBufferSize,
+-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+-        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+-        uploadBuffer);
+-    if (rc != VK_SUCCESS) {
+-        return false;
++    if (uploadBuffer->size < uploadBufferSize) {
++        VULKAN_DestroyBuffer(rendererData, uploadBuffer);
++        rc = VULKAN_AllocateBuffer(rendererData, uploadBufferSize,
++            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
++            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
++            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
++            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
++            uploadBuffer);
++        if (rc != VK_SUCCESS) {
++            return false;
++        }
+     }
+ 

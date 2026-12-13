@@ -2,7 +2,7 @@
 
 ## Local development
 
-Python 3.12+, CMake 3.20+, a C++20 compiler, `glslangValidator` (`glslang-tools` on Debian), and the development packages for FreeType, Vulkan, LibArchive, SQLite, JPEG, PNG, JPEG XL (libjxl 0.11+ via pkg-config), libcurl, nlohmann_json, and OpenSSL Crypto are needed. Optional Armada support (`-DCABINET_ARMADA_DRM=ON`) also needs libdrm, GBM, EGL, Wayland, wayland-scanner, and wayland-protocols. Install SDL's platform development dependencies as well if its X11/Wayland/audio backends are wanted. Git is also needed by the core-bundle tests.
+Python 3.12+, GNU `patch`, CMake 3.20+, a C++20 compiler, `glslangValidator` (`glslang-tools` on Debian), and the development packages for FreeType, Vulkan, LibArchive, SQLite, JPEG, PNG, JPEG XL (libjxl 0.11+ via pkg-config), libcurl, nlohmann_json, and OpenSSL Crypto are needed. Optional Armada support (`-DCABINET_ARMADA_DRM=ON`) also needs libdrm, GBM, EGL, Wayland, wayland-scanner, and wayland-protocols. Install SDL's platform development dependencies as well if its X11/Wayland/audio backends are wanted. Git is also needed by the core-bundle tests.
 
 ```sh
 python3 tools/build_sdl.py --jobs 6
@@ -21,7 +21,7 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/sdl3-static"
 
 When replacing an SDL package already cached by an existing build, add `-USDL3_DIR` to the configure command once, or use a fresh build directory.
 
-The helper verifies the pinned archive, caches sources and objects under `build/sdl-work/`, and installs static SDL, its CMake package, and license. Available platform backends load their optional dependencies dynamically. Use `--archive PATH` for an offline copy of the pinned archive and `--work-dir DIR` to relocate the cache.
+The helper verifies the pinned archive, applies [the Vulkan upload buffer patch](../patches/sdl-vulkan-upload.patch), caches sources and objects under `build/sdl-work/`, and installs static SDL, its CMake package, and license. Available platform backends load their optional dependencies dynamically. Use `--archive PATH` for an offline copy of the pinned archive and `--work-dir DIR` to relocate the cache.
 
 The helper also accepts `--toolchain cmake/toolchains/linux-aarch64.cmake` and a separate `--prefix build/sdl3-static-aarch64`. Configure Cabinet with that same toolchain and prefix. Cross builds use host Python and `glslangValidator` to generate shader headers, and require the target development libraries and a suitable sysroot; an x86 SDL prefix cannot serve an aarch64 build.
 

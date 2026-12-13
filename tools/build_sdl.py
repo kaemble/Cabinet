@@ -52,11 +52,14 @@ def main():
             download.replace(archive)
     if digest(archive) != sha256:
         raise ValueError(f"SDL archive checksum does not match dependencies.lock.json: {archive}")
-    source = work / f"source-{sha256}" / f"SDL3-{version}"
+    patch = ROOT / "patches/sdl-vulkan-upload.patch"
+    source_id = f"{sha256[:12]}-{digest(patch)[:12]}"
+    source = work / f"source-{source_id}" / f"SDL3-{version}"
     if not source.exists():
         with tempfile.TemporaryDirectory(dir=work) as temporary:
             with tarfile.open(archive) as contents:
                 contents.extractall(temporary, filter="data")
+            run("patch", "-d", Path(temporary) / source.name, "-p1", "--batch", "--fuzz=0", "-i", patch)
             source.parent.mkdir(exist_ok=True)
             (Path(temporary) / f"SDL3-{version}").rename(source)
     configure = ["cmake", "-S", source]
@@ -65,7 +68,7 @@ def main():
         toolchain = args.toolchain.resolve(strict=True)
         build_name = "cross-" + hashlib.sha256(str(toolchain).encode() + toolchain.read_bytes()).hexdigest()[:16]
         configure.append(f"-DCMAKE_TOOLCHAIN_FILE={toolchain}")
-    build = work / f"build-{version}-{sha256[:12]}-{build_name}"
+    build = work / f"build-{version}-{source_id}-{build_name}"
     run(*configure, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
         f"-DCMAKE_INSTALL_PREFIX={args.prefix.resolve()}", "-DCMAKE_INSTALL_LIBDIR=lib",
         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", "-DSDL_SHARED=OFF", "-DSDL_STATIC=ON",
