@@ -5,8 +5,9 @@ Requires Python 3, C/C++ compilers, and graphics probes for the selected APIs
 (glxinfo on X11, eglinfo on Wayland, and vulkaninfo for Vulkan).
 Each trial uses the same core binary/options in both frontends, with fresh saves
 and shader caches. Hardware cores use working APIs at 1x and 4x internal
-resolution; PCEE2 uses Vulkan only. Software cores run at native resolution
-with independently selected OpenGL and Vulkan presentation. Cabinet can also
+resolution by default; PCEE2 uses Vulkan only. Select scales from 1x through
+12x with --resolution-scale, subject to core/API support. Software cores run at
+native resolution with independently selected OpenGL and Vulkan presentation. Cabinet can also
 try the SDL GPU renderer with Vulkan. Both frontends run fullscreen. Wii trials
 use a Wii Remote with a Nunchuk.
 N64 uses GLideN64 for OpenGL and ParaLLEl-RDP for Vulkan.
@@ -73,25 +74,26 @@ CORES = {
     "mednafen_saturn": {},
     "flycast": {
         "apis": ("opengl", "vulkan"),
-        "resolution": ("reicast_internal_resolution", ("640x480", "2560x1920")),
+        "resolution": ("reicast_internal_resolution", lambda scale: f"{640 * scale}x{480 * scale}"),
         "options": {"reicast_auto_skip_frame": "disabled", "reicast_frame_skipping": "disabled",
                     "reicast_hle_bios": "enabled"},
     },
     "swanstation": {
         "apis": ("opengl", "vulkan"),
         "api_option": ("swanstation_GPU_Renderer", ("OpenGL", "Vulkan")),
-        "resolution": ("swanstation_GPU_ResolutionScale", ("1", "4")),
+        "resolution": ("swanstation_GPU_ResolutionScale", str),
         "options": {"swanstation_Main_RunaheadFrameCount": "0"},
     },
     "pcee2": {
         "apis": ("vulkan",), "api_option": ("pcsx2_renderer", ("opengl", "vulkan")),
-        "resolution": ("pcsx2_upscale_multiplier", ("1", "4")), "assets": ("pcsx2/resources",),
+        "resolution": ("pcsx2_upscale_multiplier", str), "assets": ("pcsx2/resources",),
         "options": {"pcsx2_skip_duplicate_frames": "disabled", "pcsx2_ee_cycle_skip": "0",
                     "pcsx2_frame_limiter": "frontend"},
     },
     "ppsspp": {
         "apis": ("opengl", "vulkan"), "api_option": ("ppsspp_backend", ("opengl", "vulkan")),
-        "resolution": ("ppsspp_internal_resolution", ("480x272", "1920x1088")), "assets": ("PPSSPP",),
+        "resolution": ("ppsspp_internal_resolution", lambda scale: f"{480 * scale}x{272 * scale}"),
+        "assets": ("PPSSPP",),
         "options": {"ppsspp_software_rendering": "disabled", "ppsspp_frameskip": "disabled",
                     "ppsspp_auto_frameskip": "disabled", "ppsspp_frame_duplication": "disabled"},
     },
@@ -99,22 +101,22 @@ CORES = {
         "apis": ("opengl", "vulkan"),
         "api_option": ("mupen64plus-rdp-plugin", ("gliden64", "parallel")),
         "api_resolutions": {
-            "opengl": ("mupen64plus-43screensize", ("320x240", "1280x960")),
-            "vulkan": ("mupen64plus-parallel-rdp-upscaling", ("1x", "4x")),
+            "opengl": ("mupen64plus-43screensize", lambda scale: f"{320 * scale}x{240 * scale}"),
+            "vulkan": ("mupen64plus-parallel-rdp-upscaling", lambda scale: f"{scale}x"),
         },
         "options": {"mupen64plus-rsp-plugin": "parallel", "mupen64plus-EnableNativeResFactor": "0",
                     "mupen64plus-aspect": "4:3"},
     },
     "melondsds": {
-        "apis": ("opengl",), "resolution": ("melonds_opengl_resolution", ("1", "4")),
+        "apis": ("opengl",), "resolution": ("melonds_opengl_resolution", str),
         "options": {"melonds_render_mode": "compute", "melonds_show_bios_warnings": "disabled"},
     },
     "azahar": {
         "apis": ("opengl", "vulkan"), "api_option": ("citra_graphics_api", ("OpenGL", "Vulkan")),
-        "resolution": ("citra_resolution_factor", ("1", "4")),
+        "resolution": ("citra_resolution_factor", str),
     },
     "dolphin": {
-        "apis": ("opengl", "vulkan"), "resolution": ("dolphin_efb_scale", ("1", "4")),
+        "apis": ("opengl", "vulkan"), "resolution": ("dolphin_efb_scale", str),
         "assets": ("dolphin-emu",),
         "options": {"dolphin_renderer": "Hardware", "dolphin_emulation_speed": "0.0",
                     "dolphin_vi_skip": "disabled", "dolphin_skip_dupe_frames": "disabled",
@@ -225,7 +227,8 @@ def benchmark_cases(game, defaults, choices, core_apis=None, presentation_apis=N
         if core_apis and api not in core_apis:
             continue
         resolution = profile.get("api_resolutions", {}).get(api, profile.get("resolution"))
-        for scale in (1, 4) if resolution else (1,):
+        api_scales = sorted(scales or (1, 4)) if resolution else (1,)
+        for scale in api_scales:
             if scales and scale not in scales:
                 continue
             overrides = profile.get("options", {}).copy()
@@ -237,8 +240,11 @@ def benchmark_cases(game, defaults, choices, core_apis=None, presentation_apis=N
                 overrides[key] = values[("opengl", "vulkan").index(api)]
                 backend = overrides[key]
             if resolution:
-                key, values = resolution
-                overrides[key] = values[(1, 4).index(scale)]
+                key, format_scale = resolution
+                value = format_scale(scale)
+                if scales and value not in choices.get(key, []):
+                    continue
+                overrides[key] = value
             for key, value in overrides.items():
                 if value not in choices.get(key, []):
                     raise RuntimeError(f"{game['core']} does not support {key}={value}")
@@ -489,8 +495,8 @@ def main():
     parser.add_argument("--presentation-api", action="append", choices=("opengl", "vulkan", "vulkan-gpu"),
                         help="Software-core presenters (repeatable; default: opengl and vulkan). "
                              "vulkan-gpu requires --frontend cabinet. Hardware cores use their core API.")
-    parser.add_argument("--resolution-scale", action="append", type=int, choices=(1, 4),
-                        help="Filter internal resolution scales (repeatable; default: all supported)")
+    parser.add_argument("--resolution-scale", action="append", type=int, choices=range(1, 13),
+                        help="Select internal resolution scales supported by the core/API (repeatable; default: 1 and 4)")
     parser.add_argument("--rom", action="append", type=Path,
                         help="Select a ROM from --roms-dir (repeatable; default: all matching games)")
     parser.add_argument("--scale", choices=("nearest", "bilinear", "integer"), default="bilinear",

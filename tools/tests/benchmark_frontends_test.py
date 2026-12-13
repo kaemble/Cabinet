@@ -323,18 +323,22 @@ Key: example_two
             "mupen64plus-rdp-plugin": ["gliden64", "parallel"],
             "mupen64plus-rsp-plugin": ["hle", "parallel"],
             "mupen64plus-EnableNativeResFactor": ["0"], "mupen64plus-aspect": ["4:3"],
-            "mupen64plus-43screensize": ["320x240", "1280x960"],
-            "mupen64plus-parallel-rdp-upscaling": ["1x", "4x"],
+            "mupen64plus-43screensize": ["320x240", "960x720", "1280x960", "3840x2880"],
+            "mupen64plus-parallel-rdp-upscaling": ["1x", "4x", "8x"],
         }
         defaults = {key: values[0] for key, values in choices.items()}
-        cases = list(benchmark.benchmark_cases({"system": "n64", "core": "mupen64plus_next",
-                                               "rom": Path("game.z64")}, defaults, choices))
-        expected = [("opengl", 1, "gliden64", "320x240"), ("opengl", 4, "gliden64", "1280x960"),
-                    ("vulkan", 1, "parallel", "1x"), ("vulkan", 4, "parallel", "4x")]
-        for case, (api, scale, backend, resolution) in zip(cases, expected, strict=True):
-            self.assertEqual((case["api"], case["resolution_scale"], case["core_backend"]), (api, scale, backend))
-            key = "mupen64plus-43screensize" if api == "opengl" else "mupen64plus-parallel-rdp-upscaling"
-            self.assertEqual(case["core_options"][key], resolution)
+        game = {"system": "n64", "core": "mupen64plus_next", "rom": Path("game.z64")}
+        for scales, expected in (
+            (None, [("opengl", 1, "gliden64", "320x240"), ("opengl", 4, "gliden64", "1280x960"),
+                    ("vulkan", 1, "parallel", "1x"), ("vulkan", 4, "parallel", "4x")]),
+            ([3, 8, 12], [("opengl", 3, "gliden64", "960x720"), ("opengl", 12, "gliden64", "3840x2880"),
+                          ("vulkan", 8, "parallel", "8x")]),
+        ):
+            cases = benchmark.benchmark_cases(game, defaults, choices, scales=scales)
+            for case, (api, scale, backend, resolution) in zip(cases, expected, strict=True):
+                self.assertEqual((case["api"], case["resolution_scale"], case["core_backend"]), (api, scale, backend))
+                key = "mupen64plus-43screensize" if api == "opengl" else "mupen64plus-parallel-rdp-upscaling"
+                self.assertEqual(case["core_options"][key], resolution)
 
     def test_multiple_games_per_system_are_discovered_and_validated(self):
         roms = self.profile / "roms"
