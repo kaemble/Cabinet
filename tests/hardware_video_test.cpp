@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
                         proc<decltype(&glBindFramebuffer)>("glBindFramebuffer")(GL_READ_FRAMEBUFFER, 0);
                         proc<decltype(&glBindFramebuffer)>("glBindFramebuffer")(GL_DRAW_FRAMEBUFFER, 0);
                     }
-                    video(RETRO_HW_FRAME_BUFFER_VALID, size, size, 0);
+                    video<false>(RETRO_HW_FRAME_BUFFER_VALID, size, size, 0);
                     require(s.callback_error.empty(), s.callback_error.c_str());
                     require(SDL_GL_GetCurrentContext() == core_context, "Video callback lost the core context");
                     GLint alignment; get(GL_PACK_ALIGNMENT, &alignment);
@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
                     require(Intermediate.x > 0 && Intermediate.x % s.width == 0 && Intermediate.y % s.height == 0, "Sharp intermediate is not an integer scale");
                     s.frontend.scaling = 0;
                     const auto frames = s.frames;
-                    video(nullptr, size, size, 0);
+                    video<false>(nullptr, size, size, 0);
                     require(s.frames == frames, "Duplicate frame was uploaded");
                     TextRenderer text(s.renderer);
                     s.frontend.open_menu(); s.frontend.draw(s.renderer, text, 640, 480);
@@ -231,7 +231,7 @@ int main(int argc, char** argv) {
                 check(SDL_SetWindowFullscreen(s.window, false));
                 s.hardware->make_current();
                 require(SDL_GL_GetCurrentContext() == core_context, "Fullscreen replaced core context");
-                pattern(64, 64); video(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
+                pattern(64, 64); video<false>(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
                 require(s.callback_error.empty(), s.callback_error.c_str());
                 verify_pixels(s, flip);
                 retro_game_geometry geometry{64, 32, 128, 128, 0};
@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
                 retro_system_av_info updated{{256, 256, 256, 256, 1}, {60, 44100}};
                 require(environment(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &updated), "Resolution AV update rejected");
                 require(resets == previous_resets + 1 && destroys == previous_destroys + 1, "Resolution change skipped core graphics lifecycle");
-                pattern(256, 256); video(RETRO_HW_FRAME_BUFFER_VALID, 256, 256, 0);
+                pattern(256, 256); video<false>(RETRO_HW_FRAME_BUFFER_VALID, 256, 256, 0);
                 require(s.callback_error.empty(), "Larger resolution frame rejected");
                 verify_pixels(s, flip);
                 // PPSSPP resizes live without losing its context or restarting
@@ -258,7 +258,7 @@ int main(int argc, char** argv) {
                         "PPSSPP resize replaced graphics context or framebuffer");
                     require(resets == retained_resets && destroys == retained_destroys,
                         "PPSSPP resize invoked destructive lifecycle callbacks");
-                    pattern(size, size); video(RETRO_HW_FRAME_BUFFER_VALID, size, size, 0);
+                    pattern(size, size); video<false>(RETRO_HW_FRAME_BUFFER_VALID, size, size, 0);
                     require(s.callback_error.empty(), "PPSSPP resized frame rejected");
                     verify_pixels(s, flip);
                 }
@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
                 {
                     ++state_value;
                     pattern(64, 64);
-                    video(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
+                    video<false>(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
                 };
                 s.core.api.unserialize = [](const void* data, size_t size)
                 {
@@ -292,10 +292,10 @@ int main(int argc, char** argv) {
                 require(!s.texture_is_snapshot, "Turning off run-ahead did not resume direct presentation");
                 s.hardware->make_current();
                 pattern(64, 64);
-                video(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
+                video<false>(RETRO_HW_FRAME_BUFFER_VALID, 64, 64, 0);
                 require(SDL_GL_GetCurrentContext() == expected_context, "Reused texture changed the core context");
                 verify_pixels(s, flip);
-                video(RETRO_HW_FRAME_BUFFER_VALID, 257, 64, 0);
+                video<false>(RETRO_HW_FRAME_BUFFER_VALID, 257, 64, 0);
                 require(!s.callback_error.empty(), "Oversized frame was accepted");
             }
         }

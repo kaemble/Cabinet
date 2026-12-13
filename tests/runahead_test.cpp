@@ -203,7 +203,7 @@ int main()
                 std::memcpy(&value, data, size);
                 // A core may redraw and emit audio while loading a state.
                 const std::uint32_t pixel = 0;
-                video(&pixel, 1, 1, sizeof(pixel));
+                video<false>(&pixel, 1, 1, sizeof(pixel));
                 const std::int16_t samples[]{0, 0};
                 audio_batch(samples, 1);
                 return true;
@@ -233,7 +233,7 @@ int main()
                     current->input.begin_poll(changed);
                 }
                 const std::uint32_t pixel = static_cast<std::uint32_t>(value);
-                video(duplicate && current->speculative ? nullptr : &pixel, 1, 1, sizeof(pixel));
+                video<false>(duplicate && current->speculative ? nullptr : &pixel, 1, 1, sizeof(pixel));
                 audio_sample(0, 0);
                 if (current->output_enabled)
                 {

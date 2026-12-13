@@ -153,7 +153,7 @@ int main() {
             for (unsigned size : {8u, 16u, 8u}) {
                 std::vector<Uint32> pixels(size * size * 2, 0x00ff0000);
                 std::fill(pixels.begin() + size * size, pixels.end(), 0x000000ff);
-                video(pixels.data(), size, size * 2, size * 4);
+                video<false>(pixels.data(), size, size * 2, size * 4);
                 require(s.callback_error.empty(), s.callback_error.c_str());
                 auto* renderer = s.secondary->renderer;
                 const auto view = dual_screen::window_view("nds", 1, 320, 240);
