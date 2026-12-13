@@ -436,7 +436,7 @@ Window, video, audio, and input:
   --opengl               Prefer OpenGL/OpenGL ES. The last API flag wins.
   --no-vsync             Use content-rate timer presentation instead of VSync.
   --vrr                  Pace presentation at content rate for an enabled VRR display.
-  --timing-stats         Print timing/audio summaries every five seconds and on exit.
+  --timing-stats         Print frame, render stage and audio timings every five seconds and on exit.
   --fast-forward         Run uncapped with audio muted; disables VSync and timing waits.
   --force-runahead       Override core and save-state eligibility for Run-ahead and Preemptive Frames.
                          Requires a core that can save and restore state.

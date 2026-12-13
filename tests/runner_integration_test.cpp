@@ -446,6 +446,23 @@ static void timing_stats(const fs::path& Root, const std::string& Core)
                     Log.find("core_ms(avg/max)=") != std::string::npos &&
                     Log.find("present_ms(avg/max)=") != std::string::npos,
                     "Enabled timing report lost execution or presentation measurements");
+                require(Log.find("video_api=software renderer=") != std::string::npos &&
+                    Log.find("[timing] stages ") != std::string::npos,
+                    "Missing renderer or stage report");
+                for (const auto* name : {"events", "pump", "video", "lock", "convert", "upload", "draw", "overlay", "swap"})
+                {
+                    const auto key = std::string(name) + "_us(avg/max/count)=";
+                    const auto pos = Log.find(key);
+                    require(pos != std::string::npos, "Missing timing stage");
+                    std::istringstream sample(Log.substr(pos + key.size()));
+                    double average, maximum;
+                    char first, second;
+                    unsigned count;
+                    const bool unused = key.starts_with("lock_") || key.starts_with("convert_");
+                    require((sample >> average >> first >> maximum >> second >> count) &&
+                        first == '/' && second == '/' && average >= 0 && maximum >= average &&
+                        count == (unused ? 0u : Options.frames), "Incorrect stage timing or sample count");
+                }
             }
         }
     }

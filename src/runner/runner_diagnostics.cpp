@@ -16,6 +16,14 @@ RunnerDiagnostics::RunnerDiagnostics(bool enable_timing)
     }
 }
 
+void RunnerDiagnostics::record(Stage stage, std::uint64_t nanoseconds)
+{
+    auto& sample = timing->stages[static_cast<std::size_t>(stage)];
+    sample.total += nanoseconds;
+    sample.maximum = std::max(sample.maximum, nanoseconds);
+    ++sample.calls;
+}
+
 void RunnerDiagnostics::update_overlay(bool enabled, bool paused, std::string& text)
 {
     if (!enabled)
@@ -228,8 +236,18 @@ void RunnerDiagnostics::report(bool final_report)
                                                         std::pow(window.interval_sum / window.intervals, 2)))
                           : 0)
                   << " stream_queue_ms(min/max)=" << ((window.queue_min == 1e9) ? 0 : window.queue_min) << '/'
-                  << window.queue_max << " audio_target_ms=" << window.queue_target_ms << '\n'
-                  << std::flush;
+                  << window.queue_max << " audio_target_ms=" << window.queue_target_ms << '\n';
+        constexpr std::array names{"events", "pump", "video", "lock", "convert", "upload", "draw", "overlay", "swap"};
+        static_assert(names.size() == static_cast<std::size_t>(Stage::Count));
+        std::cout << "[timing] stages";
+        for (std::size_t i = 0; i < names.size(); ++i)
+        {
+            const auto& sample = window.stages[i];
+            const double average = sample.calls ? sample.total / 1000.0 / sample.calls : 0;
+            std::cout << ' ' << names[i] << "_us(avg/max/count)=" << average << '/' << sample.maximum / 1000.0
+                      << '/' << sample.calls;
+        }
+        std::cout << '\n' << std::flush;
     }
     window = {};
     window.report_at = now;

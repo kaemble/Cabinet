@@ -1,6 +1,7 @@
 #pragma once
 
 #include "frontend.h"
+#include "runner_diagnostics.h"
 #include "hardware_video.h"
 #include "vulkan_video.h"
 #include "save_manager.h"
@@ -27,6 +28,9 @@
 // thread for this initial launcher; no concurrent access to the core occurs.
 struct Session
 {
+    explicit Session(bool timing = false) : diagnostics(timing) {}
+
+    RunnerDiagnostics diagnostics;
     LibretroCore core;
     RunAhead runahead;
     bool runahead_active = false, speculative = false, output_enabled = true;

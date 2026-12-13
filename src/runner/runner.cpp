@@ -539,6 +539,38 @@ static bool environment(unsigned command, void* data)
     }
 }
 
+using Stage = RunnerDiagnostics::Stage;
+
+template<bool timed>
+class StageTimer
+{
+public:
+    StageTimer()
+    {
+        start();
+    }
+
+    void start()
+    {
+        if constexpr (timed)
+        {
+            started = SDL_GetTicksNS();
+        }
+    }
+
+    void finish(RunnerDiagnostics& diagnostics, Stage stage) const
+    {
+        if constexpr (timed)
+        {
+            diagnostics.record(stage, SDL_GetTicksNS() - started);
+        }
+    }
+
+private:
+    std::uint64_t started;
+};
+
+template<bool timed>
 static void video(const void* pixels, unsigned width, unsigned height, std::size_t pitch)
 {
     if (!current)
@@ -704,6 +736,7 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         s.texture_format = upload_format;
         SDL_SetTextureBlendMode(s.texture, SDL_BLENDMODE_NONE);
     }
+    StageTimer<timed> upload;
     bool uploaded = false;
     if (convert_to_bgra)
     {
@@ -711,6 +744,8 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         // XRGB8888 too, so shaders and readback still see opaque pixels.
         const int upload_pitch = software_upload::convert_to_bgra(frame_format, width, height, pixels,
                                                                   static_cast<int>(pitch), s.software_upload_pixels);
+        upload.finish(s.diagnostics, Stage::Convert);
+        upload.start();
         uploaded = upload_pitch && SDL_UpdateTexture(s.texture, nullptr, s.software_upload_pixels.data(), upload_pitch);
     }
     else if (upload_format == frame_format ||
@@ -724,6 +759,8 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         int target_pitch = 0;
         if (SDL_LockTexture(s.texture, nullptr, &target, &target_pitch))
         {
+            upload.finish(s.diagnostics, Stage::Lock);
+            upload.start();
             if (expand_1555)
             {
                 software_upload::convert_xrgb1555(upload_format, width, height, pixels, pitch, target, target_pitch);
@@ -734,9 +771,12 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
                 uploaded = SDL_ConvertPixels(width, height, frame_format, pixels, static_cast<int>(pitch),
                                              upload_format, target, target_pitch);
             }
+            upload.finish(s.diagnostics, Stage::Convert);
+            upload.start();
             SDL_UnlockTexture(s.texture);
         }
     }
+    upload.finish(s.diagnostics, Stage::Upload);
     if (!uploaded)
     {
         s.callback_error = SDL_GetError();
@@ -757,6 +797,16 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
     if (s.output_enabled)
     {
         ++s.frames;
+    }
+}
+
+static void timed_video(const void* pixels, unsigned width, unsigned height, std::size_t pitch)
+{
+    StageTimer<true> callback;
+    video<true>(pixels, width, height, pitch);
+    if (current)
+    {
+        callback.finish(current->diagnostics, Stage::Video);
     }
 }
 
@@ -1225,6 +1275,7 @@ static void run_core_frame(Session& session, bool core_has_run)
     }
 }
 
+template<bool timed>
 static int run_game_session(const RunnerOptions& inherited, const RunnerOptions& base,
                             std::optional<RunnerOptions>& restart)
 {
@@ -1262,7 +1313,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     const bool armada_video = false;
 #endif
     check(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | (options.no_audio ? 0 : SDL_INIT_AUDIO)));
-    Session session;
+    Session session(timed);
     session.multi_disc = options.multi_disc;
     session.fast_forward = session.frontend.fast_forward = options.fast_forward;
     session.core_log_level = options.core_log_level;
@@ -1289,7 +1340,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     const auto& game_config_dir = files.game_config_dir;
     apply_session_settings(session, options, game_config_dir, input_system, info.library_name);
     session.core.api.set_environment(environment);
-    session.core.api.set_video_refresh(video);
+    session.core.api.set_video_refresh(timed ? timed_video : video<false>);
     session.core.api.set_audio_sample(audio_sample);
     session.core.api.set_audio_sample_batch(audio_batch);
     session.core.api.set_input_poll(input_poll);
@@ -1525,7 +1576,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                   << (session.vulkan     ? "Vulkan"
                       : session.hardware ? "OpenGL"
                                          : "software")
-                  << '\n';
+                  << " renderer=" << (renderer_name ? renderer_name : "unknown") << '\n';
     }
     bool running = true;
     bool force_redraw = true;
@@ -1572,7 +1623,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         }
     }
     session.frame_rate = av.timing.fps;
-    RunnerDiagnostics diagnostics(options.timing_stats);
+    auto& diagnostics = session.diagnostics;
+    if constexpr (timed)
+    {
+        diagnostics.reset_workload();
+    }
     if (options.runahead_stats)
     {
         session.runahead.enable_timing();
@@ -1600,6 +1655,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             session.leased_bottom->pump();
         }
 #endif
+        StageTimer<timed> stage;
         SDL_Event event;
         while (pending_event || SDL_PollEvent(&event))
         {
@@ -1659,6 +1715,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 requested_fullscreen = session.frontend.fullscreen;
             }
         }
+        stage.finish(diagnostics, Stage::Events);
         session.frontend.update(session.focused(), SDL_GetTicks());
         const bool fast_forward_requested =
             (session.frontend.fast_forward || session.frontend.fast_forward_held) && !session.frontend.paused();
@@ -1883,7 +1940,9 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                 }
                 // Refresh all physical input after the pacing wait. Menu and
                 // hotkey events remain queued for the next frontend update.
+                stage.start();
                 SDL_PumpEvents();
+                stage.finish(diagnostics, Stage::Pump);
                 if (session.hw.context_type == RETRO_HW_CONTEXT_VULKAN)
                 {
                     session.vulkan->begin_frame();
@@ -2015,6 +2074,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             pacing.finish_iteration(SDL_GetTicksNS(), false, iteration.started, session.async_audio.next_wake());
             continue;
         }
+        stage.start();
         std::unique_lock<VulkanVideo> presentation_lock;
         if (session.vulkan)
         {
@@ -2051,7 +2111,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
         {
             check(SDL_RenderClear(session.renderer));
         }
+        stage.finish(diagnostics, Stage::Draw);
+        stage.start();
         session.frontend.draw(session.renderer, ui_text, output_w, output_h);
+        stage.finish(diagnostics, Stage::Overlay);
         if (capture)
         {
             SDL_Surface* surface = SDL_RenderReadPixels(session.renderer, nullptr);
@@ -2144,7 +2207,9 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             secondary_dirty = false;
         }
         const auto swap_started = pacing.begin_swap();
+        stage.start();
         check(SDL_RenderPresent(session.renderer));
+        stage.finish(diagnostics, Stage::Swap);
 #ifdef CABINET_ARMADA_DRM
         if (session.dual_screen && session.leased_bottom)
         {
@@ -2214,7 +2279,8 @@ int run_game(const RunnerOptions& options)
     for (;;)
     {
         std::optional<RunnerOptions> restart;
-        const int result = run_game_session(launch, options, restart);
+        const int result = launch.timing_stats ? run_game_session<true>(launch, options, restart)
+                                               : run_game_session<false>(launch, options, restart);
         if (!restart)
         {
             return result;
