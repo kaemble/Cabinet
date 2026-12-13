@@ -979,11 +979,11 @@
     },
     "azahar": {
       "repository": "https://github.com/azahar-emu/azahar.git",
-      "version": "2126.2",
-      "commit": "219d743a1e698101fe1ab8bef43e6563126c3c27",
-      "source": "https://codeload.github.com/azahar-emu/azahar/tar.gz/219d743a1e698101fe1ab8bef43e6563126c3c27",
-      "sha256": "0da980095f809dd2a9813075e772fc39c8718b9c0e5b6066d86e5bb7601ad973",
-      "source_directory": "azahar-219d743a1e698101fe1ab8bef43e6563126c3c27",
+      "version": "2127.1",
+      "commit": "b354888d38e94d3d0df487ffa8be5759b1741ff4",
+      "source": "https://codeload.github.com/azahar-emu/azahar/tar.gz/b354888d38e94d3d0df487ffa8be5759b1741ff4",
+      "sha256": "cd4ca106fa1e98f3b1389947bdf48348d9fd76a71dd674b8b9635df60d4ef77b",
+      "source_directory": "azahar-b354888d38e94d3d0df487ffa8be5759b1741ff4",
       "license": "GPL-3.0-or-later",
       "license_files": [
         "license.txt"
@@ -1003,7 +1003,7 @@
         "BUILD_SHARED_LIBS": "OFF",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
-        "GIT_TAG": "2126.2",
+        "GIT_TAG": "2127.1",
         "DYNARMIC_USE_BUNDLED_EXTERNALS": "ON",
         "BACKTRACE_LIBRARY": "OFF",
         "CMAKE_DISABLE_FIND_PACKAGE_tsl-robin-map": "ON"
@@ -1044,10 +1044,10 @@
         {
           "path": "externals/dynarmic",
           "repository": "https://github.com/azahar-emu/dynarmic.git",
-          "commit": "e77b1ba0b7da7cbe93021b01a663acfe7c4dd516",
-          "source": "https://codeload.github.com/azahar-emu/dynarmic/tar.gz/e77b1ba0b7da7cbe93021b01a663acfe7c4dd516",
-          "sha256": "b2b40dea83d80f182bfaedc9f797a09195c6c8ad21f0d832170ebe1e869aa4f2",
-          "source_directory": "dynarmic-e77b1ba0b7da7cbe93021b01a663acfe7c4dd516"
+          "commit": "a46601580d5512d324104f985b5f0209dc980ddc",
+          "source": "https://codeload.github.com/azahar-emu/dynarmic/tar.gz/a46601580d5512d324104f985b5f0209dc980ddc",
+          "sha256": "73c7f7fbf573c542767a4146297e4954369485077ae3880395445af787de0915",
+          "source_directory": "dynarmic-a46601580d5512d324104f985b5f0209dc980ddc"
         },
         {
           "path": "externals/dynarmic/externals/biscuit",
@@ -1250,12 +1250,12 @@
           "source_directory": "faad2-216f00e8ddba6f2c64caf481a04f1ddd78b93e78"
         },
         {
-          "path": "externals/library-headers",
-          "repository": "https://github.com/azahar-emu/ext-library-headers.git",
-          "commit": "3b3e28dbe6d033395ce2967fa8030825e7b89de7",
-          "source": "https://codeload.github.com/azahar-emu/ext-library-headers/tar.gz/3b3e28dbe6d033395ce2967fa8030825e7b89de7",
-          "sha256": "d7f30ba110d8d7186a37d8917f8b2dd9d54c777cfecf4d90c3fe79ef942698c4",
-          "source_directory": "ext-library-headers-3b3e28dbe6d033395ce2967fa8030825e7b89de7"
+          "path": "externals/microtar",
+          "repository": "https://github.com/azahar-emu/microtar",
+          "commit": "5c8004c333ee227549dea21d8d48f775a91fc70f",
+          "source": "https://codeload.github.com/azahar-emu/microtar/tar.gz/5c8004c333ee227549dea21d8d48f775a91fc70f",
+          "sha256": "e835ac9e0b5f347180ce68d3257ffd94937fb47e1d7680ec5291e43b70d03805",
+          "source_directory": "microtar-5c8004c333ee227549dea21d8d48f775a91fc70f"
         },
         {
           "path": "externals/oaknut",
@@ -1268,10 +1268,10 @@
         {
           "path": "dist/compatibility_list",
           "repository": "https://github.com/azahar-emu/compatibility-list",
-          "commit": "d282515cd6a66b694ac0657eef250c24b7410495",
-          "source": "https://codeload.github.com/azahar-emu/compatibility-list/tar.gz/d282515cd6a66b694ac0657eef250c24b7410495",
-          "sha256": "4ea2778cfc6aecaa1ad29b2c627bdbbacdd3c5ded30d09e48af157432741cf05",
-          "source_directory": "compatibility-list-d282515cd6a66b694ac0657eef250c24b7410495"
+          "commit": "6ec40d712a15a995bd9cbd36cf101e0c848feb85",
+          "source": "https://codeload.github.com/azahar-emu/compatibility-list/tar.gz/6ec40d712a15a995bd9cbd36cf101e0c848feb85",
+          "sha256": "27016ee4edef5370eb525c2bcaaa886f9376ef189b3a606d7039d6d19afb27ca",
+          "source_directory": "compatibility-list-6ec40d712a15a995bd9cbd36cf101e0c848feb85"
         },
         {
           "path": "externals/spirv-tools",
