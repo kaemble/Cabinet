@@ -5,17 +5,17 @@
 Python 3.12+, GNU `patch`, CMake 3.20+, a C++20 compiler, `glslangValidator` (`glslang-tools` on Debian), and the development packages for FreeType, Vulkan, LibArchive, SQLite, JPEG, PNG, JPEG XL (libjxl 0.11+ via pkg-config), libcurl, nlohmann_json, and OpenSSL Crypto are needed. Optional Armada support (`-DCABINET_ARMADA_DRM=ON`) also needs libdrm, GBM, EGL, Wayland, wayland-scanner, and wayland-protocols. Install SDL's platform development dependencies as well if its X11/Wayland/audio backends are wanted. Git is also needed by the core-bundle tests.
 
 ```sh
-python3 tools/build_sdl.py --jobs 6
+python3 tools/build_sdl.py --jobs "$(nproc)"
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/build/sdl3-static" \
   -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --parallel 6
+cmake --build build --parallel "$(nproc)"
 ctest --test-dir build --parallel 4 --output-on-failure
 ```
 
 An arbitrary install prefix works too:
 
 ```sh
-python3 tools/build_sdl.py --prefix sdl3-static --jobs 6
+python3 tools/build_sdl.py --prefix sdl3-static --jobs "$(nproc)"
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/sdl3-static"
 ```
 
@@ -30,7 +30,7 @@ The helper also accepts `--toolchain cmake/toolchains/linux-aarch64.cmake` and a
 The build produces `cabinet` (Home) and `cabinet-runner` (game sessions), with embedded fonts and icons. Installation includes the [font license](../assets/fonts/OFL.txt), SDL license, and shader notices.
 
 ```sh
-python3 tools/build_cores.py --arch x86_64 --jobs 4
+python3 tools/build_cores.py --arch x86_64 --jobs "$(nproc)"
 ./build/cabinet
 ./build/cabinet-runner --rom /path/to/game.gbc --core ./build/cores/x86_64/gambatte_libretro.so
 cmake --install build --prefix /path/to/install
@@ -43,7 +43,7 @@ Build cores separately for the target architecture. Installation places executab
 ```sh
 cmake -S . -B build/runner-only -DCABINET_BUILD_HOME=OFF -DBUILD_TESTING=OFF \
   -DCMAKE_PREFIX_PATH="$PWD/build/sdl3-static"
-cmake --build build/runner-only
+cmake --build build/runner-only --parallel "$(nproc)"
 cmake --install build/runner-only --prefix /path/to/install
 ```
 
@@ -57,14 +57,14 @@ CMake requires the exact SDL version and the `SDL3::SDL3-static` target. The ver
 
 Debian 13 (trixie) is Cabinet's minimum Linux runtime baseline. Build release binaries and cores together in the container, which pins the Debian base image digest and installs packages from the standard Trixie repositories, including updates and security fixes. SDL and core inputs come from the repository lockfiles.
 
-Install Docker Engine (Linux containers) or Docker Desktop and Python 3.9+ on the host. Run from the checkout root with a local Docker daemon.
+Install Docker Engine (Linux containers) or Docker Desktop and Python 3.9+ on the host. Run from the checkout root with a local Docker daemon. If `nproc` is unavailable on the host, pass a positive integer to `--jobs`.
 
 ```sh
-python3 packaging/debian/build.py x86_64 cabinet --jobs 6
-python3 packaging/debian/build.py aarch64 sdl --jobs 6
-python3 packaging/debian/build.py aarch64 cores --jobs 6
-python3 packaging/debian/build.py aarch64 mgba --jobs 6
-python3 packaging/debian/build.py ArmadaOS cabinet --jobs 6
+python3 packaging/debian/build.py x86_64 cabinet --jobs "$(nproc)"
+python3 packaging/debian/build.py aarch64 sdl --jobs "$(nproc)"
+python3 packaging/debian/build.py aarch64 cores --jobs "$(nproc)"
+python3 packaging/debian/build.py aarch64 mgba --jobs "$(nproc)"
+python3 packaging/debian/build.py ArmadaOS cabinet --jobs "$(nproc)"
 ```
 
 | Preset | Target | Cabinet configuration |

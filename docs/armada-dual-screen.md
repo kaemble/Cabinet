@@ -29,7 +29,7 @@ Armada support is off by default. Enable it on Linux with `-DCABINET_ARMADA_DRM=
 ```sh
 cmake -S . -B build-dual-screen -G Ninja -DBUILD_TESTING=ON -DCABINET_ARMADA_DRM=ON \
   -DCMAKE_PREFIX_PATH="$PWD/build/sdl3-static"
-cmake --build build-dual-screen
+cmake --build build-dual-screen --parallel "$(nproc)"
 ctest --test-dir build-dual-screen --output-on-failure
 ```
 

@@ -13,7 +13,7 @@ Recipes pin dependencies and submodules and use bundled static libraries where a
 ## Native and cross builds
 
 ```sh
-python3 tools/build_cores.py --arch x86_64 --jobs 4
+python3 tools/build_cores.py --arch x86_64 --jobs "$(nproc)"
 python3 tools/build_cores.py --arch x86_64 --verify
 ```
 
@@ -21,21 +21,21 @@ On a native ARM64 host, use `--arch aarch64`. Cross-builds require a target comp
 
 ```sh
 python3 tools/build_cores.py --arch aarch64 \
-  --toolchain cmake/toolchains/linux-aarch64.cmake --jobs 4
+  --toolchain cmake/toolchains/linux-aarch64.cmake --jobs "$(nproc)"
 ```
 
 A custom CMake toolchain is also supported. `--arch` alone does not select a cross compiler, and the builder checks the resulting ELF architecture. Cross-building Cabinet additionally requires a target static SDL build and its other development dependencies. Build frontend and cores against the same runtime baseline.
 
 Outputs are isolated under `build/cores/x86_64/` and `build/cores/aarch64/`. `--output DIR` changes the bundle location; configure Cabinet with `-DCABINET_LOCKED_CORES_DIR=/absolute/path/to/bundle` to use it. `--work-dir DIR` changes the source/object cache, and `--offline` requires all pinned archives in that cache.
 
-Normal frontend compilation does not download or build cores. After configuring Cabinet, `cmake --build build --target cabinet-cores` builds the configured architecture's bundle; `--target verify-cabinet-cores` only verifies it.
+Normal frontend compilation does not download or build cores. After configuring Cabinet, `cmake --build build --target cabinet-cores --parallel "$(nproc)"` builds the configured architecture's bundle using the core builder's default job count. Use `--target verify-cabinet-cores` to verify the bundle.
 
 ## Incremental builds and recovery
 
 `--core NAME` is repeatable and updates only selected cores, preserving the rest of the bundle:
 
 ```sh
-python3 tools/build_cores.py --arch x86_64 --core picodrive --jobs 4
+python3 tools/build_cores.py --arch x86_64 --core picodrive --jobs "$(nproc)"
 python3 tools/build_cores.py --arch x86_64 --core picodrive --verify
 ```
 

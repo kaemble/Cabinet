@@ -14,7 +14,7 @@ To add real-core launch, save/load, and pause checks with a user-supplied ROM:
 
 ```sh
 cmake -S . -B build -DCABINET_TEST_ROM="/path/to/game.gbc"
-cmake --build build
+cmake --build build --parallel "$(nproc)"
 ctest --test-dir build --parallel 4 --output-on-failure
 ```
 
