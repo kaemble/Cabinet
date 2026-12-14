@@ -1,5 +1,6 @@
 #pragma once
 
+#include <SDL3/SDL_endian.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_surface.h>
 #include <cstddef>
@@ -8,6 +9,12 @@
 #include <limits>
 #include <new>
 #include <vector>
+
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON) && SDL_BYTEORDER == SDL_LIL_ENDIAN
+#include <arm_neon.h>
+#endif
 
 namespace software_upload
 {
@@ -43,7 +50,50 @@ void expand_xrgb1555(unsigned width, unsigned height, const void* pixels, std::s
     {
         const auto* src = static_cast<const std::byte*>(pixels) + y * pitch;
         auto* dst = static_cast<std::byte*>(target) + y * target_pitch;
-        for (unsigned x = 0; x < width; ++x)
+        unsigned x = 0;
+#if defined(__SSE2__)
+        constexpr unsigned lanes = 8;
+        for (; width - x >= lanes; x += lanes)
+        {
+            __m128i pixel;
+            std::memcpy(&pixel, src + x * sizeof(std::uint16_t), sizeof(pixel));
+            // Expansion is (channel * 33) >> 2. Scale the multiplier so the high
+            // half of the product also accounts for the channel's bit position.
+            auto expand_lanes = [](__m128i channel, unsigned shift)
+            {
+                return _mm_mulhi_epu16(channel, _mm_set1_epi16(33 << (14 - shift)));
+            };
+            const auto r = expand_lanes(_mm_and_si128(pixel, _mm_set1_epi16(0x7c00)), 10);
+            const auto g = expand_lanes(_mm_and_si128(pixel, _mm_set1_epi16(0x03e0)), 5);
+            const auto b = expand_lanes(_mm_slli_epi16(pixel, 11), 11);
+            // Pair the color bytes before interleaving them into 32-bit pixels.
+            const auto low = _mm_or_si128(red_high ? b : r, _mm_slli_epi16(g, 8));
+            const auto high = _mm_or_si128(red_high ? r : b, _mm_set1_epi16(-256));
+            const auto first = _mm_unpacklo_epi16(low, high);
+            const auto last = _mm_unpackhi_epi16(low, high);
+            std::memcpy(dst + x * sizeof(std::uint32_t), &first, sizeof(first));
+            std::memcpy(dst + x * sizeof(std::uint32_t) + sizeof(first), &last, sizeof(last));
+        }
+#elif defined(__aarch64__) && defined(__ARM_NEON) && SDL_BYTEORDER == SDL_LIL_ENDIAN
+        constexpr unsigned lanes = 16;
+        for (; width - x >= lanes; x += lanes)
+        {
+            // Split the low and high bytes. Green spans both bytes.
+            const auto pixel = vld2q_u8(reinterpret_cast<const std::uint8_t*>(src + x * sizeof(std::uint16_t)));
+            const auto low = pixel.val[0];
+            const auto high = pixel.val[1];
+            auto expand_lanes = [](uint8x16_t channel)
+            {
+                return vsriq_n_u8(channel, channel, 5);
+            };
+            const auto r = expand_lanes(vshlq_n_u8(high, 1));
+            const auto g = expand_lanes(vsriq_n_u8(vshlq_n_u8(high, 6), low, 2));
+            const auto b = expand_lanes(vshlq_n_u8(low, 3));
+            const uint8x16x4_t color{{red_high ? b : r, g, red_high ? r : b, vdupq_n_u8(255)}};
+            vst4q_u8(reinterpret_cast<std::uint8_t*>(dst + x * sizeof(std::uint32_t)), color);
+        }
+#endif
+        for (; x < width; ++x)
         {
             std::uint16_t pixel;
             std::memcpy(&pixel, src + x * sizeof(pixel), sizeof(pixel));
