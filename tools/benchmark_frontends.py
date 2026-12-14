@@ -290,6 +290,7 @@ def build_wrapper(args, artifacts):
     folder.mkdir()
     wrapper = folder / "benchmark_libretro.so"
     checked([args.cxx, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
+             *(["-DCABINET_REALTIME"] if getattr(args, "realtime", None) else []),
              "-shared", "-fPIC", "-I", str(ROOT / "third_party/libretro"),
              str(ROOT / "tools/benchmark_core.cpp"), "-o", str(wrapper), "-ldl"])
     return wrapper
@@ -357,8 +358,11 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, dri
         command = [str(args.runner), "--core", str(proxy), "--rom", str(case["rom"]),
                    "--system", case["system"], "--data-dir", str(profile),
                    "--system-dir", str(profile / "system"),
-                   "--scale", args.scale,
-                   "--fast-forward", "--no-vsync", "--no-audio", "--core-log-level", "warn"]
+                   "--scale", args.scale, "--core-log-level", "warn"]
+        if getattr(args, "realtime", None):
+            command.extend(["--audio-latency", str(args.audio_latency)])
+        else:
+            command.extend(["--fast-forward", "--no-vsync", "--no-audio"])
         if case["api"] != "software":
             command.append(f"--{case['api']}")
         for key, value in sorted(case["core_options"].items()):
@@ -386,6 +390,9 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, dri
             "notification_show_autoconfig": "false", "notification_show_set_initial_disk": "false",
             "rewind_enable": "false", "log_verbosity": "true", "libretro_log_level": "2",
         }
+        if getattr(args, "realtime", None):
+            config.update(video_vsync="true", audio_enable="true", audio_sync="true",
+                          audio_latency=str(args.audio_latency), video_swap_interval="0")
         if driver in ("x11", "wayland"):
             context = "x" if driver == "x11" else "wayland"
             config["video_context_driver"] = context if api == "opengl" else f"vk_{context}"
@@ -425,6 +432,12 @@ def run_trial(args, profile, command, base_env, row):
                        CABINET_BENCHMARK_WARMUP=str(args.warmup_frames),
                        CABINET_BENCHMARK_FRAMES=str(args.frames),
                        CABINET_BENCHMARK_METRICS=str(profile / "measurement.json"))
+    realtime = getattr(args, "realtime", None)
+    environment.pop("CABINET_BENCHMARK_RETROARCH_FAST_FORWARD", None)
+    if realtime:
+        realtime.configure_trial(args, environment, presenter)
+    elif row["frontend"] == "retroarch":
+        environment["CABINET_BENCHMARK_RETROARCH_FAST_FORWARD"] = "1"
     log_path = profile / "run.log"
     row.update(log=str(log_path), command=shlex.join(command))
     (profile / "environment.json").write_text(json.dumps(
@@ -432,7 +445,8 @@ def run_trial(args, profile, command, base_env, row):
          if key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SDL_RENDER_DRIVER",
                     "SDL_GPU_DRIVER", "MESA_SHADER_CACHE_DIR", "__GL_SHADER_DISK_CACHE_PATH", "SDL_VIDEO_DRIVER",
                     "SDL_VIDEODRIVER", "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "VK_LOADER_DRIVERS_DISABLE", "DRI_PRIME", "__NV_PRIME_RENDER_OFFLOAD",
-                    "__GLX_VENDOR_LIBRARY_NAME", "VK_DRIVER_FILES", "VK_ICD_FILENAMES")
+                    "__GLX_VENDOR_LIBRARY_NAME", "VK_DRIVER_FILES", "VK_ICD_FILENAMES",
+                    "VK_INSTANCE_LAYERS", "VK_ADD_LAYER_PATH", "VK_LAYER_PATH")
          or key.startswith("CABINET_BENCHMARK_")}, indent=2) + "\n")
     if args.prepare_only:
         row["status"] = "prepared"
@@ -458,7 +472,11 @@ def run_trial(args, profile, command, base_env, row):
     if row["status"] == "ok":
         try:
             row.update(read_measurement(profile / "measurement.json", args, row["api"]))
-        except (OSError, ValueError, KeyError, TypeError):
+            if realtime:
+                row.update(realtime.analyze(profile, row))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            if realtime:
+                print(f"Invalid measurement in {profile}: {error}", file=sys.stderr)
             row["status"] = "invalid_measurement"
     if re.search(r"(?:Renderer:|Using GPU).*?(?:llvmpipe|lavapipe|softpipe|swrast)", log, re.I):
         row["status"] = "software_renderer"
@@ -480,8 +498,9 @@ def summarize_results(cases, results):
                       f"median {statistics.median(rates):.2f} core calls/s ({len(rates)} successful trials)")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(realtime=None):
+    parser = argparse.ArgumentParser(description=realtime.__doc__ if realtime else __doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runner", type=Path, default=ROOT / "build/cabinet-runner")
     parser.add_argument("--retroarch", type=Path, default=ROOT /
                         "references/RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage")
@@ -510,9 +529,13 @@ def main():
     parser.add_argument("--cxx", default="c++", help="C++17 compiler for the timing wrapper")
     parser.add_argument("--prepare-only", action="store_true", help="Generate profiles/CSV without GPU checks or launching games")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    parser.add_argument("--output", type=Path, default=ROOT / f"references/benchmarks/frontends-{timestamp}.csv",
-                        help="CSV path (default: references/benchmarks/frontends-<timestamp>.csv)")
+    prefix = "realtime" if realtime else "frontends"
+    parser.add_argument("--output", type=Path, default=ROOT / f"references/benchmarks/{prefix}-{timestamp}.csv",
+                        help=f"CSV path (default: references/benchmarks/{prefix}-<timestamp>.csv)")
+    if realtime:
+        realtime.add_options(parser)
     args = parser.parse_args()
+    args.realtime = realtime
     if (not 1 <= args.frames <= 10000000 or not 0 <= args.warmup_frames <= 10000000 or
             args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0):
         parser.error("frames must be 1..10000000; warmup-frames 0..10000000; repeats and timeout positive")
@@ -555,6 +578,7 @@ def main():
     checked([args.cc, "-O2", "-Wall", "-Wextra", "-Werror", str(ROOT / "tools/dump_core_options.c"),
              "-o", str(executable), "-ldl"])
     wrapper = build_wrapper(args, artifacts)
+    extra = realtime.prepare(args, games, artifacts, wrapper) if realtime else {}
     catalogs = {}
     cases = []
     for game in games:
@@ -590,12 +614,12 @@ def main():
         "frontends": args.frontend, "scale": args.scale, "video_driver": driver,
         "fullscreen": True, "audio": False, "core_log_level": "warn (2)",
         "system_dir": args.system_dir, "firmware": args.firmware,
-        "cases": cases,
+        "cases": cases, **extra,
     }, default=str, indent=2) + "\n")
     print(f"{len(games)} games, {len(cases)} API/resolution cases, {len(cases) * len(args.frontend) * args.repeats} trials", flush=True)
     results = []
     with args.output.open("x", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=FIELDS)
+        writer = csv.DictWriter(output, fieldnames=FIELDS + (realtime.FIELDS if realtime else []))
         writer.writeheader()
         output.flush()
         for repeat in range(1, args.repeats + 1):
@@ -613,10 +637,13 @@ def main():
                     writer.writerow(row)
                     output.flush()
                     results.append(row)
-                    print(f"  {row['status']}; core calls/s: {row.get('core_calls_per_s', '')}", flush=True)
+                    if realtime and row["status"] == "ok":
+                        print("  " + realtime.describe(row), flush=True)
+                    else:
+                        print(f"  {row['status']}; core calls/s: {row.get('core_calls_per_s', '')}", flush=True)
     print(f"CSV: {args.output}\nLogs, options and profiles: {artifacts}")
     if not args.prepare_only:
-        summarize_results(cases, results)
+        (realtime.summarize_results if realtime else summarize_results)(cases, results)
     return int(any(row["status"] not in ("ok", "prepared") for row in results))
 
 

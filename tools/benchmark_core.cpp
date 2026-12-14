@@ -8,6 +8,16 @@
 #include <string_view>
 #include <system_error>
 
+#ifdef CABINET_REALTIME
+#include <algorithm>
+#include <fstream>
+#include <iomanip>
+#include <iterator>
+#include <vector>
+#include "benchmark_realtime.h"
+#include "benchmark_present.h"
+#endif
+
 namespace
 {
 const char* required_environment(const char* name)
@@ -60,16 +70,71 @@ template <auto entry_point, typename... Args> auto forward(const char* name, Arg
 retro_environment_t frontend_environment = nullptr;
 retro_hw_context_type video_context = RETRO_HW_CONTEXT_NONE;
 
+#ifndef CABINET_REALTIME
+bool retroarch_fast_forward()
+{
+    static const bool enabled = std::getenv("CABINET_BENCHMARK_RETROARCH_FAST_FORWARD") != nullptr;
+    return enabled;
+}
+
+void request_fast_forward()
+{
+    retro_fastforwarding_override fast_forward{0.0f, true, false, true};
+    if (!frontend_environment(RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE, &fast_forward))
+    {
+        std::fprintf(stderr, "RetroArch rejected benchmark fast-forward\n");
+        std::_Exit(EXIT_FAILURE);
+    }
+}
+
+bool fast_forward_active()
+{
+    bool enabled = false;
+    return frontend_environment(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &enabled) && enabled;
+}
+
+void require_fast_forward()
+{
+    if (!fast_forward_active())
+    {
+        std::fprintf(stderr, "RetroArch did not activate benchmark fast-forward\n");
+        std::_Exit(EXIT_FAILURE);
+    }
+}
+#endif
+
+bool content_loaded(bool loaded)
+{
+#ifndef CABINET_REALTIME
+    if (loaded && retroarch_fast_forward())
+    {
+        request_fast_forward();
+    }
+#endif
+    return loaded;
+}
+
 bool environment(unsigned command, void* data)
 {
+#ifndef CABINET_REALTIME
+    if (command == RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE && retroarch_fast_forward())
+    {
+        return true;
+    }
     if (command == RETRO_ENVIRONMENT_GET_FASTFORWARDING && data)
     {
-        // Both benchmarks are uncapped. Expose the same state to cores even
-        // when a frontend achieves that by disabling its pacing sources.
+        // Keep fast-forward queries consistent during core startup.
         *static_cast<bool*>(data) = true;
         return true;
     }
+#endif
     const bool accepted = frontend_environment(command, data);
+#ifdef CABINET_REALTIME
+    if (accepted && command == RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO && data)
+    {
+        realtime::fps = static_cast<retro_system_av_info*>(data)->timing.fps;
+    }
+#endif
     if (accepted && command == RETRO_ENVIRONMENT_SET_HW_RENDER && data)
     {
         video_context = static_cast<retro_hw_render_callback*>(data)->context_type;
@@ -111,13 +176,49 @@ void retro_run()
     static unsigned long long calls = 0;
     static std::chrono::steady_clock::time_point started;
 
+#ifdef CABINET_REALTIME
+    if (!calls)
+    {
+        realtime::prepare(frames);
+    }
+#else
+    if (!calls && retroarch_fast_forward() && !fast_forward_active())
+    {
+        // Some builds reset the override during startup. Give the runloop
+        // an iteration to apply it without advancing the game.
+        static bool retried = false;
+        if (retried)
+        {
+            require_fast_forward();
+        }
+        request_fast_forward();
+        retried = true;
+        return;
+    }
+    if (calls == warmup && calls && retroarch_fast_forward())
+    {
+        require_fast_forward();
+    }
+#endif
     const auto now = std::chrono::steady_clock::now();
+#ifdef CABINET_REALTIME
+    const auto timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+#endif
     if (calls == warmup)
     {
         started = now;
     }
     if (calls == warmup + frames)
     {
+#ifdef CABINET_REALTIME
+        realtime::measuring = false;
+        realtime::finish(timestamp);
+#else
+        if (retroarch_fast_forward())
+        {
+            require_fast_forward();
+        }
+#endif
         const double elapsed = std::chrono::duration<double>(now - started).count();
         auto* output = std::fopen(required_environment("CABINET_BENCHMARK_METRICS"), "w");
         if (!output)
@@ -140,7 +241,11 @@ void retro_run()
         std::fflush(nullptr);
         std::_Exit(EXIT_SUCCESS);
     }
+#ifdef CABINET_REALTIME
+    realtime::run(run, calls, warmup, timestamp);
+#else
     run();
+#endif
     ++calls;
 }
 
@@ -167,20 +272,41 @@ void retro_get_system_info(retro_system_info* info)
 void retro_get_system_av_info(retro_system_av_info* info)
 {
     forward<&retro_get_system_av_info>("retro_get_system_av_info", info);
+#ifdef CABINET_REALTIME
+    realtime::fps = info->timing.fps;
+#endif
 }
 
 void retro_set_video_refresh(retro_video_refresh_t callback)
 {
+#ifdef CABINET_REALTIME
+    realtime::refresh = callback;
+    callback = realtime::video;
+#endif
     forward<&retro_set_video_refresh>("retro_set_video_refresh", callback);
 }
 
 void retro_set_audio_sample(retro_audio_sample_t callback)
 {
+#ifdef CABINET_REALTIME
+    realtime::submit_audio_sample = callback;
+    if (callback)
+    {
+        callback = realtime::audio_sample;
+    }
+#endif
     forward<&retro_set_audio_sample>("retro_set_audio_sample", callback);
 }
 
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t callback)
 {
+#ifdef CABINET_REALTIME
+    realtime::submit_audio_batch = callback;
+    if (callback)
+    {
+        callback = realtime::audio_batch;
+    }
+#endif
     forward<&retro_set_audio_sample_batch>("retro_set_audio_sample_batch", callback);
 }
 
@@ -191,6 +317,10 @@ void retro_set_input_poll(retro_input_poll_t callback)
 
 void retro_set_input_state(retro_input_state_t callback)
 {
+#ifdef CABINET_REALTIME
+    realtime::read_input = callback;
+    callback = realtime::input;
+#endif
     forward<&retro_set_input_state>("retro_set_input_state", callback);
 }
 
@@ -231,12 +361,12 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code)
 
 bool retro_load_game(const retro_game_info* game)
 {
-    return forward<&retro_load_game>("retro_load_game", game);
+    return content_loaded(forward<&retro_load_game>("retro_load_game", game));
 }
 
 bool retro_load_game_special(unsigned type, const retro_game_info* info, size_t count)
 {
-    return forward<&retro_load_game_special>("retro_load_game_special", type, info, count);
+    return content_loaded(forward<&retro_load_game_special>("retro_load_game_special", type, info, count));
 }
 
 void retro_unload_game()

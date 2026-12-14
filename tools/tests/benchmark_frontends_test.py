@@ -114,15 +114,35 @@ import time
 
 core = ctypes.CDLL(sys.argv[1])
 callback_type = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_uint, ctypes.c_void_p)
-callback = callback_type(lambda command, data: True)
+requested = "CABINET_BENCHMARK_RETROARCH_FAST_FORWARD" in os.environ
+pending = fast_forward = False
+
+class FastForward(ctypes.Structure):
+    _fields_ = [("ratio", ctypes.c_float), ("enabled", ctypes.c_bool),
+                ("notification", ctypes.c_bool), ("inhibit_toggle", ctypes.c_bool)]
+
+@callback_type
+def callback(command, data):
+    global pending
+    if command == 64:  # SET_FASTFORWARDING_OVERRIDE
+        override = FastForward.from_address(data)
+        pending = override.enabled and override.ratio == 0 and not override.notification and override.inhibit_toggle
+    if command == (49 | 0x10000):  # GET_FASTFORWARDING
+        ctypes.c_bool.from_address(data).value = fast_forward
+    return True
+
 core.retro_set_environment.argtypes = [callback_type]
 core.retro_set_environment(callback)
 time.sleep(.1)
 iteration = 0
 while True:
-    with Path(os.environ["TEST_BOUNDARIES"]).open("a") as output:
-        output.write(f"{time.monotonic():.17g}\n")
+    fast_forward = pending
+    if not requested or fast_forward:
+        with Path(os.environ["TEST_BOUNDARIES"]).open("a") as output:
+            output.write(f"{time.monotonic():.17g}\n")
     core.retro_run()
+    if requested and not fast_forward:
+        continue
     time.sleep(.04 if iteration < int(os.environ["CABINET_BENCHMARK_WARMUP"]) else .01)
     iteration += 1
 '''
@@ -177,7 +197,16 @@ class BenchmarkTest(unittest.TestCase):
         self.assert_measurement(self.run_frontend())
 
     def test_vulkan_uses_the_same_measurement(self):
+        self.args.warmup_frames = 0
         self.assert_measurement(self.run_frontend(api="vulkan", frontend="retroarch"))
+
+    def test_retroarch_trial_fails_if_fast_forward_does_not_activate(self):
+        host = FRONTEND.replace("fast_forward = pending", "fast_forward = False")
+        row = self.run_frontend(frontend="retroarch", command=[sys.executable, "-c", host, str(self.wrapper)])
+        self.assertEqual(row["status"], "failed")
+        self.assertNotIn("core_calls_per_s", row)
+        self.assertFalse((self.profile / "core-trace").exists())
+        self.assertIn("RetroArch did not activate benchmark fast-forward", Path(row["log"]).read_text())
 
     def test_software_core_uses_the_same_measurement(self):
         self.assert_measurement(self.run_frontend(api="software"))

@@ -108,6 +108,74 @@ To compare Cabinet's SDL GPU renderer running on Vulkan, explicitly select `--fr
 
 Each trial warms up for 600 core calls and measures the next 3600 by default. `--warmup-frames` and `--frames` adjust these counts. Repeats alternate case and frontend order. The CSV records core rendering and presentation APIs separately; summaries report median core calls per second for each game, API pair, resolution, and frontend. This measures combined emulation and frontend throughput through final presentation submission, rather than GPU execution time or display latency. Scenes start from fresh boot without input. A CPU-bound core can hide presentation differences.
 
+The throughput harness requests unlimited fast-forward in RetroArch through the libretro proxy and checks that it is active before accepting the measurement. This also bypasses the timer pacing used by newer RetroArch builds when audio sync and VSync are off.
+
 Use `--prepare-only` to inspect commands, options, and per-trial environments without launching games. Normal runs validate the GPU with `vulkaninfo` for Vulkan, `glxinfo` for OpenGL on X11, or `eglinfo` for OpenGL on Wayland, and reject CPU graphics drivers. Results and artifacts go under `references/benchmarks/`, or the path supplied with `--output`.
 
 **Interface → Show stats** displays new video frames per second, average presentation interval, and core idle percentage. Idle measures time outside synchronous `retro_run()` calls, excluding asynchronous worker activity; it is not total CPU utilization. Measurements pause in menus and restart on resume.
+
+### Real-time gameplay comparison
+
+Use [benchmark_realtime.py](../tools/benchmark_realtime.py) for paced sessions. This tool shares the game selection, per-trial isolation, option matching, warmup, repeat ordering and GPU checks of the throughput benchmark. It requests fullscreen VSync, audio sync and 64 ms audio buffers (`--audio-latency MS`), leaves fast-forward off and uses automatic swap intervals. RetroArch threaded video, run-ahead, rewind and frame delay stay off. Use the same display, refresh mode, audio device and compositor settings for both frontends. Keep each window focused. Check the trial logs for device fallback. A requested buffer duration does not guarantee the same physical audio latency.
+
+The tool requires the Vulkan development headers including `vk_layer.h` and the same compilers, GPU probes and frontend binaries used by the throughput test. No runner rebuild or `--timing-stats` flag is needed. Start with a single pair of trials (about one minute total):
+
+```sh
+python3 tools/benchmark_realtime.py --system md --presentation-api vulkan \
+    --input-script tools/sonic-md.csv --warmup-frames 900 --frames 900 --repeats 1
+```
+
+The example presses Start, moves right and jumps in the USA/Europe version of Sonic the Hedgehog on PicoDrive. It measures the first stage after a 15-second warmup. Use `--rom` if the directory has several matching games. Check that both sessions reach the same scene, especially with another ROM revision. Increase to at least three repeats for comparison. Each trial starts with a fresh shader cache. For tail percentiles, collect several thousand frames of representative gameplay.
+
+For a hardware-rendered comparison, use SwanStation with Crash Bandicoot (USA). This uses Vulkan at native internal resolution and replays [the opening of N. Sanity Beach](../tools/crash-psx.csv). Keep the 3,450-call warmup so the BIOS, menus, and initial loading fall outside the measurement window. The harness copies the PS1 BIOS from `roms/` when available. Check that both frontends reach the level, since boot timing can vary with the BIOS or game revision.
+
+```sh
+python3 tools/benchmark_realtime.py --system psx --core-api vulkan --resolution-scale 1 \
+    --input-script tools/crash-psx.csv --warmup-frames 3450 --frames 900 --repeats 3
+```
+
+Without an input script you can play live during each trial. Use the warmup to enter gameplay or pass `--state FILE` with a matching raw `retro_serialize` payload (for example a compatible Cabinet state). The core receives the state before the first warmup call. Compressed frontend containers, SRAM and incompatible core versions can fail. Both options require selecting just one ROM.
+
+#### Input replay
+
+A script sets the complete player-one digital RetroPad state until the next change. Use increasing integer positions and button names joined with `+`. Leave the second column empty to release all buttons. Available buttons are `A B X Y START SELECT UP DOWN LEFT RIGHT L R L2 R2 L3 R3`. Other inputs remain live. Keep them neutral. The proxy still calls the frontend input callback before substituting the scripted result.
+
+- `frame,buttons` counts core calls starting at zero, including warmup. Use this for matching game progress, as in the example above.
+- `time_ms,buttons` schedules changes in milliseconds from the start of **measurement**. Use this to include the wait for the next RetroPad query in the latency estimate. Warmup uses a neutral pad. Start from a gameplay state for a controlled scene. The game can diverge when two frontends latch a change on different calls.
+
+Example timed script:
+
+```csv
+time_ms,buttons
+23,RIGHT
+357,RIGHT+B
+461,RIGHT
+980,
+```
+
+Space changes apart and vary their phase relative to the frame period. Check `changes` against the scheduled count in metadata. The last change due at the first query in a call wins, and `coalesced` counts any earlier changes that were superseded.
+
+#### Reading the results
+
+The CSV under `references/benchmarks/realtime-*.csv` contains one row per trial. Its sibling `.artifacts` directory holds the settings, hashes, commands, logs and per-trial `frames.csv` and `presents.csv` traces. These use monotonic nanoseconds. The proxy buffers samples in memory and writes them after the final measured interval. Each series has a sample count, mean, population standard deviation, interpolated p50/p95/p99/p99.9 and maximum in milliseconds. Empty statistics indicate unavailable samples.
+
+| Series | What is measured |
+| --- | --- |
+| `frame` | Time between consecutive core call starts, including frontend work and waits |
+| `run` | Elapsed time inside the core call, including synchronous frontend callbacks |
+| `video` | Intervals between first non-null video callbacks in calls that produced an image. Null callbacks count as duplicates |
+| `present`, `queue` | Intervals between successful Vulkan presentation requests and time spent inside each `vkQueuePresentKHR` call |
+| `input_to_video`, `input_to_present` | First player-one input query return to the following new video callback or Vulkan presentation request in the same core interval |
+| `event_to_input`, `event_to_video`, `event_to_present` | Timed script deadline to each of those three points. Available only for `time_ms` scripts |
+| `audio`, `audio_longest_callback` | Total time in synchronous libretro audio callbacks and the longest such callback per core call, with zeros for calls that submit no audio |
+| `audio_input_to_video`, `input_to_video_excluding_audio` | Audio callback time within the paired input-to-video interval and the time remaining in that same interval |
+
+To investigate the periodic pacing seen in the Sonic comparison, align `audio_input_to_video_ns` with the long intervals in `frames.csv`. If the long frames also spend more time in audio callbacks and the remaining input-to-video time stays stable, the delay falls inside the frontend's audio callback. Use per-call values to compare intervals. Percentiles from separate columns cannot be subtracted to recover the percentile of a difference.
+
+The trace records when the first audio callback starts and the last one returns, the number of single-sample and batch callbacks, and the number of stereo sample frames submitted. `audio_batch_accepted` is the sum of the frontend's batch return values. Callback time includes any frontend processing or waiting during the call. The counters cover audio submitted synchronously during measured core calls on the core thread. Device playback latency, underruns, and work outside those callbacks require other measurements. Per-sample audio cores incur two timing reads per sample callback during measurement.
+
+Start with `speed_pct` near 100% and compare `frame_p99_ms`, `frame_mae_ms` (mean absolute deviation from the core's nominal period), and `long_pct`. Short and long intervals fall below 0.5 or above 1.5 nominal periods. At 60 Hz a 25 ms threshold flags unusually long intervals. These counts describe cadence, not confirmed dropped frames. Cores that advance multiple periods in one call or intentionally repeat images need separate interpretation. Check `images`, `duplicates`, `no_video_calls`, and video and present intervals. Present deviation is omitted when the nominal rate changes.
+
+A trial-local Vulkan layer timestamps presentation on the core thread without inserting GPU waits. Missing Vulkan submissions invalidate the trial. OpenGL still reports core, input and video callback timing, with the presentation series empty. Use `--core-api vulkan` to select Vulkan hardware cores. The `--presentation-api` filter applies to software cores.
+
+**Latency is a software proxy.** Only calls with a query before a single new image are paired, and the first matching presentation must precede the next core call. Compare sample counts before comparing tails. The script bypasses physical controller delivery. The benchmark cannot establish when a game visibly reacts, GPU completion, compositor delay or physical scanout. Input-to-photon latency requires external instrumentation.
