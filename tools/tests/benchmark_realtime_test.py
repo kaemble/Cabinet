@@ -29,11 +29,11 @@ class RealtimeTest(unittest.TestCase):
         self.assertEqual(realtime.input_sequence(script, 3), ("time_ms", [(5000000, 128), (15000000, 0)]))
 
     def test_profiles(self):
-        args = SimpleNamespace(realtime=realtime, runner="runner", scale="bilinear", firmware={}, audio_latency=48)
+        args = SimpleNamespace(realtime=realtime, scale="bilinear", firmware={}, audio_latency=48)
         wrapper = self.root / "proxy.so"
         case = dict(system="gb", core="gambatte", rom=Path("test.gb"), core_options={},
                     api="software", frontend_video_api="vulkan", resolution_scale=1)
-        _, cmd = bench.prepare_trial(args, self.root, case, "cabinet", 1, None, wrapper)
+        _, cmd = bench.prepare_trial(args, self.root, case, "cabinet", 1, "runner", wrapper)
         self.assertFalse({"--fast-forward", "--no-audio", "--no-vsync"}.intersection(cmd))
         self.assertEqual(cmd[cmd.index("--audio-latency") + 1], "48")
         profile, _ = bench.prepare_trial(args, self.root, case, "retroarch", 1, "retroarch", wrapper)

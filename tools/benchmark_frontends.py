@@ -3,7 +3,7 @@
 
 Requires Python 3, C/C++ compilers, and graphics probes for the selected APIs
 (glxinfo on X11, eglinfo on Wayland, and vulkaninfo for Vulkan).
-Each trial uses the same core binary/options in both frontends, with fresh saves
+Each trial uses the same core binary/options across frontends, with fresh saves
 and shader caches. Hardware cores use working APIs at 1x and 4x internal
 resolution by default; PCEE2 uses Vulkan only. Select scales from 1x through
 12x with --resolution-scale, subject to core/API support. Software cores run at
@@ -18,8 +18,10 @@ submission. core_calls_per_s is emulation throughput, not unique gameplay FPS or
 physical scanout. Startup, warmup and shutdown are excluded; subsequent shader
 compilation remains included. The wrapper exits before saves/teardown.
 
-Select --frontend, --core-api, --presentation-api (software cores), --resolution-scale,
---scale, and --rom (all repeatable except --scale) to narrow the workload.
+Pass --frontend with a frontend name or Cabinet runner path. Repeat it to compare
+frontends in alternating order. Select --core-api, --presentation-api (software
+cores), --resolution-scale, --scale, and --rom to narrow the workload. All these
+filters except --scale can be repeated.
 Use --system gc (repeatable) to select systems, or --prepare-only to inspect the
 full matrix, firmware copies, configurations and commands without running games.
 All matching games for each selected system are included.
@@ -333,7 +335,7 @@ def check_gpu(artifacts, environment, apis):
             print(f"Vulkan: {name[1] if name else 'hardware GPU'}", flush=True)
 
 
-def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, driver=None):
+def prepare_trial(args, artifacts, case, frontend, repeat, executable, wrapper, driver=None):
     game_id = hashlib.sha256(str(case["rom"]).encode()).hexdigest()[:12]
     game_folder = f"{case['rom'].stem[:80]}-{game_id}"
     workload = f"{case['api']}-{case['frontend_video_api']}-{case['resolution_scale']}x"
@@ -354,8 +356,8 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, dri
     proxy = profile / f"{case['core']}_libretro.so"
     proxy.symlink_to(wrapper)
     api = case["frontend_video_api"]
-    if frontend == "cabinet":
-        command = [str(args.runner), "--core", str(proxy), "--rom", str(case["rom"]),
+    if frontend != "retroarch":
+        command = [str(executable), "--core", str(proxy), "--rom", str(case["rom"]),
                    "--system", case["system"], "--data-dir", str(profile),
                    "--system-dir", str(profile / "system"),
                    "--scale", args.scale, "--core-log-level", "warn"]
@@ -403,7 +405,7 @@ def prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, dri
                            for port in range(1, 9)})
         config_file = profile / "retroarch.cfg"
         write_config(config_file, config)
-        command = [str(app_run), "--config", str(config_file), "--verbose",
+        command = [str(executable), "--config", str(config_file), "--verbose",
                    "--libretro", str(proxy), str(case["rom"])]
     return profile, command
 
@@ -486,8 +488,9 @@ def run_trial(args, profile, command, base_env, row):
 
 
 def summarize_results(cases, results):
+    frontends = dict.fromkeys(row["frontend"] for row in results)
     for case in cases:
-        for frontend in ("cabinet", "retroarch"):
+        for frontend in frontends:
             rates = [row["core_calls_per_s"] for row in results if row["system"] == case["system"]
                      and row["rom"] == case["rom"] and row["api"] == case["api"]
                      and row["resolution_scale"] == case["resolution_scale"]
@@ -496,6 +499,26 @@ def summarize_results(cases, results):
             if rates:
                 print(f"{case['system']} {case['rom']} {case['api']} / {case['frontend_video_api']} {case['resolution_scale']}x {frontend}: "
                       f"median {statistics.median(rates):.2f} core calls/s ({len(rates)} successful trials)")
+
+
+def select_frontends(selectors, runner, retroarch):
+    aliases = {"cabinet": runner, "retroarch": retroarch}
+    frontends = {}
+    for selector in dict.fromkeys(selectors):
+        if selector in aliases:
+            name, executable = selector, aliases[selector]
+        else:
+            executable = Path(selector)
+            base = executable.name
+            name, suffix = base, 2
+            while name in frontends or name in aliases:
+                name = f"{base}-{suffix}"
+                suffix += 1
+        executable = executable.resolve()
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise ValueError(f"Not executable: {executable}")
+        frontends[name] = executable
+    return frontends
 
 
 def main(realtime=None):
@@ -507,13 +530,13 @@ def main(realtime=None):
     parser.add_argument("--cores-dir", type=Path, default=ROOT / "cores")
     parser.add_argument("--roms-dir", type=Path, default=ROOT / "roms")
     parser.add_argument("--system", action="append", choices=SYSTEMS, help="Benchmark only this system (repeatable)")
-    parser.add_argument("--frontend", action="append", choices=("cabinet", "retroarch"),
-                        help="Frontend to run (repeatable; default: both)")
+    parser.add_argument("--frontend", action="append", metavar="NAME_OR_PATH",
+                        help="cabinet, retroarch, or a Cabinet runner path (repeatable; default: cabinet and retroarch)")
     parser.add_argument("--core-api", action="append", choices=("software", "opengl", "vulkan"),
                         help="Filter core rendering APIs (repeatable; default: all supported)")
     parser.add_argument("--presentation-api", action="append", choices=("opengl", "vulkan", "vulkan-gpu"),
                         help="Software-core presenters (repeatable; default: opengl and vulkan). "
-                             "vulkan-gpu requires --frontend cabinet. Hardware cores use their core API.")
+                             "vulkan-gpu requires Cabinet runners. Hardware cores use their core API.")
     parser.add_argument("--resolution-scale", action="append", type=int, choices=range(1, 13),
                         help="Select internal resolution scales supported by the core/API (repeatable; default: 1 and 4)")
     parser.add_argument("--rom", action="append", type=Path,
@@ -539,21 +562,20 @@ def main(realtime=None):
     if (not 1 <= args.frames <= 10000000 or not 0 <= args.warmup_frames <= 10000000 or
             args.repeats < 1 or not math.isfinite(args.timeout) or args.timeout <= 0):
         parser.error("frames must be 1..10000000; warmup-frames 0..10000000; repeats and timeout positive")
-    for name in ("system", "frontend", "core_api", "presentation_api", "resolution_scale"):
+    for name in ("system", "core_api", "presentation_api", "resolution_scale"):
         values = getattr(args, name)
         if values:
             setattr(args, name, list(dict.fromkeys(values)))
-    args.frontend = args.frontend or ["cabinet", "retroarch"]
-    if "vulkan-gpu" in (args.presentation_api or ()) and args.frontend != ["cabinet"]:
-        parser.error("--presentation-api vulkan-gpu requires --frontend cabinet without RetroArch")
+    selectors = args.frontend or ("cabinet", "retroarch")
+    if "vulkan-gpu" in (args.presentation_api or ()) and "retroarch" in selectors:
+        parser.error("--presentation-api vulkan-gpu requires Cabinet runners")
+    try:
+        frontends = select_frontends(selectors, args.runner, args.retroarch)
+    except ValueError as error:
+        parser.error(str(error))
     args.rom = [path.resolve() for path in args.rom or []]
-    for name in ("runner", "retroarch", "cores_dir", "roms_dir", "output"):
+    for name in ("cores_dir", "roms_dir", "output"):
         setattr(args, name, getattr(args, name).resolve())
-    for name in ("runner", "retroarch"):
-        if ("cabinet" if name == "runner" else "retroarch") not in args.frontend:
-            continue
-        if not getattr(args, name).is_file() or not os.access(getattr(args, name), os.X_OK):
-            parser.error(f"Not executable: {getattr(args, name)}")
     games = discover_games(args)
     if not games:
         parser.error("No games match the selected systems, ROMs and core APIs")
@@ -592,31 +614,28 @@ def main(realtime=None):
         parser.error("No benchmark cases match the selected games, core APIs and resolution scales")
     if not args.prepare_only:
         check_gpu(artifacts, environment, {case["frontend_video_api"] for case in cases})
-    app_run = None
-    if "retroarch" in args.frontend:
-        if args.retroarch.suffix == ".AppImage":
-            checked([str(args.retroarch), "--appimage-extract"], cwd=artifacts)
-            app_run = artifacts / "squashfs-root/AppRun"
-            if not app_run.is_file():
-                raise RuntimeError("AppImage extraction did not produce AppRun")
-        else:
-            app_run = args.retroarch
+    launchers = frontends.copy()
+    if "retroarch" in frontends and frontends["retroarch"].suffix == ".AppImage":
+        checked([str(frontends["retroarch"]), "--appimage-extract"], cwd=artifacts)
+        app_run = artifacts / "squashfs-root/AppRun"
+        if not app_run.is_file():
+            raise RuntimeError("AppImage extraction did not produce AppRun")
+        launchers["retroarch"] = app_run
     (artifacts / "metadata.json").write_text(json.dumps({
         "created_utc": timestamp,
-        "frontend_sha256": {name: hashlib.sha256(
-            (args.runner if name == "cabinet" else args.retroarch).read_bytes()).hexdigest()
-            for name in args.frontend},
+        "frontend_sha256": {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                            for name, path in frontends.items()},
         "timing_wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
         "measurement": "actual retro_run() calls / monotonic seconds between matching call boundaries, including frontend work and final presentation submission",
         "warmup_core_calls": args.warmup_frames, "measured_core_calls": args.frames,
         "session_end": "wrapper exits after measuring, before teardown or saves",
         "scene": "fresh boot, no input, no save state", "cache": "fresh per trial",
-        "frontends": args.frontend, "scale": args.scale, "video_driver": driver,
+        "frontends": list(frontends), "scale": args.scale, "video_driver": driver,
         "fullscreen": True, "audio": False, "core_log_level": "warn (2)",
         "system_dir": args.system_dir, "firmware": args.firmware,
         "cases": cases, **extra,
     }, default=str, indent=2) + "\n")
-    print(f"{len(games)} games, {len(cases)} API/resolution cases, {len(cases) * len(args.frontend) * args.repeats} trials", flush=True)
+    print(f"{len(games)} games, {len(cases)} API/resolution cases, {len(cases) * len(frontends) * args.repeats} trials", flush=True)
     results = []
     with args.output.open("x", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=FIELDS + (realtime.FIELDS if realtime else []))
@@ -624,11 +643,12 @@ def main(realtime=None):
         output.flush()
         for repeat in range(1, args.repeats + 1):
             ordered = cases if repeat % 2 else list(reversed(cases))
+            frontend_order = list(frontends if repeat % 2 else reversed(frontends))
             for case in ordered:
-                frontends = args.frontend if repeat % 2 else list(reversed(args.frontend))
-                for frontend in frontends:
+                for frontend in frontend_order:
                     print(f"{case['system']} {case['rom']} {case['api']} / {case['frontend_video_api']} {case['resolution_scale']}x: {frontend}, trial {repeat}/{args.repeats}", flush=True)
-                    profile, command = prepare_trial(args, artifacts, case, frontend, repeat, app_run, wrapper, driver)
+                    profile, command = prepare_trial(args, artifacts, case, frontend, repeat, launchers[frontend],
+                                                     wrapper, driver)
                     row = run_trial(args, profile, command, environment, {
                         **{key: value for key, value in case.items() if key in FIELDS},
                         "frontend": frontend, "repeat": repeat, "scale": args.scale, "requested_frames": args.frames,
