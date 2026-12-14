@@ -694,23 +694,22 @@ static void video(const void* pixels, unsigned width, unsigned height, std::size
         return;
     }
     SDL_PixelFormat upload_format = (frame_format == SDL_PIXELFORMAT_XRGB1555) ? s.xrgb1555_upload_format : frame_format;
-    const bool convert_to_bgra = s.vulkan_bgra_upload &&
-                                 (frame_format == SDL_PIXELFORMAT_RGB565 || frame_format == SDL_PIXELFORMAT_XRGB8888 ||
-                                  frame_format == SDL_PIXELFORMAT_XRGB1555);
-    if (convert_to_bgra)
-    {
-        upload_format = SDL_PIXELFORMAT_BGRA32;
-    }
 #ifdef CABINET_ARMADA_DRM
-    if (s.dual_screen && s.leased_bottom && s.leased_bottom->native_vulkan() &&
-        frame_format != SDL_PIXELFORMAT_RGBA32 && frame_format != SDL_PIXELFORMAT_BGRA32)
+    const bool bottom_needs_bgra = s.dual_screen && s.leased_bottom && s.leased_bottom->native_vulkan() &&
+                                  frame_format != SDL_PIXELFORMAT_RGBA32 && frame_format != SDL_PIXELFORMAT_BGRA32;
+#else
+    constexpr bool bottom_needs_bgra = false;
+#endif
+    const bool convert_to_bgra = s.vulkan_bgra_upload &&
+                                 ((frame_format == SDL_PIXELFORMAT_RGB565 && (!s.native_rgb565 || bottom_needs_bgra)) ||
+                                  frame_format == SDL_PIXELFORMAT_XRGB8888 || frame_format == SDL_PIXELFORMAT_XRGB1555);
+    if (convert_to_bgra || bottom_needs_bgra)
     {
         upload_format = SDL_PIXELFORMAT_BGRA32;
     }
-#endif
     const bool expand_1555 = frame_format == SDL_PIXELFORMAT_XRGB1555 && upload_format != frame_format &&
                              upload_format == s.xrgb1555_upload_format;
-    if (expand_1555 && pitch / sizeof(std::uint16_t) < width)
+    if ((expand_1555 || frame_format == SDL_PIXELFORMAT_RGB565) && pitch / sizeof(std::uint16_t) < width)
     {
         s.callback_error = "Invalid video frame pitch from core";
         return;
@@ -1482,9 +1481,21 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     check(session.renderer != nullptr);
     const auto* renderer_name = SDL_GetRendererName(session.renderer);
     session.vulkan_bgra_upload = renderer_name && std::string_view(renderer_name) == "vulkan";
-    session.xrgb1555_upload_format = software_upload::xrgb1555_format(static_cast<const SDL_PixelFormat*>(
+    const auto* formats = static_cast<const SDL_PixelFormat*>(
         SDL_GetPointerProperty(SDL_GetRendererProperties(session.renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER,
-                               nullptr)));
+                               nullptr));
+    session.xrgb1555_upload_format = software_upload::xrgb1555_format(formats);
+    if (session.vulkan_bgra_upload && formats)
+    {
+        for (auto* format = formats; *format != SDL_PIXELFORMAT_UNKNOWN; ++format)
+        {
+            if (*format == SDL_PIXELFORMAT_RGB565)
+            {
+                session.native_rgb565 = true;
+                break;
+            }
+        }
+    }
     session.frontend.shaders_supported = ShaderChain::supported(session.renderer);
     if (!session.frontend.shaders_supported)
     {

@@ -72,7 +72,7 @@ struct Session
     bool hw_ready = false;
     SDL_PixelFormat texture_format = SDL_PIXELFORMAT_UNKNOWN;
     SDL_PixelFormat xrgb1555_upload_format = SDL_PIXELFORMAT_XRGB1555;
-    bool vulkan_bgra_upload = false;
+    bool vulkan_bgra_upload = false, native_rgb565 = false;
     std::vector<std::byte> software_upload_pixels;
     unsigned width = 0, height = 0;
     SDL_PixelFormat format = SDL_PIXELFORMAT_XRGB1555;

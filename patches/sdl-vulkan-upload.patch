@@ -1,6 +1,32 @@
 --- a/src/render/vulkan/SDL_render_vulkan.c
 +++ b/src/render/vulkan/SDL_render_vulkan.c
-@@ -665,5 +665,8 @@
+@@ -134,4 +134,5 @@
+     VULKAN_INSTANCE_FUNCTION(vkEnumeratePhysicalDevices)                \
+     VULKAN_INSTANCE_FUNCTION(vkGetDeviceProcAddr)                       \
++    VULKAN_INSTANCE_FUNCTION(vkGetPhysicalDeviceFormatProperties)       \
+     VULKAN_INSTANCE_FUNCTION(vkGetPhysicalDeviceFeatures)               \
+     VULKAN_INSTANCE_FUNCTION(vkGetPhysicalDeviceProperties)             \
+@@ -391,4 +392,6 @@
+ {
+     switch (vkFormat) {
++    case VK_FORMAT_R5G6B5_UNORM_PACK16:
++        return SDL_PIXELFORMAT_RGB565;
+     case VK_FORMAT_R8G8B8A8_UNORM:
+         return SDL_PIXELFORMAT_RGBA32;
+@@ -425,4 +428,5 @@
+         return 1;
+     case VK_FORMAT_R8G8_UNORM:
++    case VK_FORMAT_R5G6B5_UNORM_PACK16:
+         return 2;
+     case VK_FORMAT_R16G16_UNORM:
+@@ -452,4 +456,6 @@
+ {
+     switch (format) {
++    case SDL_PIXELFORMAT_RGB565:
++        return VK_FORMAT_R5G6B5_UNORM_PACK16;
+     case SDL_PIXELFORMAT_RGBA64_FLOAT:
+         return VK_FORMAT_R16G16B16A16_SFLOAT;
+@@ -665,5 +671,8 @@
      if (rendererData->currentUploadBuffer) {
          for (uint32_t i = 0; i < rendererData->swapchainImageCount; ++i) {
 -            for (int j = 0; j < rendererData->currentUploadBuffer[i]; ++j) {
@@ -10,7 +36,7 @@
 +            for (int j = 0; j < SDL_max(1, rendererData->currentUploadBuffer[i]); ++j) {
                  VULKAN_DestroyBuffer(rendererData, &rendererData->uploadBuffers[i][j]);
              }
-@@ -1093,9 +1096,13 @@
+@@ -1093,9 +1102,13 @@
      rendererData->currentConstantBufferIndex = 0;
  
 -    // Release any upload buffers that were inflight
@@ -29,7 +55,7 @@
 +    rendererData->currentUploadBuffer[slot] = 0;
  }
  
-@@ -2162,5 +2169,8 @@
+@@ -2162,5 +2175,8 @@
      if (rendererData->currentUploadBuffer) {
          for (uint32_t i = 0; i < rendererData->swapchainImageCount; ++i) {
 -            for (int j = 0; j < rendererData->currentUploadBuffer[i]; ++j) {
@@ -39,7 +65,7 @@
 +            for (int j = 0; j < SDL_max(1, rendererData->currentUploadBuffer[i]); ++j) {
                  VULKAN_DestroyBuffer(rendererData, &rendererData->uploadBuffers[i][j]);
              }
-@@ -2903,12 +2913,15 @@
+@@ -2903,12 +2919,15 @@
      VULKAN_Buffer *uploadBuffer = &rendererData->uploadBuffers[rendererData->currentCommandBufferIndex][currentUploadBufferIndex];
  
 -    rc = VULKAN_AllocateBuffer(rendererData, uploadBufferSize,
@@ -63,3 +89,19 @@
 +        }
      }
  
+@@ -4655,2 +4674,15 @@
++    // Packed RGB565 has no sRGB format. Keep conversion for linear HDR output.
++    if (renderer->output_colorspace == SDL_COLORSPACE_SRGB) {
++        const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
++            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
++            VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
++            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
++        VkFormatProperties properties;
++        vkGetPhysicalDeviceFormatProperties(rendererData->physicalDevice, VK_FORMAT_R5G6B5_UNORM_PACK16, &properties);
++        if ((properties.optimalTilingFeatures & required) == required) {
++            SDL_AddSupportedTextureFormat(renderer, SDL_PIXELFORMAT_RGB565);
++        }
++    }
++
+ #ifdef SDL_HAVE_YUV
+     if (rendererData->supportsKHRSamplerYCbCrConversion) {

@@ -28,7 +28,7 @@ bool can_scale_with_vulkan(SDL_Renderer* renderer, SDL_Texture* texture, const S
         return false;
     }
     const auto format = texture_pixel_format(texture);
-    if (format != SDL_PIXELFORMAT_RGBA32 && format != SDL_PIXELFORMAT_BGRA32 &&
+    if (format != SDL_PIXELFORMAT_RGB565 && format != SDL_PIXELFORMAT_RGBA32 && format != SDL_PIXELFORMAT_BGRA32 &&
         format != SDL_PIXELFORMAT_RGBX32 && format != SDL_PIXELFORMAT_BGRX32)
     {
         return false;

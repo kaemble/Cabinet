@@ -10,6 +10,8 @@ inline VkFormat sampled_texture_format(SDL_Texture* texture, bool srgb)
     const auto format = texture_pixel_format(texture);
     switch (format)
     {
+    case SDL_PIXELFORMAT_RGB565:
+        return VK_FORMAT_R5G6B5_UNORM_PACK16;
     case SDL_PIXELFORMAT_RGBA32:
     case SDL_PIXELFORMAT_RGBX32:
         return srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
