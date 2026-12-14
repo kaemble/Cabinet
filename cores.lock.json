@@ -986,7 +986,7 @@
       "source_directory": "azahar-b354888d38e94d3d0df487ffa8be5759b1741ff4",
       "license": "GPL-3.0-or-later",
       "license_files": [
-        "license.txt"
+        "LICENSE.txt"
       ],
       "build_system": "cmake",
       "target": "citra_libretro",
