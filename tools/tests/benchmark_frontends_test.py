@@ -326,7 +326,7 @@ Key: example_two
             (roms / f"{prefix} bios.bin").touch()
         args = SimpleNamespace(roms_dir=roms, cores_dir=cores, system=None, rom=[], core_api=None)
         games = benchmark.discover_games(args)
-        self.assertEqual(len(games), 18)
+        self.assertEqual(len(games), len(benchmark.SYSTEMS))
         self.assertEqual({game["system"] for game in games}, set(benchmark.SYSTEMS))
         (roms / "DC Game/track.bin").unlink()
         with self.assertRaisesRegex(RuntimeError, "Missing disc track"):
@@ -349,6 +349,16 @@ Key: example_two
         args.system = ["nes", "gc"]
         args.core_api = ["software"]
         self.assertEqual([game["core"] for game in benchmark.discover_games(args)], ["fceumm"])
+
+    def test_explicit_xbox_selection_accepts_an_unprefixed_disc(self):
+        rom = self.profile / "Ninja Gaiden Black.iso"
+        rom.touch()
+        core = self.profile / "hakux-lr_libretro.so"
+        core.touch()
+        args = SimpleNamespace(roms_dir=self.profile, cores_dir=self.profile, system=["xbox"],
+                               rom=[rom], core_api=["vulkan"])
+        self.assertEqual(benchmark.discover_games(args),
+                         [{"system": "xbox", "core": "hakux-lr", "rom": rom, "core_path": core}])
 
     def test_n64_backend_and_resolution_are_explicit_for_every_case(self):
         choices = {
