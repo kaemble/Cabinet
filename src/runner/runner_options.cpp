@@ -437,7 +437,8 @@ Window, video, audio, and input:
   --no-vsync             Use content-rate timer presentation instead of VSync.
   --vrr                  Pace presentation at content rate for an enabled VRR display.
   --timing-stats         Print frame, render stage and audio timings every five seconds and on exit.
-  --fast-forward         Run uncapped with audio muted; disables VSync and timing waits.
+  --fast-forward         Run uncapped with audio muted. Disables VSync, timing waits,
+                         and pause on focus loss for this launch.
   --force-runahead       Override core and save-state eligibility for Run-ahead and Preemptive Frames.
                          Requires a core that can save and restore state.
   --runahead-stats       Print frontend run-ahead timings every five seconds and on exit.

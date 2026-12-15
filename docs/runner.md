@@ -45,7 +45,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--menu-shortcut start-select\|l3-r3\|home` | Choose the gamepad menu shortcut. Escape always works. |
 | `--swap-confirm-cancel` | Swap menu confirm/back buttons. |
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
-| `--fast-forward` | Run uncapped with muted audio; disables VSync and pacing waits. |
+| `--fast-forward` | Run uncapped with muted audio. Disables VSync, pacing waits, and pause on focus loss for this launch. |
 | `--force-runahead` | Override the core list and incomplete-state check for Run-ahead and Preemptive Frames. |
 | `--runahead-stats` | Print frontend run-ahead timings to standard output every five seconds and on exit. |
 | `--runahead-type single\|preemptive` | Choose the frontend run-ahead mode. Defaults to the saved mode or `single`. |

@@ -46,7 +46,7 @@ public:
 
     bool can_skip_duplicate_present() const
     {
-        return swap_interval == 0 && !applied.fast_forward;
+        return swap_interval == 0;
     }
     bool present_due(std::uint64_t now) const
     {

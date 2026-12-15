@@ -79,7 +79,7 @@ Pause and resume reset timing and prime audio. While fast-forward is active, pac
 
 `--no-vsync` requests timer pacing. `--vrr` uses content-rate presentation with VSync and assumes VRR is already enabled in the display/driver/compositor; it does not enable or verify hardware VRR.
 
-When the timer handles pacing without VSync, the runner skips presenting unchanged gameplay frames. Window redraws, overlay changes, and screenshots still trigger a draw. Active shader effects keep drawing at the normal cadence so frame-dependent effects keep advancing.
+With VSync off, the runner skips presenting unchanged gameplay frames during timer-paced play and fast-forward. Window redraws, overlay changes, and screenshots still trigger a draw. Active shader effects keep drawing so frame-dependent effects keep advancing.
 
 ## Diagnostics and benchmarks
 

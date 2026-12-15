@@ -1471,9 +1471,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
                                           (options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     check(session.window != nullptr);
     SDL_SetWindowMinimumSize(session.window, 480, 420);
-    if (session.vulkan && std::string_view(info.library_name) == "dolphin-emu")
+    if (session.vulkan && (std::string_view(info.library_name) == "dolphin-emu" ||
+                           std::string_view(info.library_name) == "hakuX-lr"))
     {
-        // Dolphin's Vulkan swapchain images support transfers. Some cores export sampled-only images.
+        // These cores export images with VK_IMAGE_USAGE_TRANSFER_SRC_BIT.
         session.vulkan->enable_snapshot_transfer();
     }
 #ifdef CABINET_ARMADA_DRM

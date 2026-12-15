@@ -179,6 +179,11 @@ public:
     std::function<bool()> find_state_slot;
 
 private:
+    bool focus_pause_enabled() const
+    {
+        return pause_on_focus_loss && !fast_forward;
+    }
+
     // Compare visible content rather than invalidating on every input event:
     // mouse motion and held buttons often leave the menu unchanged.
     struct MenuAppearance
