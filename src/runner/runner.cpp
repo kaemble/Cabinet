@@ -35,33 +35,8 @@
 #include <sstream>
 #include <iomanip>
 #include <mutex>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <poll.h>
-#include <unistd.h>
-#endif
 
 namespace fs = std::filesystem;
-
-static bool home_requested_stop()
-{
-    // Home has already confirmed the stop and sends it on the runner's private stdin pipe.
-    char command;
-#ifdef _WIN32
-    const auto input = GetStdHandle(STD_INPUT_HANDLE);
-    DWORD available = 0, received = 0;
-    return PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr) && available > 0 &&
-           ReadFile(input, &command, 1, &received, nullptr) && received == 1 && command == 'q';
-#else
-    pollfd input{STDIN_FILENO, POLLIN, 0};
-    return poll(&input, 1, 0) > 0 && (input.revents & POLLIN) &&
-           read(STDIN_FILENO, &command, 1) == 1 && command == 'q';
-#endif
-}
 
 static void check(bool success)
 {
@@ -1298,7 +1273,7 @@ static void validate_rom_extension(const fs::path& rom, const char* valid_extens
 
 template<bool timed>
 static int run_game_session(const RunnerOptions& inherited, const RunnerOptions& base,
-                            std::optional<RunnerOptions>& restart)
+                            std::optional<RunnerOptions>& restart, const std::atomic<bool>& termination_requested)
 {
     RunnerOptions options = inherited;
     const bool contentless = options.rom.empty();
@@ -1677,15 +1652,8 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     const auto config = application_config(options.data_dir);
     auto initial_global = settings_snapshot(session);
     auto initial_profile = initial_global;
-    const char* home_control = SDL_getenv("CABINET_HOME_CONTROL");
-    bool stop_requested = false;
-    while (running && (!frame_limit || ticks < frame_limit))
+    while (running && (!frame_limit || ticks < frame_limit) && !termination_requested.load(std::memory_order_relaxed))
     {
-        if (home_control && home_requested_stop())
-        {
-            stop_requested = true;
-            break;
-        }
 #ifdef CABINET_ARMADA_DRM
         if (session.dual_screen && session.leased_bottom)
         {
@@ -2276,6 +2244,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     diagnostics.report(true);
     session.runahead.report_timing(true);
     session.saves.playtime.update(SDL_GetTicks(), false);
+    const bool stop_requested = termination_requested.load(std::memory_order_relaxed);
     if (load_pending && !stop_requested)
     {
         throw std::runtime_error("Game ended before the startup state could be loaded");
@@ -2310,14 +2279,14 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     return 0;
 }
 
-int run_game(const RunnerOptions& options)
+int run_game(const RunnerOptions& options, const std::atomic<bool>& termination_requested)
 {
     RunnerOptions launch = options;
-    for (;;)
+    while (!termination_requested.load(std::memory_order_relaxed))
     {
         std::optional<RunnerOptions> restart;
-        const int result = launch.timing_stats ? run_game_session<true>(launch, options, restart)
-                                               : run_game_session<false>(launch, options, restart);
+        const int result = launch.timing_stats ? run_game_session<true>(launch, options, restart, termination_requested)
+                                               : run_game_session<false>(launch, options, restart, termination_requested);
         if (!restart)
         {
             return result;
@@ -2325,4 +2294,5 @@ int run_game(const RunnerOptions& options)
         SDL_Quit();
         launch = std::move(*restart);
     }
+    return 0;
 }

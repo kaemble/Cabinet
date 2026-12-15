@@ -3,6 +3,7 @@
 #include "aspect_ratio.h"
 #include "cursor_mode.h"
 #include "shader_settings.h"
+#include <atomic>
 #include <map>
 #include <set>
 #include <ostream>
@@ -53,4 +54,4 @@ struct RunnerOptions
 };
 RunnerOptions parse_runner_options(int argc, char** argv);
 void print_runner_help(std::ostream& out);
-int run_game(const RunnerOptions& options);
+int run_game(const RunnerOptions& options, const std::atomic<bool>& termination_requested = {false});

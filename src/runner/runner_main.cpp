@@ -4,11 +4,21 @@
 #include "app_paths.h"
 #include <SDL3/SDL.h>
 #include <libretro.h>
+#include <atomic>
+#include <csignal>
 #include <filesystem>
 #include <iostream>
 #include <exception>
 #include <stdexcept>
 #include <string_view>
+
+static std::atomic<bool> termination_requested{false};
+static_assert(decltype(termination_requested)::is_always_lock_free);
+
+static void request_termination(int)
+{
+    termination_requested.store(true, std::memory_order_relaxed);
+}
 
 static int probe_core(const char* path)
 {
@@ -46,6 +56,10 @@ int main(int argc, char** argv)
             restrict_runner_filesystem({});
             return probe_core(std::filesystem::absolute(argv[2]).string().c_str());
         }
+        if (std::signal(SIGTERM, request_termination) == SIG_ERR)
+        {
+            throw std::runtime_error("Could not install SIGTERM handler");
+        }
         auto options = parse_runner_options(argc, argv);
         if (options.help)
         {
@@ -72,7 +86,7 @@ int main(int argc, char** argv)
             }
         }
 #endif
-        result = run_game(options);
+        result = run_game(options, termination_requested);
     }
     catch (const std::exception& error)
     {

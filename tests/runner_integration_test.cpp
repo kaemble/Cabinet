@@ -3,20 +3,12 @@
 
 #include <SDL3/SDL.h>
 #include <atomic>
-static std::atomic<unsigned> presented_frames{0};
-static std::atomic<SDL_WindowID> presented_window{0};
-static bool tracked_present(SDL_Renderer* renderer) {
-    const bool result = SDL_RenderPresent(renderer);
-    if (result) {
-        presented_window = SDL_GetWindowID(SDL_GetRenderWindow(renderer));
-        ++presented_frames;
-    }
-    return result;
-}
+static bool tracked_present(SDL_Renderer* renderer);
 // Count the real loop's presents without adding production test hooks.
 #define SDL_RenderPresent tracked_present
 #include "../src/runner/runner.cpp"
 #undef SDL_RenderPresent
+#include <csignal>
 #include <cstring>
 #include "test_core_api.h"
 #include "test_support.h"
@@ -24,6 +16,21 @@ static bool tracked_present(SDL_Renderer* renderer) {
 #include <atomic>
 #include <thread>
 #include <functional>
+
+static std::atomic<unsigned> presented_frames{0};
+static std::atomic<SDL_WindowID> presented_window{0};
+static std::atomic<Page> presented_page{Page::Game};
+static bool tracked_present(SDL_Renderer* renderer)
+{
+    const bool result = SDL_RenderPresent(renderer);
+    if (result)
+    {
+        presented_window = SDL_GetWindowID(SDL_GetRenderWindow(renderer));
+        presented_page = current->frontend.page;
+        ++presented_frames;
+    }
+    return result;
+}
 
 #ifdef CABINET_ARMADA_DRM
 static bool allow_armada_probe = false;
@@ -75,7 +82,8 @@ static RunnerOptions options(const fs::path& root, const std::string& core, cons
     std::vector<char*> argv; for (auto& arg : args) argv.push_back(arg.data());
     return parse_runner_options(argv.size(), argv.data());
 }
-static void run(const RunnerOptions& opts, const std::function<void()>& script) {
+static void run(const RunnerOptions& opts, const std::function<void()>& script,
+                const std::atomic<bool>& termination_requested = {false}) {
     cancelled = false;
     const auto boot = core_read().boots;
     std::exception_ptr driver_error;
@@ -91,7 +99,7 @@ static void run(const RunnerOptions& opts, const std::function<void()>& script) 
     });
     std::exception_ptr runner_error;
     int result = -1;
-    try { result = run_game(opts); } catch (...) { runner_error = std::current_exception(); }
+    try { result = run_game(opts, termination_requested); } catch (...) { runner_error = std::current_exception(); }
     cancelled = true; driver.join(); SDL_Quit();
     if (driver_error) std::rethrow_exception(driver_error);
     if (runner_error) std::rethrow_exception(runner_error);
@@ -556,6 +564,39 @@ static void observe_overlay() {
 static void toggle_stats() {
     back(); down(5); enter(); down(5); enter(); back(); back();
 }
+
+#ifndef _WIN32
+static void shutdown_signals(const fs::path& root, const std::string& core, TestCoreObserve observe)
+{
+    std::atomic<bool> termination_requested{false};
+    observe(observe_overlay);
+    run(options(root, core, {"--no-audio"}), [&]
+    {
+        auto presents = presented_frames.load();
+        require(std::raise(SIGINT) == 0, "Could not raise SIGINT");
+        wait_for([&] { return presented_frames > presents && presented_page == Page::Confirm; },
+                 "SIGINT did not open quit confirmation");
+        back();
+        back();
+        frames();
+        toggle_stats();
+        wait_for([] { return overlay_status == 2; }, "Could not change the stats preference before shutdown");
+        SDL_Delay(1100);
+        frames();
+        presents = presented_frames.load();
+        back();
+        wait_for([&] { return presented_frames > presents && presented_page == Page::Main; },
+                 "Runner did not pause before shutdown");
+        termination_requested = true;
+    }, termination_requested);
+    observe(nullptr);
+    require(save_storage::read(root / "config/runner.conf").at("show_stats") == "1",
+            "Termination lost changed settings");
+    const auto metadata = save_storage::read(root / "saves/gc/Fixture game/cabinet-game.txt");
+    require(parse_playtime(metadata.at("playtime")).value_or(0) >= 1, "Termination lost recent playtime");
+}
+#endif
+
 static void stats_overlay(const fs::path& root, const std::string& core, TestCoreObserve observe) {
     observe(observe_overlay);
     run(options(root, core, {"--no-audio"}), [&] {
@@ -1007,6 +1048,9 @@ int main(int argc, char** argv) {
         else if (test == "multi_disc") multi_disc(directory.path, argv[1]);
         else if (test == "async_audio") async_audio_callbacks(directory.path, argv[1], observe);
         else if (test == "stats") stats_overlay(directory.path, argv[1], observe);
+#ifndef _WIN32
+        else if (test == "shutdown_signals") shutdown_signals(directory.path, argv[1], observe);
+#endif
         else if (test == "restart") renderer_restart(directory.path, argv[1]);
         else if (test == "hotkeys") hotkeys(directory.path, argv[1], observe);
         else if (test == "confirmations") confirmations(directory.path, argv[1], observe);

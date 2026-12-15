@@ -295,7 +295,11 @@ if(BUILD_TESTING)
     # Manual only: this temporarily takes over the physical bottom panel.
   endif()
   add_dependencies(runner_integration_test cabinet_test_core)
-  foreach(CASE IN ITEMS async_audio runahead runahead_stats inheritance generic_settings restart hotkeys confirmations idle_menu timing stats contentless rom_extension all_options dual_screen frame_time multi_disc duplicate_presents)
+  set(runner_cases async_audio runahead runahead_stats inheritance generic_settings restart hotkeys confirmations idle_menu timing stats contentless rom_extension all_options dual_screen frame_time multi_disc duplicate_presents)
+  if(UNIX)
+    list(APPEND runner_cases shutdown_signals)
+  endif()
+  foreach(CASE IN LISTS runner_cases)
     add_test(NAME runner_${CASE} COMMAND runner_integration_test "$<TARGET_FILE:cabinet_test_core>" "${CASE}")
     set_tests_properties(runner_${CASE} PROPERTIES
       ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_VIDEO_DRIVER=dummy;SDL_AUDIODRIVER=dummy" TIMEOUT 45)

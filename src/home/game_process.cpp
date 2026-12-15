@@ -228,23 +228,13 @@ void GameProcess::launch(const std::string& executable, const Game& game, const 
         pointers.push_back(arg.c_str());
     }
     pointers.push_back(nullptr);
-    auto* environment = SDL_CreateEnvironment(true);
-    if (!environment || !SDL_SetEnvironmentVariable(environment, "CABINET_HOME_CONTROL", "1", true))
-    {
-        const std::string error = SDL_GetError();
-        SDL_DestroyEnvironment(environment);
-        throw std::runtime_error(error);
-    }
     auto props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, pointers.data());
-    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, environment);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
     logger.write(HomeLogLevel::Info, "Launching cabinet-runner: " + shell_command(args));
     process = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
-    SDL_DestroyEnvironment(environment);
     if (!process)
     {
         throw std::runtime_error(SDL_GetError());
@@ -258,13 +248,9 @@ void GameProcess::stop()
     {
         return;
     }
-    if (process)
+    if (process && !SDL_KillProcess(process, false))
     {
-        auto* input = SDL_GetProcessInput(process);
-        if (!input || SDL_WriteIO(input, "q", 1) != 1)
-        {
-            logger.write(HomeLogLevel::Warn, "Could not send stop to cabinet-runner: " + std::string(SDL_GetError()));
-        }
+        logger.write(HomeLogLevel::Warn, "Could not send stop to cabinet-runner: " + std::string(SDL_GetError()));
     }
     stop_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
 }
