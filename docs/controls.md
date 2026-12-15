@@ -29,6 +29,7 @@ SDL-recognized gamepads work immediately; the first available pad controls playe
 | Game Gear / Master System | 1 south, 2 east, Start/Pause Start |
 | PSP / PlayStation / PlayStation 2 | Cross south, Circle east, Square west, Triangle north; L/R shoulders, sticks and PS1/PS2 L2/R2/L3/R3 |
 | PC Engine | I east, II south; III west, IV north, V/VI shoulders |
+| Xbox | A south, B east, X west, Y north; White/Black shoulders, both analog triggers, both sticks and stick clicks |
 
 Digital systems also bind the left stick to D-pad directions. Analog sticks preserve magnitude outside the deadzone, and triggers report pressure. For emulated controllers with analog input, stick and trigger deadzones are independently adjustable from 0% to 30%, defaulting to 5%. Bindings assume the cores' default control modes; changing a core's controller layout may require rebinding.
 

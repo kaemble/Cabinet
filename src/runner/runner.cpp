@@ -35,6 +35,11 @@
 #include <sstream>
 #include <iomanip>
 #include <mutex>
+#if defined(__linux__) && defined(__x86_64__)
+#include <cerrno>
+#include <system_error>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -1325,6 +1330,12 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     session.saves.verify_core_binary();
     retro_system_info info{};
     session.core.api.get_system_info(&info);
+#if defined(__linux__) && defined(__x86_64__)
+    if (info.library_name && std::string_view(info.library_name) == "hakuX-lr" && access("/dev/kvm", R_OK | W_OK) != 0)
+    {
+        throw std::system_error(errno, std::generic_category(), "hakuX-lr requires read/write access to /dev/kvm");
+    }
+#endif
     if (!contentless)
     {
         validate_rom_extension(rom_path, info.valid_extensions);

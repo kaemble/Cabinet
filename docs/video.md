@@ -51,7 +51,7 @@ Run `cmake --build build --parallel "$(nproc)"` to regenerate the effect catalog
 
 ## Hardware rendering
 
-Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. PPSSPP, Azahar, and other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. SwanStation follows the preferred API when its GPU Renderer is set to Auto. These flags do not select Home's renderer.
+Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. hakuX-lr requires Vulkan. PPSSPP, Azahar, and other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. SwanStation follows the preferred API when its GPU Renderer is set to Auto. These flags do not select Home's renderer.
 
 ArmadaOS builds prefer SDL's `vulkan` renderer for software cores, which supports Cabinet's shader effects. If unavailable, Cabinet falls back to SDL's normal renderer selection. `SDL_RENDER_DRIVER` overrides the preference. HDR and direct bottom-panel leases keep their existing renderer paths. The generic x86_64 and aarch64 builds keep their existing defaults.
 

@@ -247,6 +247,19 @@ int main() {
         options.register_variables(legacy,ui);
         require(ui.all_core_options.size() == 1 && ui.all_core_options[0].name == "Legacy option" &&
             ui.all_core_options[0].values.size() == 2, "Legacy options not exposed");
+        {
+            Frontend xbox_ui;
+            CoreOptions xbox_options;
+            retro_variable xbox[]{{"hakux_network", "Network; enabled|disabled"},
+                                  {"hakux_rumble", "Rumble; disabled|enabled"},
+                                  {"hakux_render_scale", "Render Scale; 2|1|3|4"},
+                                  {nullptr, nullptr}};
+            xbox_options.register_variables(xbox, xbox_ui);
+            require(xbox_options.values.at("hakux_network") == "disabled" &&
+                    xbox_options.values.at("hakux_rumble") == "enabled", "Xbox network or rumble defaults are incorrect");
+            require(xbox_options.resolution_key == "hakux_render_scale" && xbox_ui.resolution_needs_restart &&
+                    xbox_ui.resolution_index == 1, "Xbox render scale must appear in Video and apply on restart");
+        }
         for (const auto key_name : {"bsnes_run_ahead_frames", "swanstation_Main_RunaheadFrameCount"})
         {
             Frontend alias_ui;

@@ -134,6 +134,15 @@ int main(int argc, char** argv) {
                         "Unsupported game format advertised for the default core");
             }
             require(identify_systems("disc.iso").size() > 1, "Ambiguous extensions must offer manual assignment");
+            const auto xbox = system_index("xbox");
+            require(xbox >= 0 && bundled_core(systems()[xbox]).filename() == "hakux-lr_libretro.so" &&
+                    !systems()[xbox].memory_content, "Xbox must default to the path-based hakuX-lr core");
+            for (const auto* path : {"game.ISO", "game.chd"})
+            {
+                const auto candidates = identify_systems(path);
+                require(std::find(candidates.begin(), candidates.end(), xbox) != candidates.end() &&
+                        infer_system(path, "hakux-lr_libretro.so") == "xbox", "Xbox disc format detection failed");
+            }
             require(identify_systems("unknown.xyz").empty(), "Unknown formats must not be silently assigned");
         }
         { Library reopened(dir / "library.sqlite3");

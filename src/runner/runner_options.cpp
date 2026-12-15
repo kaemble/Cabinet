@@ -29,7 +29,7 @@ bool RunnerOptions::prefers_vulkan(std::string_view core_name) const
     // select the same default as Home's bundled cores.
     return hdr || core_name == "dolphin-emu" || core_name == "Dolphin" || core_name == "dolphin" ||
            core_name == "Flycast" || core_name == "SwanStation" || core_name == "Mupen64Plus-Next" ||
-           core_name == "PCEE2" || core_name == "ARMSX2";
+           core_name == "PCEE2" || core_name == "ARMSX2" || core_name == "hakuX-lr";
 }
 
 RunnerOptions parse_runner_options(int argc, char** argv)

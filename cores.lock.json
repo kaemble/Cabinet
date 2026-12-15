@@ -977,6 +977,170 @@
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5"
       }
     },
+    "hakux-lr": {
+      "repository": "https://github.com/portare-ch/hakuX-lr.git",
+      "commit": "fab4aacd7533f6c3d284305dde1e20946465287e",
+      "source": "https://codeload.github.com/portare-ch/hakuX-lr/tar.gz/fab4aacd7533f6c3d284305dde1e20946465287e",
+      "sha256": "8a34f896530d421cb15844442cb7feb94a566e58f8e4626b0885115bf1e108de",
+      "source_directory": "hakuX-lr-fab4aacd7533f6c3d284305dde1e20946465287e",
+      "version": "git-fab4aacd7533",
+      "license": "GPL-3.0-or-later",
+      "license_files": [
+        "COPYING",
+        "LICENSE",
+        "licenses",
+        "native/dash/fonts/LICENSE_roboto_mono"
+      ],
+      "build_directory": "native",
+      "target": "hakux_libretro",
+      "artifact": "hakux-lr_libretro.so",
+      "cmake": {
+        "HAKUX_BUILD_LIBRETRO": "ON",
+        "HAKUX_BUILD_TESTS": "OFF",
+        "HAKUX_DSP_JIT": "OFF",
+        "HAKUX_LTO": "OFF",
+        "HAKUX_VERSION": "git-fab4aacd7533",
+        "NC_DEPS": "{source}/deps",
+        "HAKUX_FEX_DIR": "{source}/deps/fex"
+      },
+      "architectures": {
+        "x86_64": {
+          "HAKUX_CPU": "kvm"
+        },
+        "aarch64": {
+          "HAKUX_CPU": "fex",
+          "CMAKE_C_COMPILER": "clang",
+          "CMAKE_CXX_COMPILER": "clang++",
+          "CMAKE_C_COMPILER_TARGET": "aarch64-linux-gnu",
+          "CMAKE_CXX_COMPILER_TARGET": "aarch64-linux-gnu",
+          "CMAKE_ASM_COMPILER": "clang",
+          "CMAKE_ASM_COMPILER_TARGET": "aarch64-linux-gnu",
+          "OVERRIDE_HASH": "b9c406c38f60b1554a5416a51dc4777d342bfdf9"
+        }
+      },
+      "submodules": [
+        {
+          "repository": "https://github.com/portare-ch/FEX.git",
+          "commit": "b9c406c38f60b1554a5416a51dc4777d342bfdf9",
+          "source": "https://codeload.github.com/portare-ch/FEX/tar.gz/b9c406c38f60b1554a5416a51dc4777d342bfdf9",
+          "sha256": "70ae03cff12e7e799a7f48647fbb5df033d04885cfe47aee7fe713d010013f5c",
+          "source_directory": "FEX-b9c406c38f60b1554a5416a51dc4777d342bfdf9",
+          "path": "deps/fex"
+        },
+        {
+          "repository": "https://github.com/zeux/volk.git",
+          "commit": "0b17a763ba5643e32da1b2152f8140461b3b7345",
+          "source": "https://codeload.github.com/zeux/volk/tar.gz/0b17a763ba5643e32da1b2152f8140461b3b7345",
+          "sha256": "4befdf3b194bf39ad325391611e29da51bb0dfbe7fda028d3dfa1d837d48c2fb",
+          "source_directory": "volk-0b17a763ba5643e32da1b2152f8140461b3b7345",
+          "path": "deps/volk"
+        },
+        {
+          "repository": "https://github.com/KhronosGroup/glslang.git",
+          "commit": "b5782e52ee2f7b3e40bb9c80d15b47016e008bc9",
+          "source": "https://codeload.github.com/KhronosGroup/glslang/tar.gz/b5782e52ee2f7b3e40bb9c80d15b47016e008bc9",
+          "sha256": "6c242598c332050bf3a3619d299594ca2909426935f2c86c69c7356b049347c7",
+          "source_directory": "glslang-b5782e52ee2f7b3e40bb9c80d15b47016e008bc9",
+          "path": "deps/glslang"
+        },
+        {
+          "repository": "https://github.com/KhronosGroup/SPIRV-Reflect.git",
+          "commit": "ef913b3ab3da1becca3cf46b15a10667c67bebe5",
+          "source": "https://codeload.github.com/KhronosGroup/SPIRV-Reflect/tar.gz/ef913b3ab3da1becca3cf46b15a10667c67bebe5",
+          "sha256": "52c14f67570c2e0bfda01a70b8cddd91441cfd5dabae88305e29f196ed1cca7d",
+          "source_directory": "SPIRV-Reflect-ef913b3ab3da1becca3cf46b15a10667c67bebe5",
+          "path": "deps/spirv_reflect"
+        },
+        {
+          "repository": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git",
+          "commit": "1d8f600fd424278486eade7ed3e877c99f0846b1",
+          "source": "https://codeload.github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/tar.gz/1d8f600fd424278486eade7ed3e877c99f0846b1",
+          "sha256": "04b278f5a185ef75a7ea988e0e76ddd0b2f2186bf56dd90625159972a47dcb3b",
+          "source_directory": "VulkanMemoryAllocator-1d8f600fd424278486eade7ed3e877c99f0846b1",
+          "path": "deps/vma"
+        },
+        {
+          "repository": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+          "commit": "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2",
+          "source": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/a4f8ada9f4f97c45b8c89c57997be9cebaae65d2",
+          "sha256": "0b0f6517f579181a8d9319adeab6aceb51d2b9497c35c436b95af0dae109a7f1",
+          "source_directory": "Vulkan-Headers-a4f8ada9f4f97c45b8c89c57997be9cebaae65d2",
+          "path": "deps/Vulkan-Headers"
+        },
+        {
+          "repository": "https://github.com/abaire/nv2a_vsh_cpu.git",
+          "commit": "561fe80da57a881f89000256b459440c0178a7ce",
+          "source": "https://codeload.github.com/abaire/nv2a_vsh_cpu/tar.gz/561fe80da57a881f89000256b459440c0178a7ce",
+          "sha256": "a55691a57606047504f79067ba144c7ec3ce847c960c6792a6cf30aa4421e72d",
+          "source_directory": "nv2a_vsh_cpu-561fe80da57a881f89000256b459440c0178a7ce",
+          "path": "deps/root/subprojects/nv2a_vsh_cpu"
+        },
+        {
+          "repository": "https://github.com/rtissera/libchdr.git",
+          "commit": "47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+          "source": "https://codeload.github.com/rtissera/libchdr/tar.gz/47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+          "sha256": "ee1131e748a2c7d7559b7054540ebe49637433901f92071560df52e369f7c7af",
+          "source_directory": "libchdr-47d794151b2b64f6aba60304e6480f4f5a2bc24b",
+          "path": "deps/libchdr"
+        },
+        {
+          "repository": "https://gitlab.freedesktop.org/slirp/libslirp.git",
+          "commit": "26be815b86e8d49add8c9a8b320239b9594ff03d",
+          "source": "https://codeload.github.com/utmapp/libslirp/tar.gz/26be815b86e8d49add8c9a8b320239b9594ff03d",
+          "sha256": "abd190c8213f259ab9fc1a411b8dd87c54b7aeba329d3f87f4f4aa82d921bbc9",
+          "source_directory": "libslirp-26be815b86e8d49add8c9a8b320239b9594ff03d",
+          "path": "deps/libslirp"
+        },
+        {
+          "repository": "https://github.com/fmtlib/fmt.git",
+          "commit": "c07e2aa4b130b4fd359a1c6455a5201b17af01fa",
+          "source": "https://codeload.github.com/fmtlib/fmt/tar.gz/c07e2aa4b130b4fd359a1c6455a5201b17af01fa",
+          "sha256": "e0099a9035521b29523915fae2e5f1b38229df896191e4a046f7b0d55a45c7d2",
+          "source_directory": "fmt-c07e2aa4b130b4fd359a1c6455a5201b17af01fa",
+          "path": "deps/fex/External/fmt"
+        },
+        {
+          "repository": "https://github.com/ericniebler/range-v3.git",
+          "commit": "ca1388fb9da8e69314dda222dc7b139ca84e092f",
+          "source": "https://codeload.github.com/ericniebler/range-v3/tar.gz/ca1388fb9da8e69314dda222dc7b139ca84e092f",
+          "sha256": "57a6fca5d60a85b84e8efecc62f0ca064e6b1f89b97b513284fe7f5bd43d49eb",
+          "source_directory": "range-v3-ca1388fb9da8e69314dda222dc7b139ca84e092f",
+          "path": "deps/fex/External/range-v3"
+        },
+        {
+          "repository": "https://github.com/FEX-Emu/rpmalloc.git",
+          "commit": "ed227446afce6ff505b312bae1e10a3daaeeea39",
+          "source": "https://codeload.github.com/FEX-Emu/rpmalloc/tar.gz/ed227446afce6ff505b312bae1e10a3daaeeea39",
+          "sha256": "f14761cc0c8976aed669475087021661f269699ef8297885b665eed4b764b087",
+          "source_directory": "rpmalloc-ed227446afce6ff505b312bae1e10a3daaeeea39",
+          "path": "deps/fex/External/rpmalloc"
+        },
+        {
+          "repository": "https://github.com/martinus/unordered_dense.git",
+          "commit": "3234af2c03549bc85656bfd3a86993bf1cd8aef1",
+          "source": "https://codeload.github.com/martinus/unordered_dense/tar.gz/3234af2c03549bc85656bfd3a86993bf1cd8aef1",
+          "sha256": "aa68d77ef88475db710bf647017f5ccb13ceec6f55f3defa37e995b043eb990b",
+          "source_directory": "unordered_dense-3234af2c03549bc85656bfd3a86993bf1cd8aef1",
+          "path": "deps/fex/External/unordered_dense"
+        },
+        {
+          "repository": "https://github.com/Cyan4973/xxHash.git",
+          "commit": "e626a72bc2321cd320e953a0ccf1584cad60f363",
+          "source": "https://codeload.github.com/Cyan4973/xxHash/tar.gz/e626a72bc2321cd320e953a0ccf1584cad60f363",
+          "sha256": "34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162",
+          "source_directory": "xxHash-e626a72bc2321cd320e953a0ccf1584cad60f363",
+          "path": "deps/fex/External/xxhash"
+        },
+        {
+          "repository": "https://github.com/Sonicadvance1/cpp-optparse.git",
+          "commit": "9f94388a339fcbb0bc95c17768eb786c85988f6e",
+          "source": "https://codeload.github.com/Sonicadvance1/cpp-optparse/tar.gz/9f94388a339fcbb0bc95c17768eb786c85988f6e",
+          "sha256": "68e6b500890270517d226abbc3610135de1600ddde29f44c9b68cca5e2a17f60",
+          "source_directory": "cpp-optparse-9f94388a339fcbb0bc95c17768eb786c85988f6e",
+          "path": "deps/fex/Source/Common/cpp-optparse"
+        }
+      ]
+    },
     "azahar": {
       "repository": "https://github.com/azahar-emu/azahar.git",
       "version": "2127.1",

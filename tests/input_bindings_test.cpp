@@ -44,6 +44,28 @@ int main(int argc,char** argv) {
             require(left.buttons[wii.rows()[row(wii, "A")].target] && right.buttons[wii.rows()[row(wii, "B")].target],
                 "Wii controller defaults lost mouse A/B bindings");
         }
+        {
+            InputBindings xbox;
+            xbox.configure("xbox", {});
+            axis(SDL_GAMEPAD_AXIS_LEFTX, 24000);
+            axis(SDL_GAMEPAD_AXIS_RIGHTY, -24000);
+            axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 16000);
+            button(SDL_GAMEPAD_BUTTON_SOUTH, true);
+            button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+            button(SDL_GAMEPAD_BUTTON_RIGHT_STICK, true);
+            const auto state = xbox.sample(pad, keys.data());
+            require(state.axes[0] > 0 && state.axes[3] < 0 && !state.buttons[RETRO_DEVICE_ID_JOYPAD_RIGHT],
+                    "Xbox analog sticks must be independent of the D-pad");
+            require(state.buttons[RETRO_DEVICE_ID_JOYPAD_B] && state.buttons[RETRO_DEVICE_ID_JOYPAD_L] &&
+                    state.buttons[RETRO_DEVICE_ID_JOYPAD_R3] && state.pressure[RETRO_DEVICE_ID_JOYPAD_R2] > 0,
+                    "Xbox face, White, thumb or analog trigger mapping is missing");
+            axis(SDL_GAMEPAD_AXIS_LEFTX, 0);
+            axis(SDL_GAMEPAD_AXIS_RIGHTY, 0);
+            axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0);
+            button(SDL_GAMEPAD_BUTTON_SOUTH, false);
+            button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+            button(SDL_GAMEPAD_BUTTON_RIGHT_STICK, false);
+        }
         InputBindings input; input.configure("n64",dir);
         {
             InputBindings hotkeys; hotkeys.configure_hotkeys("n64", dir);

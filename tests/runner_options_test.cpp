@@ -28,7 +28,7 @@ int main() {
         const auto automatic_api = parse({"--rom", "game.iso", "--core", "renamed.so"});
         const auto opengl_api = parse({"--rom", "game.iso", "--core", "core.so", "--opengl"});
         for (const auto core : {"dolphin-emu", "Dolphin", "dolphin", "Flycast", "SwanStation", "Mupen64Plus-Next",
-                                "PCEE2", "ARMSX2"})
+                                "PCEE2", "ARMSX2", "hakuX-lr"})
         {
             require(automatic_api.prefers_vulkan(core), "Hardware core did not default to Vulkan");
             require(!opengl_api.prefers_vulkan(core), "OpenGL override ignored");

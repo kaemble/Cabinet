@@ -57,6 +57,7 @@ const std::vector<SystemInfo>& systems()
              "dolphin",
              "Dolphin",
              {"iso", "rvz", "wbfs", "wad", "ciso", "gcz", "wia", "elf", "dol", "m3u"}, false, false},
+            {"xbox", "Microsoft Xbox", "Xbox", "hakux-lr", "hakuX-lr", {"iso", "chd"}},
             {"gg", "Game Gear", "GG", "picodrive", "PicoDrive", {"gg"}, true, false},
             {"nes", "Nintendo Entertainment System", "NES", "fceumm", "FCEUmm", {"nes", "fds", "unf", "unif"}, true},
             {"n64",
