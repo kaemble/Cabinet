@@ -28,6 +28,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1274,6 +1275,27 @@ static void run_core_frame(Session& session, bool core_has_run)
     }
 }
 
+static void validate_rom_extension(const fs::path& rom, const char* valid_extensions)
+{
+    if (!valid_extensions || !*valid_extensions)
+    {
+        return;
+    }
+    auto extension = rom.extension().string();
+    extension.erase(0, 1);
+    for (const auto token : std::string_view(valid_extensions) | std::views::split('|'))
+    {
+        const std::string_view supported(token.begin(), token.end());
+        if (!supported.empty() && extension.size() == supported.size() &&
+            SDL_strncasecmp(extension.c_str(), supported.data(), supported.size()) == 0)
+        {
+            return;
+        }
+    }
+    throw std::runtime_error("Unsupported ROM extension for the selected core: " + rom.string() +
+                             " (supported extensions: " + valid_extensions + ")");
+}
+
 template<bool timed>
 static int run_game_session(const RunnerOptions& inherited, const RunnerOptions& base,
                             std::optional<RunnerOptions>& restart)
@@ -1328,6 +1350,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     session.saves.verify_core_binary();
     retro_system_info info{};
     session.core.api.get_system_info(&info);
+    if (!contentless)
+    {
+        validate_rom_extension(rom_path, info.valid_extensions);
+    }
     session.force_runahead = options.force_runahead;
     session.frontend.runahead_available = options.force_runahead || deterministic_core(core_path);
     if (!contentless && !info.need_fullpath)

@@ -97,6 +97,33 @@ static void run(const RunnerOptions& opts, const std::function<void()>& script) 
     if (runner_error) std::rethrow_exception(runner_error);
     require(result == 0, "Runner exited with an error");
 }
+static void rom_extension(const fs::path& root, const std::string& core)
+{
+    auto launch = options(root, core, {"--no-audio", "--frames", "1"});
+    const auto boots = core_read().boots;
+    for (const auto filename : {"CMakeLists.txt", "game.bi", "game"})
+    {
+        launch.rom = (root / filename).string();
+        fs::copy_file(root / "game.bin", launch.rom);
+        std::string error;
+        try
+        {
+            run_game(launch);
+        }
+        catch (const std::runtime_error& failure)
+        {
+            error = failure.what();
+        }
+        require(error.starts_with("Unsupported ROM extension") && error.find("supported extensions: bin|") != std::string::npos,
+                "Runner did not explain why the ROM filename was rejected");
+        require(core_read().boots == boots, "Runner initialized the core for a rejected ROM filename");
+    }
+    launch.rom = (root / "game.SFC").string();
+    fs::copy_file(root / "game.bin", launch.rom);
+    require(run_game(launch) == 0 && core_read().boots == boots + 1,
+            "Runner rejected an uppercase advertised ROM extension");
+    SDL_Quit();
+}
 static void runahead_settings(const fs::path& root, const std::string& core)
 {
     const auto supported = root / "gambatte_libretro.so";
@@ -969,6 +996,7 @@ int main(int argc, char** argv) {
         else if (test == "runahead") runahead_settings(directory.path, argv[1]);
         else if (test == "all_options") all_core_options(directory.path, argv[1]);
         else if (test == "contentless") contentless_core(directory.path, argv[1]);
+        else if (test == "rom_extension") rom_extension(directory.path, argv[1]);
         else if (test == "inheritance") inheritance(directory.path, argv[1]);
         else if (test == "generic_settings") generic_settings(directory.path, argv[1]);
         else if (test == "idle_menu") idle_menu(directory.path, argv[1]);

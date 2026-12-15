@@ -150,7 +150,7 @@ void retro_init() {
 void retro_deinit() {}
 void retro_get_system_info(retro_system_info* info)
 {
-    *info = {"Cabinet test core", "1", "bin", need_fullpath, false};
+    *info = {"Cabinet test core", "1", "bin|gbc|sfc|zip|iso|m3u", need_fullpath, false};
 }
 void retro_get_system_av_info(retro_system_av_info* info) {
     const auto fps = std::strcmp(option("cabinet_test_slow_video"), "enabled") == 0 ? 5.0 : 60.0;
