@@ -1,4 +1,5 @@
 #include "../src/runner/runner.cpp"
+#include <cerrno>
 #include <cstring>
 #include <array>
 #include "test_support.h"
@@ -9,6 +10,19 @@ static void require(bool ok, const char* message) { if (!ok) throw std::runtime_
 static uint64_t value = 0;
 static int reject_loads = 0;
 static bool reject_save = false;
+static int renameat2_error = 0;
+
+extern "C" int __real_renameat2(int old_dir, const char* old_path, int new_dir, const char* new_path, unsigned flags);
+extern "C" int __wrap_renameat2(int old_dir, const char* old_path, int new_dir, const char* new_path, unsigned flags)
+{
+    if (renameat2_error)
+    {
+        errno = renameat2_error;
+        return -1;
+    }
+    return __real_renameat2(old_dir, old_path, new_dir, new_path, flags);
+}
+
 static size_t state_size() { return sizeof(value); }
 static bool serialize(void* data, size_t size) {
     if (reject_save || size != sizeof(value)) return false;
@@ -207,6 +221,40 @@ int main() {
             require(read_content(ram_file)[0] == 5 && read_content(ram_file.string() + ".bak")[0] == 4 &&
                 read_content(rtc_file)[0] == 5 && read_content(rtc_file.string() + ".bak")[0] == 4,
                 "Final battery save did not follow the queued RAM and RTC snapshots");
+
+            const auto rejected_ram = ram_file.string() + ".rejected";
+            const auto first_numbered_rejection = rejected_ram + ".1";
+            const auto initialized_ram = ram;
+            std::ofstream(ram_file, std::ios::binary) << "oversized save";
+            rtc.fill(0);
+            saves.battery(core, true);
+            require(saves.battery_ready && !fs::exists(ram_file) && ram == initialized_ram && rtc[0] == 5,
+                    "Rejected SRAM blocked startup, changed initialized RAM, or prevented RTC loading");
+            const auto rejected_bytes = read_content(rejected_ram);
+            require(std::string(rejected_bytes.begin(), rejected_bytes.end()) == "oversized save",
+                    "Rejected SRAM did not retain its original contents");
+            saves.battery(core, false);
+            require(fs::file_size(ram_file) == ram.size() && read_content(ram_file.string() + ".bak")[0] == 4,
+                    "Recovery did not write fresh SRAM or preserve the previous backup");
+
+            std::ofstream(ram_file, std::ios::binary).close();
+            renameat2_error = EINVAL;
+            saves.battery(core, true);
+            require(!fs::exists(ram_file) && fs::file_size(first_numbered_rejection) == 0 &&
+                        read_content(rejected_ram) == rejected_bytes,
+                    "Fallback failed to stash empty SRAM alongside the earlier rejected save");
+
+            std::ofstream(ram_file, std::ios::binary) << "oversized save";
+            renameat2_error = EOPNOTSUPP;
+            saves.battery(core, true);
+            require(!fs::exists(ram_file) && read_content(rejected_ram + ".2") == rejected_bytes &&
+                        fs::file_size(first_numbered_rejection) == 0 && read_content(rejected_ram) == rejected_bytes,
+                    "Fallback lost an oversized SRAM or an earlier rejection");
+            renameat2_error = 0;
+
+            std::ofstream(rtc_file, std::ios::binary) << "x";
+            rejects([&] { saves.battery(core, true); }, "Battery save size differs from core memory");
+            require(fs::file_size(rtc_file) == 1, "Rejected RTC was modified");
 
             saves.metadata = {{"core_hash", "build-a"}};
             saves.playtime.seconds = 1; saves.write_playtime();

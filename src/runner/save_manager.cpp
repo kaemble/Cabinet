@@ -3,11 +3,17 @@
 #include <cstddef>
 #include <array>
 #include <cassert>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <fcntl.h>
 #include <fstream>
 #include <algorithm>
+#include <iostream>
+#include <system_error>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -146,6 +152,63 @@ void SaveManager::write_battery(BatterySnapshot snapshot)
     }
 }
 
+static int rename_to_reserved_path(const fs::path& source, const std::string& destination)
+{
+    // Reserve the name before using ordinary rename so another launch cannot claim it.
+    const int reservation = open(destination.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (reservation < 0)
+    {
+        return errno;
+    }
+    const int error = std::rename(source.c_str(), destination.c_str()) == 0 ? 0 : errno;
+    if (error)
+    {
+        // NFS may report a failed rename after the server moved the file.
+        struct stat reserved{}, current{};
+        if (fstat(reservation, &reserved) == 0 && lstat(destination.c_str(), &current) == 0 &&
+            reserved.st_dev == current.st_dev && reserved.st_ino == current.st_ino)
+        {
+            unlink(destination.c_str());
+        }
+    }
+    close(reservation);
+    return error;
+}
+
+static void stash_rejected_sram(const fs::path& path)
+{
+    const auto base = path.string() + ".rejected";
+    bool reserve_destination = false;
+    for (std::size_t index = 0;; ++index)
+    {
+        const auto destination = index ? base + "." + std::to_string(index) : base;
+        int error = 0;
+        if (!reserve_destination &&
+            renameat2(AT_FDCWD, path.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) != 0)
+        {
+            error = errno;
+            reserve_destination = (error == EINVAL || error == EOPNOTSUPP || error == ENOSYS);
+        }
+        if (reserve_destination)
+        {
+            error = rename_to_reserved_path(path, destination);
+        }
+        if (!error)
+        {
+            std::cerr << "Cabinet: Moved incompatible battery save to " << destination << '\n';
+            return;
+        }
+        if (error == ENOENT)
+        {
+            return;
+        }
+        if (error != EEXIST)
+        {
+            throw std::system_error(error, std::generic_category(), "Cannot stash incompatible battery save: " + path.string());
+        }
+    }
+}
+
 void SaveManager::battery(const SaveCore& core, bool load)
 {
     finish_autosave();
@@ -161,16 +224,31 @@ void SaveManager::battery(const SaveCore& core, bool load)
     for (auto region : {RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_RTC})
     {
         const auto [path, memory] = battery_region(core, region);
-        if (memory.empty() || !fs::exists(path))
+        if (memory.empty())
         {
             continue;
         }
-        const auto saved_size = fs::file_size(path);
+        std::error_code error;
+        const auto saved_size = fs::file_size(path, error);
+        if (error == std::errc::no_such_file_or_directory)
+        {
+            continue;
+        }
+        if (error)
+        {
+            throw fs::filesystem_error("Cannot get battery save size", path, error);
+        }
         // Preserve the core's erased-memory value beyond the loaded SRAM.
         if (!saved_size || saved_size > memory.size() ||
             (region == RETRO_MEMORY_RTC && saved_size != memory.size()))
         {
-            throw std::runtime_error("Battery save size differs from core memory: " + path.string());
+            if (region == RETRO_MEMORY_RTC)
+            {
+                throw std::runtime_error("Battery save size differs from core memory: " + path.string());
+            }
+            stash_rejected_sram(path);
+            saved_memory.erase(path);
+            continue;
         }
         std::vector<char> bytes(static_cast<std::size_t>(saved_size));
         std::ifstream input(path, std::ios::binary);

@@ -39,7 +39,7 @@ Plain-text manifests record game identity, title, content basename, system, and 
 
 ## Persistence and recovery
 
-Battery RAM and RTC load at startup and save on change every ten seconds and on exit. The runner copies live battery memory on the core thread and writes periodic snapshots in the background. Writes use temporary files followed by rename. Incompatible save sizes cause a launch error. Loading a state also changes the battery memory saved afterward.
+Battery RAM and RTC load at startup and save on change every ten seconds and on exit. The runner copies live battery memory on the core thread and writes periodic snapshots in the background. Writes use temporary files followed by rename. The runner moves empty or oversized `.srm` files aside in the same save folder with a `.rejected` suffix and starts with the core's initial save RAM. If the name is taken, it adds a number. Incompatible `.rtc` sizes cause a launch error. Loading a state also changes the battery memory saved afterward.
 
 Cabinet retains one previous complete version with a `.bak` suffix, including state metadata. Load a backup state with `--load-state FILE`; to restore battery/RTC data, close the runner and copy the backup over the live file. Files written directly by cores are managed by those cores.
 
