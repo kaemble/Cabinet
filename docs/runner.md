@@ -38,6 +38,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--state-file FILE` | Use an exact save/load slot; mutually exclusive with `--state-dir`. |
 | `--load-state FILE` | Load a state on startup without changing the save destination. |
 | `--paused` | Start in the menu after the first video frame or startup state load. |
+| `--skip-exit-confirmation` | Handle SIGINT (Ctrl+C) like SIGTERM and shut down without a confirmation prompt. |
 | `--multi-disc` | Show **Select Disc** in the in-game menu when the core provides disk control and reports multiple discs. |
 | `--core-option KEY=VALUE` | Set a core option before initialization; repeat for multiple options. |
 | `--no-audio`, `--volume 0..100` | Disable audio or set volume. |

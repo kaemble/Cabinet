@@ -70,6 +70,10 @@ int main(int argc, char** argv)
             print_runner_help(std::cout);
             return 0;
         }
+        if (options.skip_exit_confirmation && std::signal(SIGINT, request_termination) == SIG_ERR)
+        {
+            throw std::runtime_error("Could not install SIGINT handler");
+        }
         if (!options.allow_network)
         {
             restrict_runner_network();

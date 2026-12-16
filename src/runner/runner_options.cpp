@@ -64,6 +64,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             result.allow_network = true;
             continue;
         }
+        if (arg == "--skip-exit-confirmation")
+        {
+            result.skip_exit_confirmation = true;
+            continue;
+        }
         if (arg == "--paused")
         {
             result.paused = true;
@@ -450,6 +455,8 @@ Window, video, audio, and input:
   --show-menu-hint       Show a startup OSD hint if Start + Select/View is selected.
   --paused               Start in the menu after the first video frame (or after
                          loading --load-state).
+  --skip-exit-confirmation
+                         Handle SIGINT like SIGTERM and shut down without prompting.
 
 Diagnostics:
   --frames COUNT         Exit after 1..10000000 display-loop iterations. Paused
