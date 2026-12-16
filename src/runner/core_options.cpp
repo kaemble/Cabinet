@@ -208,6 +208,10 @@ void CoreOptions::register_definitions(std::vector<Definition> definitions, Fron
         {
             default_value = "enabled";
         }
+        if (key == "hakux_render_scale")
+        {
+            default_value = "1";
+        }
 #if defined(__aarch64__)
         if (key == "dolphin_main_cpu_thread")
         {
