@@ -6,11 +6,11 @@ On x86-64 and ARM64 Linux, the runner installs a seccomp filter before starting 
 
 If a core requires network sockets to initialize, launch it with `cabinet-runner --allow-network --core PATH [--rom PATH]` to skip the filter for that run.
 
-The runner also requires Landlock ABI 3 or newer on Linux. It allows reads under normal OS permissions and confines file writes, truncation, creation, removal, and renames to `~/.local/share/cabinet/`, `~/.config/cabinet/`, and `/dev/`. A custom `--data-dir` replaces the two Cabinet roots with that profile, which includes its config directory. Writes under `/dev/`, including to device nodes and shared memory in `/dev/shm/`, still require normal OS permissions. ZIP core probes run with both filters and no writable directories.
+The runner's filesystem sandbox requires Landlock ABI 3 or newer on Linux. It allows reads under normal OS permissions and confines file writes, truncation, creation, removal, and renames to `~/.local/share/cabinet/`, `~/.config/cabinet/`, and `/dev/`. A custom `--data-dir` replaces the two Cabinet roots with that profile, which includes its config directory. Writes under `/dev/`, including to device nodes and shared memory in `/dev/shm/`, still require normal OS permissions. ZIP core probes always apply the network filter and default to a Landlock sandbox with no writable directories.
 
 Use `--allow-filesystem` to skip Landlock sandboxing. External save, state, and screenshot destinations may require this override. Startup fails if an enabled sandbox cannot be installed. Previously opened writable files and metadata operations such as chmod are outside this Landlock policy.
 
-Set `CABINET_ALLOW_FILESYSTEM=1` or `CABINET_ALLOW_NETWORK=1` in Home's environment to pass the corresponding flag to runner launches.
+Set `CABINET_ALLOW_FILESYSTEM=1` or `CABINET_ALLOW_NETWORK=1` in Home's environment to pass the corresponding flag to runner launches. The core probe also reads `CABINET_ALLOW_FILESYSTEM=1` from its environment and skips Landlock when set.
 
 ## Launch content
 
