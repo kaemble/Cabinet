@@ -15,10 +15,10 @@ find_program(CABINET_GLSLANG_VALIDATOR NAMES glslangValidator REQUIRED NO_CMAKE_
 
 # Convert assets only when their inputs change, rather than on every configure.
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(CABINET_FONT_FILES)
-foreach(FONT_FACE IN ITEMS Regular Condensed)
-  list(APPEND CABINET_FONT_FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegibleNext-${FONT_FACE}.ttf")
-endforeach()
+set(CABINET_FONT_FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegibleNext/AtkinsonHyperlegibleNext-Regular.ttf"
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Onest/Onest-Regular.ttf"
+  "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/WenQuanYiMicroHei/wqy-microhei.ttf")
 file(GLOB CABINET_ICON_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/*.png")
 foreach(ASSET_KIND IN ITEMS FONT ICON)
   string(TOLOWER "${ASSET_KIND}" ASSET_NAME)
@@ -45,7 +45,12 @@ add_library(cabinet_systems STATIC src/common/system_catalog.cpp)
 target_compile_features(cabinet_systems PUBLIC cxx_std_20)
 target_include_directories(cabinet_systems PUBLIC src/common)
 target_link_libraries(cabinet_systems PRIVATE SDL3::SDL3-static)
-install(FILES assets/fonts/OFL.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/fonts)
+install(FILES assets/fonts/AtkinsonHyperlegibleNext/OFL.txt
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/fonts/AtkinsonHyperlegibleNext)
+install(FILES assets/fonts/Onest/OFL.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/fonts/Onest)
+install(FILES assets/fonts/WenQuanYiMicroHei/LICENSE_Apache2.txt assets/fonts/WenQuanYiMicroHei/LICENSE_GPLv3.txt
+  assets/fonts/WenQuanYiMicroHei/AUTHORS.txt assets/fonts/WenQuanYiMicroHei/README.txt
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/fonts/WenQuanYiMicroHei)
 install(FILES third_party/SDL-LICENSE.txt third_party/film-noise-LICENSE.txt third_party/CAS-LICENSE.txt
   third_party/CRT-Geom-LICENSE.txt third_party/SMAA-LICENSE.txt
   DESTINATION ${CMAKE_INSTALL_DATADIR}/cabinet/licenses)

@@ -27,7 +27,7 @@ The helper also accepts `--toolchain cmake/toolchains/linux-aarch64.cmake` and a
 
 ## Running and installation
 
-The build produces `cabinet` (Home) and `cabinet-runner` (game sessions), with embedded fonts and icons. Installation includes the [font license](../assets/fonts/OFL.txt), SDL license, and shader notices.
+The build produces `cabinet` (Home) and `cabinet-runner` (game sessions), with embedded fonts and icons. Installation includes the [font licenses](../assets/fonts/), SDL license, and shader notices.
 
 ```sh
 python3 tools/build_cores.py --arch x86_64 --jobs "$(nproc)"

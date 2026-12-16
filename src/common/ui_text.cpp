@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <string_view>
+#include <tuple>
 
 namespace
 {
@@ -70,31 +71,38 @@ struct NativePixels
 };
 }
 
-// Embedded by CMake so the fonts are available without external asset files.
-extern const unsigned char cabinet_regular_font_data[];
-extern const unsigned long cabinet_regular_font_size;
-extern const unsigned char cabinet_condensed_font_data[];
-extern const unsigned long cabinet_condensed_font_size;
+// CMake embeds the fonts into the executable.
+extern const unsigned char cabinet_atkinsonhyperlegiblenext_regular_font_data[];
+extern const unsigned long cabinet_atkinsonhyperlegiblenext_regular_font_size;
+extern const unsigned char cabinet_onest_regular_font_data[];
+extern const unsigned long cabinet_onest_regular_font_size;
+extern const unsigned char cabinet_wqy_microhei_font_data[];
+extern const unsigned long cabinet_wqy_microhei_font_size;
 
-TextRenderer::TextRenderer(SDL_Renderer* renderer, Font font) : renderer(renderer)
+TextRenderer::TextRenderer(SDL_Renderer* renderer, float width_scale) : renderer(renderer), width_scale(width_scale)
 {
     if (FT_Init_FreeType(&library))
     {
         throw std::runtime_error("Could not initialize font renderer");
     }
-    const auto* data = (font == Font::Condensed) ? cabinet_condensed_font_data : cabinet_regular_font_data;
-    const auto size = (font == Font::Condensed) ? cabinet_condensed_font_size : cabinet_regular_font_size;
-    if (FT_New_Memory_Face(library, data, static_cast<FT_Long>(size), 0, &face))
+    const std::array fonts{
+        std::pair{cabinet_atkinsonhyperlegiblenext_regular_font_data, cabinet_atkinsonhyperlegiblenext_regular_font_size},
+        std::pair{cabinet_onest_regular_font_data, cabinet_onest_regular_font_size},
+        std::pair{cabinet_wqy_microhei_font_data, cabinet_wqy_microhei_font_size}};
+    static_assert(std::tuple_size_v<decltype(fonts)> == std::tuple_size_v<decltype(faces)>);
+    for (std::size_t i = 0; i < faces.size(); ++i)
     {
-        FT_Done_FreeType(library);
-        library = nullptr;
-        throw std::runtime_error("Cabinet font could not be loaded");
+        const auto& [data, size] = fonts[i];
+        if (FT_New_Memory_Face(library, data, static_cast<FT_Long>(size), 0, &faces[i]))
+        {
+            FT_Done_FreeType(library);
+            throw std::runtime_error("Cabinet font could not be loaded");
+        }
     }
 }
 TextRenderer::~TextRenderer()
 {
     set_renderer(nullptr);
-    FT_Done_Face(face);
     FT_Done_FreeType(library);
 }
 void TextRenderer::set_renderer(SDL_Renderer* value)
@@ -121,8 +129,20 @@ TextRenderer::Glyph& TextRenderer::glyph(std::uint32_t code, int size)
     {
         return found->second;
     }
-    FT_Set_Pixel_Sizes(face, 0, size);
-    if (FT_Load_Char(face, code, FT_LOAD_RENDER))
+    FT_Face face = faces.front();
+    FT_UInt index = 0;
+    for (auto candidate : faces)
+    {
+        index = FT_Get_Char_Index(candidate, code);
+        if (index)
+        {
+            face = candidate;
+            break;
+        }
+    }
+    const FT_F26Dot6 height = static_cast<FT_F26Dot6>(size) * 64;
+    const FT_F26Dot6 width = std::lround(height * width_scale);
+    if (FT_Set_Char_Size(face, width, height, 72, 72) || FT_Load_Glyph(face, index, FT_LOAD_RENDER))
     {
         throw std::runtime_error("Could not render text glyph");
     }

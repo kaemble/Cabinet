@@ -52,6 +52,32 @@ int main() {
             compare(400, 400, 1, 115, 30, 21); // Letterboxed home at fractional scale.
             compare(0, 0, 1.5f, 15, 30, 21); // Runner's scaled overlay.
             compare(0, 0, 0.5f, 5, 10, 7); // Downscaling rasterizes at a smaller size too.
+
+            TextRenderer grid_titles(renderer, 0.9f);
+            auto capture_glyph = [&](const char* value)
+            {
+                clear();
+                grid_titles.draw(8, 8, value, 28, {255, 255, 255, 255});
+                const SDL_Rect region{0, 0, 48, 48};
+                Surface capture(SDL_RenderReadPixels(renderer, &region), SDL_DestroySurface);
+                require(capture != nullptr, SDL_GetError());
+                return capture;
+            };
+            const auto missing = capture_glyph("\U0010FFFF");
+            for (const auto* sample : {"Ж", "漢", "あ", "한", "ờ"})
+            {
+                const auto glyph = capture_glyph(sample);
+                bool differs = false;
+                for (int y = 0; y < missing->h; ++y)
+                {
+                    const auto* glyph_row = static_cast<const char*>(glyph->pixels) + y * glyph->pitch;
+                    const auto* missing_row = static_cast<const char*>(missing->pixels) + y * missing->pitch;
+                    differs |= std::memcmp(glyph_row, missing_row, missing->w * 4) != 0;
+                }
+                require(differs, "Fallback glyph must render differently from a missing glyph");
+            }
+            require(grid_titles.width("Café Ж漢あ한", 28) < text.width("Café Ж漢あ한", 28),
+                    "Mixed-script title measurement must use the condensed metrics");
         }
         SDL_DestroyRenderer(renderer); SDL_DestroyWindow(window); SDL_Quit();
         std::cout << "Native-resolution text rendering and UI state checks passed\n"; return 0;

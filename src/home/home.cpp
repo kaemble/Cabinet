@@ -4,6 +4,8 @@
 #include <charconv>
 #include <limits>
 
+static constexpr float grid_title_width_scale = 0.9f;
+
 static void trim_rom_cache(HomeLogger logger)
 {
     const char* home = SDL_getenv("HOME");
@@ -32,7 +34,7 @@ static void trim_rom_cache(HomeLogger logger)
 
 Home::Home(SDL_Window* window, SDL_Renderer* renderer, const fs::path& data, std::string executable,
            HomeLogger logger, SteamGridDB::Request artwork_request)
-    : window(window), renderer(renderer), text(renderer), grid_titles(renderer, TextRenderer::Font::Condensed),
+    : window(window), renderer(renderer), text(renderer), grid_titles(renderer, grid_title_width_scale),
       boxart(renderer, data), library(data / "library.sqlite3"), process(logger), logger(logger), executable(std::move(executable)),
       data_dir(data.string()), browser(data, logger)
 {
