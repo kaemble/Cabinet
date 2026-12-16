@@ -404,7 +404,7 @@ void Frontend::event(const SDL_Event& e)
         }
         notify(pad ? "Controller disconnected - using next pad" : "Controller disconnected - game paused");
     }
-    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && pause_on_focus_loss && !paused())
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST && focus_pause_enabled() && !paused())
     {
         open_menu();
     }
@@ -535,7 +535,7 @@ void Frontend::update(bool focused, std::uint64_t now)
     game.fill(0);
     snapshot = {};
     gameplay_ready = false;
-    if (!focused && pause_on_focus_loss)
+    if (!focused && focus_pause_enabled())
     {
         blocked = true;
         chord.clear();
@@ -697,7 +697,7 @@ void Frontend::sample_gameplay(bool focused)
 {
     game.fill(0);
     snapshot = {};
-    const bool ready = gameplay_ready && !blocked && !paused() && (focused || !pause_on_focus_loss);
+    const bool ready = gameplay_ready && !blocked && !paused() && (focused || !focus_pause_enabled());
     if (gyro_available)
     {
         sample_motion(ready && gyro_on);
@@ -1109,7 +1109,9 @@ std::vector<std::string> Frontend::rows() const
     case Page::Interface:
     {
         static constexpr const char* cursor_labels[]{"Off", "While inactive", "On"};
-        return {pause_on_focus_loss ? "Pause on focus loss: on" : "Pause on focus loss: off",
+        return {fast_forward          ? "Pause on focus loss: off (--fast-forward)"
+                : pause_on_focus_loss ? "Pause on focus loss: on"
+                                      : "Pause on focus loss: off",
                 std::string("Hide mouse cursor: ") + cursor_labels[static_cast<int>(cursor_mode)],
                 home_shortcut    ? "Menu: Home / Guide"
                 : stick_shortcut ? "Menu: L3 + R3"
@@ -1709,7 +1711,10 @@ void Frontend::activate()
     case Page::Interface:
         if (selected == 0)
         {
-            pause_on_focus_loss = !pause_on_focus_loss;
+            if (!fast_forward)
+            {
+                pause_on_focus_loss = !pause_on_focus_loss;
+            }
         }
         else if (selected == 1)
         {

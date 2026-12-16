@@ -57,7 +57,7 @@ def load_lock(path):
         raise ValueError("Unsupported core lockfile schema/platform/architectures")
     artifacts = set()
     for name, core in lock["cores"].items():
-        if not re.fullmatch(r"[a-z0-9_]+", name):
+        if not re.fullmatch(r"[a-z0-9_][a-z0-9_-]*", name):
             raise ValueError(f"Invalid core name: {name}")
         check_source(core)
         if "archive_git_metadata" in core and not isinstance(core["archive_git_metadata"], bool):

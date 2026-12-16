@@ -6,11 +6,11 @@ On x86-64 and ARM64 Linux, the runner installs a seccomp filter before starting 
 
 If a core requires network sockets to initialize, launch it with `cabinet-runner --allow-network --core PATH [--rom PATH]` to skip the filter for that run.
 
-The runner also requires Landlock ABI 3 or newer on Linux. It allows reads under normal OS permissions and confines file writes, truncation, creation, removal, and renames to `~/.local/share/cabinet/`, `~/.config/cabinet/`, and `/dev/`. A custom `--data-dir` replaces the two Cabinet roots with that profile, which includes its config directory. Writes under `/dev/`, including to device nodes and shared memory in `/dev/shm/`, still require normal OS permissions. ZIP core probes run with both filters and no writable directories.
+The runner's filesystem sandbox requires Landlock ABI 3 or newer on Linux. It allows reads under normal OS permissions and confines file writes, truncation, creation, removal, and renames to `~/.local/share/cabinet/`, `~/.config/cabinet/`, and `/dev/`. A custom `--data-dir` replaces the two Cabinet roots with that profile, which includes its config directory. Writes under `/dev/`, including to device nodes and shared memory in `/dev/shm/`, still require normal OS permissions. ZIP core probes always apply the network filter and default to a Landlock sandbox with no writable directories.
 
 Use `--allow-filesystem` to skip Landlock sandboxing. External save, state, and screenshot destinations may require this override. Startup fails if an enabled sandbox cannot be installed. Previously opened writable files and metadata operations such as chmod are outside this Landlock policy.
 
-Set `CABINET_ALLOW_FILESYSTEM=1` or `CABINET_ALLOW_NETWORK=1` in Home's environment to pass the corresponding flag to runner launches.
+Set `CABINET_ALLOW_FILESYSTEM=1` or `CABINET_ALLOW_NETWORK=1` in Home's environment to pass the corresponding flag to runner launches. The core probe also reads `CABINET_ALLOW_FILESYSTEM=1` from its environment and skips Landlock when set.
 
 ## Launch content
 
@@ -38,6 +38,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--state-file FILE` | Use an exact save/load slot; mutually exclusive with `--state-dir`. |
 | `--load-state FILE` | Load a state on startup without changing the save destination. |
 | `--paused` | Start in the menu after the first video frame or startup state load. |
+| `--skip-exit-confirmation` | Handle SIGINT (Ctrl+C) like SIGTERM and shut down without a confirmation prompt. |
 | `--multi-disc` | Show **Select Disc** in the in-game menu when the core provides disk control and reports multiple discs. |
 | `--core-option KEY=VALUE` | Set a core option before initialization; repeat for multiple options. |
 | `--no-audio`, `--volume 0..100` | Disable audio or set volume. |
@@ -45,7 +46,7 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--menu-shortcut start-select\|l3-r3\|home` | Choose the gamepad menu shortcut. Escape always works. |
 | `--swap-confirm-cancel` | Swap menu confirm/back buttons. |
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
-| `--fast-forward` | Run uncapped with muted audio; disables VSync and pacing waits. |
+| `--fast-forward` | Run uncapped with muted audio. Disables VSync, pacing waits, and pause on focus loss for this launch. |
 | `--force-runahead` | Override the core list and incomplete-state check for Run-ahead and Preemptive Frames. |
 | `--runahead-stats` | Print frontend run-ahead timings to standard output every five seconds and on exit. |
 | `--runahead-type single\|preemptive` | Choose the frontend run-ahead mode. Defaults to the saved mode or `single`. |

@@ -29,7 +29,7 @@ bool RunnerOptions::prefers_vulkan(std::string_view core_name) const
     // select the same default as Home's bundled cores.
     return hdr || core_name == "dolphin-emu" || core_name == "Dolphin" || core_name == "dolphin" ||
            core_name == "Flycast" || core_name == "SwanStation" || core_name == "Mupen64Plus-Next" ||
-           core_name == "PCEE2" || core_name == "ARMSX2";
+           core_name == "PCEE2" || core_name == "ARMSX2" || core_name == "hakuX-lr";
 }
 
 RunnerOptions parse_runner_options(int argc, char** argv)
@@ -62,6 +62,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
         if (arg == "--allow-network")
         {
             result.allow_network = true;
+            continue;
+        }
+        if (arg == "--skip-exit-confirmation")
+        {
+            result.skip_exit_confirmation = true;
             continue;
         }
         if (arg == "--paused")
@@ -437,7 +442,8 @@ Window, video, audio, and input:
   --no-vsync             Use content-rate timer presentation instead of VSync.
   --vrr                  Pace presentation at content rate for an enabled VRR display.
   --timing-stats         Print frame, render stage and audio timings every five seconds and on exit.
-  --fast-forward         Run uncapped with audio muted; disables VSync and timing waits.
+  --fast-forward         Run uncapped with audio muted. Disables VSync, timing waits,
+                         and pause on focus loss for this launch.
   --force-runahead       Override core and save-state eligibility for Run-ahead and Preemptive Frames.
                          Requires a core that can save and restore state.
   --runahead-stats       Print frontend run-ahead timings every five seconds and on exit.
@@ -449,6 +455,8 @@ Window, video, audio, and input:
   --show-menu-hint       Show a startup OSD hint if Start + Select/View is selected.
   --paused               Start in the menu after the first video frame (or after
                          loading --load-state).
+  --skip-exit-confirmation
+                         Handle SIGINT like SIGTERM and shut down without prompting.
 
 Diagnostics:
   --frames COUNT         Exit after 1..10000000 display-loop iterations. Paused

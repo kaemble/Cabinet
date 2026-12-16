@@ -5,7 +5,7 @@ Requires Python 3, C/C++ compilers, and graphics probes for the selected APIs
 (glxinfo on X11, eglinfo on Wayland, and vulkaninfo for Vulkan).
 Each trial uses the same core binary/options across frontends, with fresh saves
 and shader caches. Hardware cores use working APIs at 1x and 4x internal
-resolution by default; PCEE2 uses Vulkan only. Select scales from 1x through
+resolution by default; PCEE2 and hakuX-lr use Vulkan only. Select scales from 1x through
 12x with --resolution-scale, subject to core/API support. Software cores run at
 native resolution with independently selected OpenGL and Vulkan presentation. Cabinet can also
 try the SDL GPU renderer with Vulkan. Both frontends run fullscreen. Wii trials
@@ -65,6 +65,7 @@ SYSTEMS = {
     "3ds": ("3DS", "azahar", (".3ds", ".cci", ".cxi", ".3dsx")),
     "gc": ("GC", "dolphin", (".iso", ".rvz", ".gcm", ".gcz", ".ciso")),
     "wii": ("Wii", "dolphin", (".wbfs", ".iso", ".rvz", ".gcz", ".ciso")),
+    "xbox": ("Xbox", "hakux-lr", (".iso", ".chd")),
 }
 CORES = {
     "gambatte": {},
@@ -126,6 +127,11 @@ CORES = {
                     "dolphin_shader_compilation_mode": "0", "dolphin_wait_for_shaders": "disabled",
                     "dolphin_save_load_settings": "disabled"},
     },
+    "hakux-lr": {
+        "apis": ("vulkan",), "resolution": ("hakux_render_scale", str),
+        "options": {"hakux_network": "disabled", "hakux_frame_pace": "disabled",
+                    "hakux_repeat_frames": "disabled"},
+    },
 }
 BIOS = {
     "psx": ("PS1 *.bin", "scph5501.bin"),
@@ -172,6 +178,11 @@ def discover_games(args):
             matches.extend(p for p in candidates if p.is_file() and p.suffix.lower() in extensions)
         if args.rom:
             matches = [rom for rom in matches if rom.resolve() in args.rom]
+            if args.system == [system]:
+                matched_paths = {rom.resolve() for rom in matches}
+                matches.extend(rom for rom in sorted(set(args.rom) - matched_paths)
+                               if rom.is_relative_to(args.roms_dir) and rom.is_file() and
+                               rom.suffix.lower() in extensions)
             if not matches:
                 continue
         if not matches:

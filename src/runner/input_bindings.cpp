@@ -99,7 +99,7 @@ void InputBindings::configure(const std::string& system, const std::filesystem::
     path = directory.empty() ? std::filesystem::path{} : directory / profile_name();
     bindings.clear();
     digital_stick = id != "generic" && id != "3ds" && id != "wii" && id != "dc" && id != "n64" && id != "gc" &&
-                    id != "psp" && id != "psx" && id != "ps2";
+                    id != "psp" && id != "psx" && id != "ps2" && id != "xbox";
     auto add = [&](int target, const std::string& name, SDL_GamepadButton pad, SDL_Scancode key)
     {
         bindings.push_back({target, name, (pad == SDL_GAMEPAD_BUTTON_INVALID) ? 0 : 1 + pad, key});
@@ -113,22 +113,28 @@ void InputBindings::configure(const std::string& system, const std::filesystem::
     add(RETRO_DEVICE_ID_JOYPAD_LEFT, "D-pad Left", SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_SCANCODE_LEFT);
     add(RETRO_DEVICE_ID_JOYPAD_RIGHT, "D-pad Right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_SCANCODE_RIGHT);
     add(RETRO_DEVICE_ID_JOYPAD_START, "Start", SDL_GAMEPAD_BUTTON_START, SDL_SCANCODE_RETURN);
-    if (id != "dc" && id != "n64" && id != "gc" && id != "gg" && id != "sms")
+    if (id != "dc" && id != "xbox" && id != "n64" && id != "gc" && id != "gg" && id != "sms")
     {
         add(RETRO_DEVICE_ID_JOYPAD_SELECT, (id == "md" || id == "saturn") ? "Mode" : "Select", SDL_GAMEPAD_BUTTON_BACK,
             SDL_SCANCODE_BACKSPACE);
     }
-    if (id == "dc")
+    if (id == "dc" || id == "xbox")
     {
-        add(RETRO_DEVICE_ID_JOYPAD_L, "C", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_SCANCODE_F);
-        add(RETRO_DEVICE_ID_JOYPAD_R, "Z", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_SCANCODE_H);
-        add(RETRO_DEVICE_ID_JOYPAD_SELECT, "D", SDL_GAMEPAD_BUTTON_BACK, SDL_SCANCODE_BACKSPACE);
+        const bool xbox = id == "xbox";
+        add(RETRO_DEVICE_ID_JOYPAD_L, xbox ? "White" : "C", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_SCANCODE_F);
+        add(RETRO_DEVICE_ID_JOYPAD_R, xbox ? "Black" : "Z", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_SCANCODE_H);
+        add(RETRO_DEVICE_ID_JOYPAD_SELECT, xbox ? "Back" : "D", SDL_GAMEPAD_BUTTON_BACK, SDL_SCANCODE_BACKSPACE);
         add(RETRO_DEVICE_ID_JOYPAD_B, "A", SDL_GAMEPAD_BUTTON_SOUTH, SDL_SCANCODE_X);
         add(RETRO_DEVICE_ID_JOYPAD_A, "B", SDL_GAMEPAD_BUTTON_EAST, SDL_SCANCODE_Z);
         add(RETRO_DEVICE_ID_JOYPAD_Y, "X", SDL_GAMEPAD_BUTTON_WEST, SDL_SCANCODE_C);
         add(RETRO_DEVICE_ID_JOYPAD_X, "Y", SDL_GAMEPAD_BUTTON_NORTH, SDL_SCANCODE_V);
         axis_button(RETRO_DEVICE_ID_JOYPAD_L2, "L trigger", SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_SCANCODE_Q);
         axis_button(RETRO_DEVICE_ID_JOYPAD_R2, "R trigger", SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_SCANCODE_E);
+        if (xbox)
+        {
+            add(RETRO_DEVICE_ID_JOYPAD_L3, "Left Thumb", SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_SCANCODE_1);
+            add(RETRO_DEVICE_ID_JOYPAD_R3, "Right Thumb", SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_SCANCODE_3);
+        }
     }
     else if (id == "n64")
     {

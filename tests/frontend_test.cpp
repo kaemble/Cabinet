@@ -633,6 +633,18 @@ static void tests() {
         ui.update(false, SDL_GetTicks()); ui.sample_gameplay(false);
         require(ui.gameplay()[RETRO_DEVICE_ID_JOYPAD_A], "Unfocused gamepad input was ignored with focus pause disabled");
         ui.pause_on_focus_loss = true;
+        ui.fast_forward = true;
+        ui.event(focus_lost);
+        require(!ui.paused(), "Focus loss paused a command-line fast-forward session");
+        ui.update(false, SDL_GetTicks());
+        ui.sample_gameplay(false);
+        require(ui.gameplay()[RETRO_DEVICE_ID_JOYPAD_A], "Unfocused gamepad input was ignored during command-line fast-forward");
+        ui.page = Page::Interface;
+        ui.selected = 0;
+        key(ui, SDL_SCANCODE_RETURN);
+        require(ui.pause_on_focus_loss, "Fast-forward focus pause override changed the saved preference");
+        ui.page = Page::Game;
+        ui.fast_forward = false;
         ui.update(false, SDL_GetTicks()); ui.sample_gameplay(false);
         require(ui.input().buttons == InputSnapshot{}.buttons, "Background input leaked with focus pause enabled");
         require(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_EAST, false), SDL_GetError());

@@ -51,7 +51,7 @@ Run `cmake --build build --parallel "$(nproc)"` to regenerate the effect catalog
 
 ## Hardware rendering
 
-Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. PPSSPP, Azahar, and other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. SwanStation follows the preferred API when its GPU Renderer is set to Auto. These flags do not select Home's renderer.
+Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. hakuX-lr requires Vulkan. PPSSPP, Azahar, and other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. SwanStation follows the preferred API when its GPU Renderer is set to Auto. These flags do not select Home's renderer.
 
 ArmadaOS builds prefer SDL's `vulkan` renderer for software cores, which supports Cabinet's shader effects. If unavailable, Cabinet falls back to SDL's normal renderer selection. `SDL_RENDER_DRIVER` overrides the preference. HDR and direct bottom-panel leases keep their existing renderer paths. The generic x86_64 and aarch64 builds keep their existing defaults.
 
@@ -79,7 +79,7 @@ Pause and resume reset timing and prime audio. While fast-forward is active, pac
 
 `--no-vsync` requests timer pacing. `--vrr` uses content-rate presentation with VSync and assumes VRR is already enabled in the display/driver/compositor; it does not enable or verify hardware VRR.
 
-When the timer handles pacing without VSync, the runner skips presenting unchanged gameplay frames. Window redraws, overlay changes, and screenshots still trigger a draw. Active shader effects keep drawing at the normal cadence so frame-dependent effects keep advancing.
+With VSync off, the runner skips presenting unchanged gameplay frames during timer-paced play and fast-forward. Window redraws, overlay changes, and screenshots still trigger a draw. Active shader effects keep drawing so frame-dependent effects keep advancing.
 
 ## Diagnostics and benchmarks
 

@@ -77,6 +77,14 @@ ARMSX2 requires Clang for its ARM64 calling conventions. Its recipe selects Clan
 
 The recipes build pinned static SDL3, plutovg, plutosvg, and shaderc dependencies; PCEE2 also builds pinned rapidyaml and its nested dependencies. System development packages must provide PNG 1.6.40+, Zstd 1.5.5+, LZ4, WebP, FreeType 2.12+, libcurl, libpcap, fontconfig, and D-Bus. The Debian build image supplies these packages.
 
+### Xbox
+
+Xbox uses [hakuX-lr](https://github.com/portare-ch/hakuX-lr). Import an unpacked Xbox XISO, full Redump ISO, or DVD CHD. The core reimplements the Xbox kernel and creates a virtual hard disk in each game's save directory.
+
+Both architectures require Vulkan 1.1 with timeline semaphore support. On x86_64, the core requires SSE4.1, a KVM-capable Linux host, and read/write access to `/dev/kvm`. On aarch64, the core uses FEX and requires Clang to build. The bundled recipe uses the core's DSP interpreter to keep builds offline. Render Scale is available in **Video** and applies after restarting the game.
+
+The guest network defaults to off so save states are available. The core disables save states for sessions with guest networking enabled.
+
 ## Run-ahead
 
 Configuration → Advanced → Run-ahead offers off (the default), 1, 2, or 3 frames. The setting follows the current system or game configuration. Frontend run-ahead is available for Mega Drive, Master System, and Game Gear through PicoDrive, as well as for Gambatte, mGBA, FCEUmm, Beetle PCE, and Beetle Saturn. These cores report `savestate_features = "deterministic"` in the pinned [Libretro core metadata](../third_party/core-info.json). Updating that snapshot changes eligibility without changing core build recipes.

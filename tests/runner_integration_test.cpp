@@ -349,7 +349,7 @@ static void duplicate_presents(const fs::path& root, const std::string& core)
         SDL_Quit();
 
         require(core_read().runs - before >= opts.frames, "Repeating video stopped core execution");
-        require(presented_frames == (fast_forward ? opts.frames : 2), "Unexpected presents for repeated video");
+        require(presented_frames == 2, "Unexpected presents for repeated video");
         require(fs::is_regular_file(screenshot), "Final duplicate frame lost its screenshot");
         fs::remove(screenshot);
     }

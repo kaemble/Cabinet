@@ -199,6 +199,19 @@ void CoreOptions::register_definitions(std::vector<Definition> definitions, Fron
         {
             default_value = "0.0";
         }
+        if (key == "hakux_network")
+        {
+            // hakuX-lr disables save states when the guest network is enabled.
+            default_value = "disabled";
+        }
+        if (key == "hakux_rumble")
+        {
+            default_value = "enabled";
+        }
+        if (key == "hakux_render_scale")
+        {
+            default_value = "1";
+        }
 #if defined(__aarch64__)
         if (key == "dolphin_main_cpu_thread")
         {
@@ -230,12 +243,13 @@ void CoreOptions::register_definitions(std::vector<Definition> definitions, Fron
             key == "swanstation_GPU_ResolutionScale" || key == "melonds_opengl_resolution" ||
             key == "mupen64plus-43screensize" || key == "mupen64plus-parallel-rdp-upscaling" ||
             key == "reicast_internal_resolution" || key == "flycast_internal_resolution" ||
-            key == "pcsx2_upscale_multiplier" || key == "armsx2_upscale")
+            key == "pcsx2_upscale_multiplier" || key == "armsx2_upscale" || key == "hakux_render_scale")
         {
             resolution_key = key;
             ui.resolution_needs_restart = key == "dolphin_efb_scale" || key == "mupen64plus-43screensize" ||
                                           key == "mupen64plus-parallel-rdp-upscaling" ||
-                                          key == "reicast_internal_resolution" || key == "flycast_internal_resolution";
+                                          key == "reicast_internal_resolution" || key == "flycast_internal_resolution" ||
+                                          key == "hakux_render_scale";
             ui.resolution_values = option.values;
             // The Video menu lists resolutions by size, independently of enum order.
             auto magnitude = [](const std::string& item)

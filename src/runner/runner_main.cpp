@@ -53,7 +53,11 @@ int main(int argc, char** argv)
                 throw std::runtime_error("Usage: cabinet-runner --internal-core-info PATH");
             }
             restrict_runner_network();
-            restrict_runner_filesystem({});
+            const char* allow_filesystem = SDL_getenv("CABINET_ALLOW_FILESYSTEM");
+            if (!allow_filesystem || std::string_view(allow_filesystem) != "1")
+            {
+                restrict_runner_filesystem({});
+            }
             return probe_core(std::filesystem::absolute(argv[2]).string().c_str());
         }
         if (std::signal(SIGTERM, request_termination) == SIG_ERR)
@@ -65,6 +69,10 @@ int main(int argc, char** argv)
         {
             print_runner_help(std::cout);
             return 0;
+        }
+        if (options.skip_exit_confirmation && std::signal(SIGINT, request_termination) == SIG_ERR)
+        {
+            throw std::runtime_error("Could not install SIGINT handler");
         }
         if (!options.allow_network)
         {
