@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace
 {
@@ -85,10 +86,11 @@ TextRenderer::TextRenderer(SDL_Renderer* renderer, float width_scale) : renderer
     {
         throw std::runtime_error("Could not initialize font renderer");
     }
+    using FontData = std::pair<const unsigned char*, unsigned long>;
     const std::array fonts{
-        std::pair{cabinet_atkinsonhyperlegiblenext_regular_font_data, cabinet_atkinsonhyperlegiblenext_regular_font_size},
-        std::pair{cabinet_onest_regular_font_data, cabinet_onest_regular_font_size},
-        std::pair{cabinet_wqy_microhei_font_data, cabinet_wqy_microhei_font_size}};
+        FontData{cabinet_atkinsonhyperlegiblenext_regular_font_data, cabinet_atkinsonhyperlegiblenext_regular_font_size},
+        FontData{cabinet_onest_regular_font_data, cabinet_onest_regular_font_size},
+        FontData{cabinet_wqy_microhei_font_data, cabinet_wqy_microhei_font_size}};
     static_assert(std::tuple_size_v<decltype(fonts)> == std::tuple_size_v<decltype(faces)>);
     for (std::size_t i = 0; i < faces.size(); ++i)
     {
