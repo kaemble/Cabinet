@@ -7,15 +7,16 @@
 
 class Frontend;
 
+using CoreOptionValues = std::map<std::string, std::string, std::less<>>;
+
 // Owns the libretro option values and their boot/default state. The menu's
 // existing choice models are populated and synchronized through these methods.
 class CoreOptions
 {
 public:
-    std::map<std::string, std::string> values, defaults, boot_values;
-    std::map<std::string, std::string> initial_values;
+    CoreOptionValues values, defaults, boot_values, initial_values;
     // Session-only presentation constraints; never written to user settings.
-    std::map<std::string, std::string> runtime_overrides;
+    CoreOptionValues runtime_overrides;
     std::map<std::string, std::vector<std::string>> resolutions;
     std::string resolution_key;
     bool prefer_parallel_rdp = true;
@@ -26,7 +27,7 @@ public:
     void register_options(const retro_core_options_v2* options, Frontend& ui);
     bool set_value(const retro_variable& option, Frontend& ui);
     bool set_visible(const retro_core_option_display& option, Frontend& ui);
-    void restore_values(const std::map<std::string, std::string>& inherited, Frontend& ui);
+    void restore_values(const CoreOptionValues& inherited, Frontend& ui);
     void register_variables(const retro_variable* variables, Frontend& ui);
     bool get_variable(retro_variable& variable) const;
     bool take_update();
@@ -36,7 +37,7 @@ public:
     void sync_choices(Frontend& ui);
     // True when a newly selected resolution needs a restart notification.
     bool sync_resolution(Frontend& ui);
-    std::map<std::string, std::string> persistent_values(const Frontend& ui) const;
+    CoreOptionValues persistent_values(const Frontend& ui) const;
 
 private:
     struct Definition

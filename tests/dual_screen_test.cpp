@@ -98,6 +98,20 @@ int main() {
             modern.begin_poll(cycle); modern.update_screen_swap(s.core_options.values);
             const auto side = modern.touch_region(ds);
             require(side.x == .5f && side.w == .5f && side.h == 1, "melonDS DS layout cycling did not follow R3");
+            s.core_options.values["melonds_number_of_screen_layouts"] = "8";
+            s.core_options.values["melonds_screen_layout8"] = "flipped-hybrid-bottom";
+            for (int layout = 3; layout <= 8; ++layout)
+            {
+                modern.begin_poll({});
+                modern.update_screen_swap(ds.options);
+                modern.begin_poll(cycle);
+                modern.update_screen_swap(ds.options);
+            }
+            const auto hybrid = modern.touch_region(ds);
+            require(hybrid.x == 1.f / 3 && hybrid.w == 2.f / 3 && hybrid.h == 1, "Eighth layout was not selected");
+            s.core_options.values["melonds_number_of_screen_layouts"] = "1";
+            modern.update_screen_swap(ds.options);
+            require(modern.touch_region(ds).y == small.y, "Reducing the layout count did not restore the first layout");
             s.frontend.bindings.configure("nds", {}); current = &s; s.dual_screen = true;
             s.core_options.defaults["melonds_screen_layout1"] = "top-bottom";
             cycle.buttons[RETRO_DEVICE_ID_JOYPAD_R2] = 1; s.input.begin_poll(cycle);

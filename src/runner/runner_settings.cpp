@@ -39,14 +39,14 @@ void apply_session_settings(Session& session, RunnerOptions& options, const std:
     if (session.dual_screen)
     {
         session.core_options.runtime_overrides =
-            input_system == "nds" ? std::map<std::string, std::string>{{"melonds_screen_layout1", "top-bottom"},
-                                                                       {"melonds_number_of_screen_layouts", "1"},
-                                                                       {"melonds_screen_gap", "0"},
-                                                                       {"melonds_secondary_screen_scale", "100"},
-                                                                       {"melonds_touch_mode", "touch"}}
-                                  : std::map<std::string, std::string>{{"citra_layout_option", "default"},
-                                                                       {"citra_swap_screen", "Top"},
-                                                                       {"citra_render_3d", "off"}};
+            input_system == "nds" ? CoreOptionValues{{"melonds_screen_layout1", "top-bottom"},
+                                                      {"melonds_number_of_screen_layouts", "1"},
+                                                      {"melonds_screen_gap", "0"},
+                                                      {"melonds_secondary_screen_scale", "100"},
+                                                      {"melonds_touch_mode", "touch"}}
+                                  : CoreOptionValues{{"citra_layout_option", "default"},
+                                                      {"citra_swap_screen", "Top"},
+                                                      {"citra_render_3d", "off"}};
     }
     session.frontend.gyro_available = input_system == "3ds" && library_name && std::string_view(library_name) == "Azahar";
     if (session.frontend.gyro_available)

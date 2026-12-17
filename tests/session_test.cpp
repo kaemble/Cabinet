@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
         }
         {
             InputRouter input;
-            const std::map<std::string,std::string> options;
+            const CoreOptionValues options;
             GameInputContext context{options,"3ds",false};
             SDL_FRect viewport{0,0,400,480};
             input.update_pointer(context,200,360,true,true,viewport);

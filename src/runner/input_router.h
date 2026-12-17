@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "core_options.h"
 #include "input_bindings.h"
 #include <libretro.h>
 #include <map>
@@ -7,12 +8,12 @@
 
 struct GameInputContext
 {
-    const std::map<std::string, std::string>& options;
+    const CoreOptionValues& options;
     std::string_view system;
     bool paused;
     bool touch() const
     {
-        return options.contains("melonds_screen_layout1") || system == "nds" || system == "3ds";
+        return system == "nds" || system == "3ds" || options.contains("melonds_screen_layout1");
     }
 };
 
@@ -34,7 +35,7 @@ public:
     void update_pointer(const GameInputContext& context, float x, float y, bool down, bool focused,
                         const SDL_FRect& viewport, const SDL_FRect* source_region = nullptr);
     SDL_FRect touch_region(const GameInputContext& context) const;
-    void update_screen_swap(const std::map<std::string, std::string>& options);
+    void update_screen_swap(const CoreOptionValues& options);
     std::int16_t state(unsigned port, unsigned device, unsigned index, unsigned id) const;
     void reset(const GameInputContext& context);
 
@@ -52,5 +53,5 @@ private:
     bool ds_swap_down_ = false;
     unsigned ds_layout_index_ = 0;
     unsigned controller_device_ = RETRO_DEVICE_JOYPAD;
-    std::map<std::string, unsigned> controller_types_;
+    std::map<std::string, unsigned, std::less<>> controller_types_;
 };

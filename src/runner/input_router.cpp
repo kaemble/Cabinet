@@ -4,7 +4,27 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <stdexcept>
+
+namespace
+{
+constexpr std::string_view layout_keys[] = {
+    "melonds_screen_layout1", "melonds_screen_layout2", "melonds_screen_layout3", "melonds_screen_layout4",
+    "melonds_screen_layout5", "melonds_screen_layout6", "melonds_screen_layout7", "melonds_screen_layout8"};
+
+const char* option(const CoreOptionValues& options, std::string_view key, const char* fallback)
+{
+    const auto it = options.find(key);
+    return it == options.end() ? fallback : it->second.c_str();
+}
+
+unsigned layout_count(const CoreOptionValues& options)
+{
+    const int count = std::atoi(option(options, "melonds_number_of_screen_layouts", "2"));
+    return std::clamp(count, 1, static_cast<int>(std::size(layout_keys)));
+}
+}
 
 void InputRouter::begin_poll(const InputSnapshot& snapshot)
 {
@@ -26,20 +46,15 @@ void InputRouter::reset(const GameInputContext& context)
 // stylus to the bottom screen, not to the surrounding image or screen gap.
 SDL_FRect InputRouter::touch_region(const GameInputContext& context) const
 {
-    if (!context.options.contains("melonds_screen_layout1"))
+    const auto& options = context.options;
+    if (!options.contains(layout_keys[0]))
     {
         return {0, 0, 1, 1};
     }
-    auto option = [&](const char* key, const char* fallback)
-    {
-        const auto it = context.options.find(key);
-        return it == context.options.end() ? std::string(fallback) : it->second;
-    };
-    const auto count = std::clamp(std::atoi(option("melonds_number_of_screen_layouts", "2").c_str()), 1, 8);
-    const auto key = "melonds_screen_layout" + std::to_string(ds_layout_index_ % count + 1);
-    const auto layout = option(key.c_str(), "top-bottom");
-    const float gap = std::clamp(std::atoi(option("melonds_screen_gap", "0").c_str()), 0, 126);
-    const float scale = std::clamp(std::atoi(option("melonds_secondary_screen_scale", "100").c_str()), 50, 100) / 100.f;
+    const auto key = layout_keys[ds_layout_index_ % layout_count(options)];
+    const std::string_view layout = option(options, key, "top-bottom");
+    const float gap = std::clamp(std::atoi(option(options, "melonds_screen_gap", "0")), 0, 126);
+    const float scale = std::clamp(std::atoi(option(options, "melonds_secondary_screen_scale", "100")), 50, 100) / 100.f;
     const float height = 192 + gap + 192 * scale;
     if (layout == "top-bottom")
     {
@@ -65,9 +80,9 @@ SDL_FRect InputRouter::touch_region(const GameInputContext& context) const
     {
         return {0, 0, 1, 1};
     }
-    const float ratio = std::clamp(std::atoi(option("melonds_hybrid_ratio", "2").c_str()), 2, 3);
+    const float ratio = std::clamp(std::atoi(option(options, "melonds_hybrid_ratio", "2")), 2, 3);
     const bool flipped = layout.starts_with("flipped-");
-    if (layout.find("hybrid-") != std::string::npos)
+    if (layout.find("hybrid-") != std::string_view::npos)
     {
         // Prefer the large duplicate when it displays the bottom screen.
         if (layout.ends_with("bottom"))
@@ -76,7 +91,7 @@ SDL_FRect InputRouter::touch_region(const GameInputContext& context) const
         }
         return {flipped ? 0 : ratio / (ratio + 1), (ratio - 1) / ratio, 1 / (ratio + 1), 1 / ratio};
     }
-    if (layout.find("largescreen-") != std::string::npos)
+    if (layout.find("largescreen-") != std::string_view::npos)
     {
         if (layout.ends_with("bottom"))
         {
@@ -132,7 +147,7 @@ void InputRouter::update_pointer(const GameInputContext& context, float x, float
     {
         // Stay within the core's exclusive upper bound after its integer
         // conversion, including at the top/left edge of a split screen.
-        const bool modern_ds = context.options.contains("melonds_screen_layout1");
+        const bool modern_ds = context.options.contains(layout_keys[0]);
         auto coordinate = [modern_ds](float value, float start, float extent)
         {
             const float range = modern_ds ? 65534.f : 65536.f;
@@ -145,14 +160,12 @@ void InputRouter::update_pointer(const GameInputContext& context, float x, float
         pointer_.y = coordinate(ny, region.y, region.h);
     }
 }
-void InputRouter::update_screen_swap(const std::map<std::string, std::string>& options)
+void InputRouter::update_screen_swap(const CoreOptionValues& options)
 {
-    if (options.contains("melonds_screen_layout1"))
+    if (options.contains(layout_keys[0]))
     {
         const bool down = snapshot_.state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R3);
-        const auto configured = options.find("melonds_number_of_screen_layouts");
-        const unsigned count =
-            std::clamp(configured == options.end() ? 2 : std::atoi(configured->second.c_str()), 1, 8);
+        const unsigned count = layout_count(options);
         if (ds_layout_index_ >= count)
         {
             ds_layout_index_ = 0;

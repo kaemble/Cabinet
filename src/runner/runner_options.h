@@ -1,10 +1,10 @@
 #pragma once
 #include "wii_controller.h"
 #include "aspect_ratio.h"
+#include "core_options.h"
 #include "cursor_mode.h"
 #include "shader_settings.h"
 #include <atomic>
-#include <map>
 #include <set>
 #include <ostream>
 #include <string>
@@ -22,7 +22,7 @@ struct RunnerOptions
     shaders::Stack shaders;
     std::string rom, core, data_dir, system_dir, save_dir, state_dir, state_file, load_state;
     std::string title, screenshot, system, game_id, save_name;
-    std::map<std::string, std::string> core_options;
+    CoreOptionValues core_options;
     std::set<std::string> explicit_flags, explicit_core_options;
     unsigned frames = 0;
     int width = 640, height = 576, volume = 80;

@@ -497,7 +497,7 @@ bool CoreOptions::set_visible(const retro_core_option_display& display, Frontend
     }
     return false;
 }
-void CoreOptions::restore_values(const std::map<std::string, std::string>& inherited, Frontend& ui)
+void CoreOptions::restore_values(const CoreOptionValues& inherited, Frontend& ui)
 {
     for (const auto& option : ui.all_core_options)
     {
@@ -513,24 +513,24 @@ void CoreOptions::restore_values(const std::map<std::string, std::string>& inher
 
 bool CoreOptions::get_variable(retro_variable& variable) const
 {
+    const std::string_view key = variable.key;
     // Keep the running DS renderer intact while the menu holds a resolution
     // selected for the next launch. Other core option edits can still apply.
     if (resolution_restart_pending && defaults.contains("melonds_screen_layout1") &&
-        (std::string_view(variable.key) == "melonds_opengl_resolution" ||
-         std::string_view(variable.key) == "melonds_render_mode"))
+        (key == "melonds_opengl_resolution" || key == "melonds_render_mode"))
     {
-        if (const auto boot = boot_values.find(variable.key); boot != boot_values.end())
+        if (const auto boot = boot_values.find(key); boot != boot_values.end())
         {
             variable.value = boot->second.c_str();
             return true;
         }
     }
-    if (const auto forced = runtime_overrides.find(variable.key); forced != runtime_overrides.end())
+    if (const auto forced = runtime_overrides.find(key); forced != runtime_overrides.end())
     {
         variable.value = forced->second.c_str();
         return true;
     }
-    const auto found = values.find(variable.key);
+    const auto found = values.find(key);
     variable.value = found == values.end() ? nullptr : found->second.c_str();
     return found != values.end();
 }
@@ -608,9 +608,9 @@ bool CoreOptions::sync_resolution(Frontend& ui)
     return false;
 }
 
-std::map<std::string, std::string> CoreOptions::persistent_values(const Frontend& ui) const
+CoreOptionValues CoreOptions::persistent_values(const Frontend& ui) const
 {
-    std::map<std::string, std::string> result;
+    CoreOptionValues result;
     for (const auto& option : ui.all_core_options)
     {
         result[option.key] = option.values[option.index];
