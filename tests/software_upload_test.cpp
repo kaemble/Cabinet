@@ -7,6 +7,9 @@
 
 namespace
 {
+constexpr SDL_PixelFormat upload_formats[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_ABGR8888,
+                                              SDL_PIXELFORMAT_XRGB8888, SDL_PIXELFORMAT_XBGR8888};
+
 void require(bool ok, const char* message)
 {
     if (!ok)
@@ -18,14 +21,16 @@ void require(bool ok, const char* message)
 void test_formats()
 {
     using software_upload::xrgb1555_format;
-    constexpr SDL_PixelFormat argb[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_UNKNOWN};
-    constexpr SDL_PixelFormat abgr[] = {SDL_PIXELFORMAT_ABGR8888, SDL_PIXELFORMAT_UNKNOWN};
-    constexpr SDL_PixelFormat packed[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_XRGB1555, SDL_PIXELFORMAT_UNKNOWN};
-    constexpr SDL_PixelFormat rgb565[] = {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_RGB565, SDL_PIXELFORMAT_UNKNOWN};
+    for (const auto format : upload_formats)
+    {
+        const SDL_PixelFormat fallback[] = {format, SDL_PIXELFORMAT_UNKNOWN};
+        const SDL_PixelFormat packed[] = {format, SDL_PIXELFORMAT_XRGB1555, SDL_PIXELFORMAT_UNKNOWN};
+        const SDL_PixelFormat rgb565[] = {format, SDL_PIXELFORMAT_RGB565, SDL_PIXELFORMAT_UNKNOWN};
+        require(xrgb1555_format(fallback) == format, "Missed native 32-bit fallback");
+        require(xrgb1555_format(packed) == SDL_PIXELFORMAT_XRGB1555, "Replaced a native XRGB1555 format");
+        require(xrgb1555_format(rgb565) == SDL_PIXELFORMAT_XRGB1555, "Replaced SDL's opaque 16-bit fallback");
+    }
     constexpr SDL_PixelFormat other[] = {SDL_PIXELFORMAT_RGBA8888, SDL_PIXELFORMAT_UNKNOWN};
-    require(xrgb1555_format(argb) == argb[0] && xrgb1555_format(abgr) == abgr[0], "Missed native 32-bit fallback");
-    require(xrgb1555_format(packed) == SDL_PIXELFORMAT_XRGB1555, "Replaced a native XRGB1555 format");
-    require(xrgb1555_format(rgb565) == SDL_PIXELFORMAT_XRGB1555, "Replaced SDL's opaque 16-bit fallback");
     require(xrgb1555_format(other) == SDL_PIXELFORMAT_XRGB1555 && xrgb1555_format(nullptr) == SDL_PIXELFORMAT_XRGB1555,
             "Replaced an unsupported fallback");
 }
@@ -90,7 +95,7 @@ int main()
     {
         test_formats();
         test_bgra_upload();
-        for (const auto format : {SDL_PIXELFORMAT_ARGB8888, SDL_PIXELFORMAT_ABGR8888})
+        for (const auto format : upload_formats)
         {
             test_conversion(format, 257, 256); // Cover every input word, including the unused high bit.
             test_conversion(format, 3, 7);

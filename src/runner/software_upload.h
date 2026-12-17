@@ -21,7 +21,8 @@ namespace software_upload
 inline SDL_PixelFormat xrgb1555_format(const SDL_PixelFormat* formats)
 {
     // Specialize the conversion only when SDL would fall back to this same 32-bit format.
-    if (!formats || (*formats != SDL_PIXELFORMAT_ARGB8888 && *formats != SDL_PIXELFORMAT_ABGR8888))
+    if (!formats || (*formats != SDL_PIXELFORMAT_ARGB8888 && *formats != SDL_PIXELFORMAT_ABGR8888 &&
+                     *formats != SDL_PIXELFORMAT_XRGB8888 && *formats != SDL_PIXELFORMAT_XBGR8888))
     {
         return SDL_PIXELFORMAT_XRGB1555;
     }
@@ -39,8 +40,10 @@ inline SDL_PixelFormat xrgb1555_format(const SDL_PixelFormat* formats)
 
 template <bool red_high>
 void expand_xrgb1555(unsigned width, unsigned height, const void* pixels, std::size_t pitch,
-                     void* target, std::size_t target_pitch)
+                     void* target, std::size_t target_pitch, bool has_alpha)
 {
+    // Match SDL's opaque alpha and zero-filled unused byte.
+    const std::uint8_t alpha = has_alpha ? 255 : 0;
     auto expand = [](unsigned channel) -> std::uint32_t
     {
         // SDL's 5-bit expansion repeats the most significant bits.
@@ -68,7 +71,7 @@ void expand_xrgb1555(unsigned width, unsigned height, const void* pixels, std::s
             const auto b = expand_lanes(_mm_slli_epi16(pixel, 11), 11);
             // Pair the color bytes before interleaving them into 32-bit pixels.
             const auto low = _mm_or_si128(red_high ? b : r, _mm_slli_epi16(g, 8));
-            const auto high = _mm_or_si128(red_high ? r : b, _mm_set1_epi16(-256));
+            const auto high = _mm_or_si128(red_high ? r : b, _mm_set1_epi16(has_alpha ? -256 : 0));
             const auto first = _mm_unpacklo_epi16(low, high);
             const auto last = _mm_unpackhi_epi16(low, high);
             std::memcpy(dst + x * sizeof(std::uint32_t), &first, sizeof(first));
@@ -89,7 +92,7 @@ void expand_xrgb1555(unsigned width, unsigned height, const void* pixels, std::s
             const auto r = expand_lanes(vshlq_n_u8(high, 1));
             const auto g = expand_lanes(vsriq_n_u8(vshlq_n_u8(high, 6), low, 2));
             const auto b = expand_lanes(vshlq_n_u8(low, 3));
-            const uint8x16x4_t color{{red_high ? b : r, g, red_high ? r : b, vdupq_n_u8(255)}};
+            const uint8x16x4_t color{{red_high ? b : r, g, red_high ? r : b, vdupq_n_u8(alpha)}};
             vst4q_u8(reinterpret_cast<std::uint8_t*>(dst + x * sizeof(std::uint32_t)), color);
         }
 #endif
@@ -100,7 +103,7 @@ void expand_xrgb1555(unsigned width, unsigned height, const void* pixels, std::s
             const auto r = expand((pixel >> 10) & 31u);
             const auto g = expand((pixel >> 5) & 31u);
             const auto b = expand(pixel & 31u);
-            const std::uint32_t color = 0xff000000u | (r << (red_high ? 16 : 0)) |
+            const std::uint32_t color = (std::uint32_t{alpha} << 24) | (r << (red_high ? 16 : 0)) |
                                         (g << 8) | (b << (red_high ? 0 : 16));
             std::memcpy(dst + x * sizeof(color), &color, sizeof(color));
         }
@@ -110,13 +113,13 @@ void expand_xrgb1555(unsigned width, unsigned height, const void* pixels, std::s
 inline void convert_xrgb1555(SDL_PixelFormat format, unsigned width, unsigned height, const void* pixels,
                             std::size_t pitch, void* target, std::size_t target_pitch)
 {
-    if (format == SDL_PIXELFORMAT_ARGB8888)
+    if (format == SDL_PIXELFORMAT_ARGB8888 || format == SDL_PIXELFORMAT_XRGB8888)
     {
-        expand_xrgb1555<true>(width, height, pixels, pitch, target, target_pitch);
+        expand_xrgb1555<true>(width, height, pixels, pitch, target, target_pitch, format == SDL_PIXELFORMAT_ARGB8888);
     }
     else
     {
-        expand_xrgb1555<false>(width, height, pixels, pitch, target, target_pitch);
+        expand_xrgb1555<false>(width, height, pixels, pitch, target, target_pitch, format == SDL_PIXELFORMAT_ABGR8888);
     }
 }
 
@@ -152,7 +155,7 @@ inline int convert_to_bgra(SDL_PixelFormat format, int width, int height, const 
     }
     if (format == SDL_PIXELFORMAT_XRGB1555 && SDL_PIXELFORMAT_BGRA32 == SDL_PIXELFORMAT_ARGB8888)
     {
-        expand_xrgb1555<true>(width, height, pixels, pitch, buffer.data(), target_pitch);
+        expand_xrgb1555<true>(width, height, pixels, pitch, buffer.data(), target_pitch, true);
         return target_pitch;
     }
     return SDL_ConvertPixels(width, height, format, pixels, pitch, SDL_PIXELFORMAT_BGRA32, buffer.data(), target_pitch)
