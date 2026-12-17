@@ -1808,10 +1808,10 @@ static void crt_pixels(const char* driver)
                         }
                         settings.effects[1].enabled = false;
                         const auto source_only = capture(crop, output_size);
-                        require((std::string_view(driver) == "vulkan" || presentation.intermediate_size().x == 64) &&
+                        require(presentation.intermediate_size().x == 0 &&
                                     std::all_of(source_only.begin(), source_only.end(), [](const auto& pixel)
                                                 { return std::abs(pixel[0] - 128) <= 1; }),
-                                "Disabling CRT did not restore source-resolution scaling");
+                                "Exact 8x scaling after CAS did not use the direct draw");
                     }
                 }
                 presentation.reset();
@@ -1916,6 +1916,11 @@ static void sharp_bilinear_pixels()
         for (bool flipped : {false, true})
         {
             frame.flipped = flipped;
+            const SDL_FRect exact{2, 3, 3 * (source ? source->w : frame.width), 3 * (source ? source->h : frame.height)};
+            frame.scaling = 0;
+            const auto nearest = capture(nullptr, native, exact, source);
+            frame.scaling = 2;
+            require(capture(nullptr, native, exact, source) == nearest, "Exact Vulkan enlargement changed pixels");
             for (const auto& destination : {SDL_FRect{2, 3, 32, 30}, SDL_FRect{2.25f, 3.75f, 25.2f, 23.6f},
                                             SDL_FRect{2, 3, 12, 11}})
             {

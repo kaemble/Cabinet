@@ -33,28 +33,52 @@ int main() {
             }
             check(SDL_UpdateTexture(s.texture, nullptr, pixels.data(), s.width * 4));
             check(SDL_SetRenderDrawColor(s.renderer, 0, 0, 0, 255));
-            check(SDL_RenderClear(s.renderer));
             const auto viewport = GamePresentation::viewport(641, 481, s.aspect, s.frontend.aspect_mode, s.width, s.height, s.frontend.scaling);
-            s.presentation.draw(s.renderer, s.presentation_image(), viewport);
-            auto* result = SDL_RenderReadPixels(s.renderer, nullptr);
-            require(result, SDL_GetError());
-            auto pixel = [&](int x, int y, Uint8 red, Uint8 blue) {
-                Uint8 r, g, b, a;
-                check(SDL_ReadSurfacePixel(result, x, y, &r, &g, &b, &a));
-                require(r == red && g == 0 && b == blue, "Integer scaling blurred pixels or misplaced borders");
-            };
-            pixel(79, 24, 0, 0); pixel(80, 23, 0, 0);
-            pixel(80, 24, 255, 0); pixel(82, 24, 255, 0); pixel(83, 24, 0, 255);
-            pixel(559, 455, 0, 255); pixel(560, 455, 0, 0); pixel(559, 456, 0, 0);
-            SDL_DestroySurface(result);
-            require(s.presentation.intermediate_size().x == 0, "Integer scaling allocated an intermediate texture");
+            for (int scaling : {3, 2})
+            {
+                auto frame = s.presentation_image();
+                frame.scaling = scaling;
+                s.presentation.draw(s.renderer, frame, viewport, nullptr, GamePresentation::Background::Clear);
+                require(s.presentation.intermediate_size().x == 0, "Exact 3x scaling used an intermediate texture");
+                auto* result = SDL_RenderReadPixels(s.renderer, nullptr);
+                require(result, SDL_GetError());
+                auto pixel = [&](int x, int y, Uint8 red, Uint8 blue)
+                {
+                    Uint8 r, g, b, a;
+                    check(SDL_ReadSurfacePixel(result, x, y, &r, &g, &b, &a));
+                    require(r == red && g == 0 && b == blue, "Integer scaling blurred pixels or misplaced borders");
+                };
+                pixel(79, 24, 0, 0); pixel(80, 23, 0, 0);
+                pixel(80, 24, 255, 0); pixel(82, 24, 255, 0); pixel(83, 24, 0, 255);
+                pixel(559, 455, 0, 255); pixel(560, 455, 0, 0); pixel(559, 456, 0, 0);
+                SDL_DestroySurface(result);
+            }
             s.frontend.shaders.effects[0].enabled = true;
             s.draw_view(s.presentation, s.renderer, s.presentation_image(), viewport);
             require(!s.frontend.shaders.active(), "Unsupported shader backend must fall back without stopping the game");
             s.frontend.scaling = 2;
+            for (const SDL_FRect dest : {SDL_FRect{0, 0, 400, 360}, SDL_FRect{0, 0, 320, 432},
+                                         SDL_FRect{.5f, 0, 320, 288}, SDL_FRect{0, .5f, 320, 288}})
+            {
+                s.presentation.draw(s.renderer, s.presentation_image(), dest);
+                require(s.presentation.intermediate_size().x == 320, "Sharp Bilinear skipped fractional filtering");
+            }
+            const auto fitted = GamePresentation::viewport(1280, 720, 160.f / 144, aspect_ratio::Auto, 160, 144, 2);
+            s.presentation.draw(s.renderer, s.presentation_image(), fitted);
+            require(s.presentation.intermediate_size().x == 0, "Aspect-fitted 5x scaling retained an intermediate");
+            check(SDL_SetRenderScale(s.renderer, 1.25f, 1.25f));
+            s.presentation.draw(s.renderer, s.presentation_image(), {0, 0, 320, 288});
+            require(s.presentation.intermediate_size().x == 320, "Scaled renderer bypassed bilinear filtering");
+            check(SDL_SetRenderScale(s.renderer, 1, 1));
+            const SDL_FRect crop{1, 0, 80, 72};
+            s.presentation.draw(s.renderer, s.presentation_image(), {0, 0, 160, 144}, &crop);
+            require(s.presentation.intermediate_size().x == 0, "Exact cropped enlargement used an intermediate");
+            const SDL_FRect fractional_crop{1.5f, 0, 80, 72};
+            s.presentation.draw(s.renderer, s.presentation_image(), {0, 0, 160, 144}, &fractional_crop);
+            require(s.presentation.intermediate_size().x == 160, "Fractional crop bypassed isolation");
             for (float factor : {0.5f, 1.0f, 1.5f}) {
-                s.presentation.draw(s.renderer, s.presentation_image(), {0, 0, s.width * 2.0f, s.height * 2.0f});
-                require(s.presentation.intermediate_size().x > 0, "Sharp Bilinear lost its integer enlargement pass");
+                s.presentation.draw(s.renderer, s.presentation_image(), {0, 0, 400, 360});
+                require(s.presentation.intermediate_size().x == 320, "Sharp Bilinear lost its integer enlargement pass");
                 s.presentation.draw(s.renderer, s.presentation_image(), {0, 0, s.width * factor, s.height * factor});
                 require(s.presentation.intermediate_size().x == 0, "Sharp Bilinear retained an unnecessary 1x intermediate");
                 SDL_ScaleMode mode;

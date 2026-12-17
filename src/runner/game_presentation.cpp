@@ -6,6 +6,7 @@
 #endif
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 
@@ -17,6 +18,27 @@ void check(bool success)
     {
         throw std::runtime_error(SDL_GetError());
     }
+}
+
+bool matches_integer_extent(float origin, float extent, float expected)
+{
+    // Aspect fitting can round 5 * 160 to 800.00006 and shift the centered origin by half that error.
+    const float extra = extent - expected;
+    const float aligned = origin + extra * .5f;
+    return extra >= 0 && extra <= expected * std::numeric_limits<float>::epsilon() && aligned == std::floor(aligned);
+}
+
+bool can_scale_in_pixels(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect& source)
+{
+    float sx, sy, width, height;
+    SDL_RendererLogicalPresentation mode;
+    return SDL_GetRenderScale(renderer, &sx, &sy) && sx == 1 && sy == 1 &&
+           SDL_GetRenderLogicalPresentation(renderer, nullptr, nullptr, &mode) &&
+           mode == SDL_LOGICAL_PRESENTATION_DISABLED && SDL_GetTextureSize(texture, &width, &height) &&
+           source.x >= 0 && source.y >= 0 && source.w >= 1 && source.h >= 1 &&
+           source.x + source.w <= width && source.y + source.h <= height &&
+           source.x == std::floor(source.x) && source.y == std::floor(source.y) &&
+           source.w == std::floor(source.w) && source.h == std::floor(source.h);
 }
 
 bool can_scale_with_vulkan(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect& source)
@@ -33,15 +55,7 @@ bool can_scale_with_vulkan(SDL_Renderer* renderer, SDL_Texture* texture, const S
     {
         return false;
     }
-    float sx, sy, width, height;
-    SDL_RendererLogicalPresentation mode;
-    return SDL_GetRenderScale(renderer, &sx, &sy) && sx == 1 && sy == 1 &&
-           SDL_GetRenderLogicalPresentation(renderer, nullptr, nullptr, &mode) &&
-           mode == SDL_LOGICAL_PRESENTATION_DISABLED && SDL_GetTextureSize(texture, &width, &height) &&
-           source.x >= 0 && source.y >= 0 && source.w >= 1 && source.h >= 1 &&
-           source.x + source.w <= width && source.y + source.h <= height &&
-           source.x == std::floor(source.x) && source.y == std::floor(source.y) &&
-           source.w == std::floor(source.w) && source.h == std::floor(source.h);
+    return can_scale_in_pixels(renderer, texture, source);
 }
 }
 
@@ -144,11 +158,21 @@ void GamePresentation::draw(SDL_Renderer* renderer, const Image& frame, const SD
     {
         reset_shaders();
     }
-    const auto filter = (frame.scaling == 1 || frame.scaling == 2) ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
-    const int factor = (frame.scaling == 2)
-                           ? std::max(1, static_cast<int>(std::floor(std::min(destination.w / source.w,
-                                                                               destination.h / source.h))))
-                           : 1;
+    auto filter = (frame.scaling == 1 || frame.scaling == 2) ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+    int factor = 1;
+    if (frame.scaling == 2)
+    {
+        const float fit = std::min(destination.w / source.w, destination.h / source.h);
+        factor = std::max(1, static_cast<int>(std::floor(fit)));
+        // At exact integer scale the bilinear pass samples only texel centers.
+        if (factor > 1 && matches_integer_extent(destination.x, destination.w, source.w * factor) &&
+            matches_integer_extent(destination.y, destination.h, source.h * factor) &&
+            can_scale_in_pixels(renderer, texture, source))
+        {
+            filter = SDL_SCALEMODE_NEAREST;
+            factor = 1;
+        }
+    }
 #ifdef CABINET_ARMADA_DRM
     if (scanout && scanout->native_vulkan())
     {
