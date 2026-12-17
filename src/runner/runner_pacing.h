@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 class AudioOutput;
 
@@ -23,7 +24,8 @@ public:
     struct Iteration
     {
         std::uint64_t started;
-        double queued = 0, audio_target_ms = 0;
+        std::optional<double> queued = std::nullopt;
+        double audio_target_ms = 0;
         bool audio_underflow = false;
     };
 

@@ -106,13 +106,16 @@ RunnerPacing::Iteration RunnerPacing::begin_iteration(bool paused, AudioOutput& 
     Iteration result{SDL_GetTicksNS()};
     if (!paused)
     {
-        result.queued = (!applied.fast_forward || log_timing) ? audio.queue_ms() : 0;
+        if (log_timing || (!applied.fast_forward && !applied.asynchronous_audio))
+        {
+            result.queued = audio.queue_ms();
+        }
         if (audio && !applied.fast_forward)
         {
             result.audio_target_ms = audio_target(audio);
-            result.audio_underflow = log_timing && audio.started() && result.queued < 1;
+            result.audio_underflow = log_timing && audio.started() && *result.queued < 1;
             audio.set_frequency_ratio(applied.asynchronous_audio
-                                          ? 1.0 : clock.audio_ratio(result.queued, result.audio_target_ms,
+                                          ? 1.0 : clock.audio_ratio(*result.queued, result.audio_target_ms,
                                                                    (result.started - audio_check) / 1e9));
         }
         audio_check = result.started;

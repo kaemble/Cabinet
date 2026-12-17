@@ -195,22 +195,16 @@ double AudioOutput::queue_ms() const
                                                         : 0));
 }
 
-bool AudioOutput::ready(double frame_rate, bool fast_forward)
+bool AudioOutput::ready(double frame_rate, bool fast_forward, std::optional<double> queued_ms)
 {
     if (!stream_ || fast_forward)
     {
         return true;
     }
-    const double queued = queue_ms();
     const double target = queue_target_ms(frame_rate);
-    if (queued > target * 3)
-    {
-        throttled_ = true;
-    }
-    else if (queued <= target)
-    {
-        throttled_ = false;
-    }
+    const double limit = throttled_ ? target : target * 3;
+    // Playback may have drained the queue since the pacing sample.
+    throttled_ = !(queued_ms && *queued_ms <= limit) && queue_ms() > limit;
     return !throttled_;
 }
 

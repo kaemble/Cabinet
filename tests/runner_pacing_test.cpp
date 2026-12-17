@@ -91,6 +91,30 @@ static void test_pacing()
             "Audio wake waited for the next video frame");
     require(SDL_GetAudioStreamFrequencyRatio(stream) == 1.0f,
             "Callback audio received frame-based frequency correction");
+    require(!audio_iteration.queued, "Untimed callback pacing sampled the audio queue");
+
+    RunnerPacing timed(Window.get(), Renderer.get(), true);
+    timed.update(Settings);
+    const auto measured = timed.begin_iteration(false, callback_audio);
+    require(measured.queued == 500, "Timing lost the callback audio queue depth");
+
+    Settings.asynchronous_audio = false;
+    Settings.frame_rate = 60;
+    Pacing.update(Settings);
+    callback_audio.reset(false);
+    const auto empty = Pacing.begin_iteration(false, callback_audio);
+    require(empty.queued == 0, "Empty frame audio queue was not measured");
+    callback_audio.submit(samples.data(), samples.size() / 2, false);
+    require(callback_audio.ready(60, false, empty.queued), "First readiness check ignored the pacing sample");
+    require(!callback_audio.ready(60, false), "Catch-up check missed newly queued samples");
+    require(!callback_audio.ready(60, false, 100), "Throttling ended above the queue target");
+    const double full_queue = callback_audio.queue_ms();
+    require(SDL_ClearAudioStream(stream), SDL_GetError());
+    require(callback_audio.ready(60, false, full_queue), "Stale pacing sample blocked a drained queue");
+    callback_audio.submit(samples.data(), samples.size() / 2, false);
+    require(!callback_audio.ready(60, false), "Refilled queue did not throttle");
+    require(callback_audio.ready(60, false, 60), "Throttling did not end at the queue target");
+    require(callback_audio.ready(60, true, 500), "Fast-forward was blocked by a queue sample");
 }
 
 int main()

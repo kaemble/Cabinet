@@ -1930,14 +1930,15 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             session.async_audio.pump(session.audio, SDL_GetTicksNS());
         }
         const auto iteration = pacing.begin_iteration(paused, session.audio, session.async_audio.next_wake());
-        if (!paused && session.async_audio.registered())
+        const bool callback_audio = session.async_audio.registered();
+        if (!paused && callback_audio)
         {
             session.async_audio.pump(session.audio, SDL_GetTicksNS());
         }
         unsigned executed = 0;
         if (!paused)
         {
-            diagnostics.audio_queue(iteration.queued, iteration.audio_target_ms);
+            diagnostics.audio_queue(iteration.queued.value_or(0), iteration.audio_target_ms);
             if (iteration.audio_underflow)
             {
                 diagnostics.audio_underflow();
@@ -1945,7 +1946,10 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
             bool audio_blocked = false;
             while (pacing.core_due(executed))
             {
-                if (!session.async_audio.registered() && !session.audio.ready(session.frame_rate, session.fast_forward))
+                // A callback or an earlier catch-up frame may have added samples since the pacing check.
+                const auto queued = (callback_audio || executed) ? std::nullopt : iteration.queued;
+                if (!session.async_audio.registered() &&
+                    !session.audio.ready(session.frame_rate, session.fast_forward, queued))
                 {
                     diagnostics.audio_gated();
                     audio_blocked = true;

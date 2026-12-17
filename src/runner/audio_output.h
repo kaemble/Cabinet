@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 // Owns the playback stream. All calls are made on the core/runner thread.
 class AudioOutput
@@ -75,7 +76,7 @@ public:
     std::size_t submit(const std::int16_t* samples, std::size_t frames, bool fast_forward);
     double queue_ms() const;
     int queued_bytes() const;
-    bool ready(double frame_rate, bool fast_forward);
+    bool ready(double frame_rate, bool fast_forward, std::optional<double> queued_ms = std::nullopt);
     void reset(bool pause_device);
     bool prime(double target_ms);
     bool started() const
