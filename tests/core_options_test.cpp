@@ -257,8 +257,17 @@ int main() {
             xbox_options.register_variables(xbox, xbox_ui);
             require(xbox_options.values.at("hakux_network") == "disabled" &&
                     xbox_options.values.at("hakux_rumble") == "enabled", "Xbox network or rumble defaults are incorrect");
-            require(xbox_options.resolution_key == "hakux_render_scale" && xbox_ui.resolution_needs_restart &&
-                    xbox_ui.resolution_index == 1, "Xbox render scale must appear in Video and apply on restart");
+            require(xbox_options.resolution_key == "hakux_render_scale" && xbox_ui.resolution_needs_restart,
+                    "Xbox render scale must appear in Video and require a restart");
+            require(xbox_options.values.at("hakux_render_scale") == "1" &&
+                    xbox_ui.resolution_values.at(xbox_ui.resolution_index) == "1",
+                    "Xbox render scale must default to 1x");
+            xbox_ui.page = Page::Video;
+            xbox_ui.selected = 2;
+            key(xbox_ui, SDL_SCANCODE_RIGHT);
+            require(xbox_options.sync_pending(xbox_ui) && xbox_options.resolution_restart_pending &&
+                    xbox_options.values.at("hakux_render_scale") == "2",
+                    "Changing Xbox render scale to 2x in Video must stage it for restart");
         }
         for (const auto key_name : {"bsnes_run_ahead_frames", "swanstation_Main_RunaheadFrameCount"})
         {
