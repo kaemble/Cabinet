@@ -1919,15 +1919,23 @@ std::uint64_t Frontend::next_menu_update(std::uint64_t now) const
 
 void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int height)
 {
-    const auto draw_now = SDL_GetTicks();
     mouse_targets.clear();
     mouse_page = page;
     if (width <= 0 || height <= 0)
     {
         return;
     }
+    const auto draw_now = notice.empty() ? 0 : SDL_GetTicks();
     presented_notice = visible_notice(draw_now);
     presented_stats = visible_stats();
+    if (!paused())
+    {
+        presented_menu.reset();
+        if (presented_notice.empty() && presented_stats.empty())
+        {
+            return;
+        }
+    }
     if (auto* window = SDL_GetRenderWindow(renderer))
     {
         mouse_window = SDL_GetWindowID(window);
@@ -2216,8 +2224,4 @@ void Frontend::draw(SDL_Renderer* renderer, TextRenderer& font, int width, int h
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    if (!paused())
-    {
-        presented_menu.reset();
-    }
 }

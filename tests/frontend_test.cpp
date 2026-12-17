@@ -216,6 +216,18 @@ static void tests() {
             require(ui.needs_redraw(SDL_GetTicks()), "New menu did not request a redraw");
             draw();
             require(!ui.needs_redraw(SDL_GetTicks()), "Unchanged menu requested a redraw");
+            ui.resume_with_message("");
+            require(SDL_SetRenderScale(renderer, 2, 2), SDL_GetError());
+            require(SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_ADD), SDL_GetError());
+            draw();
+            float sx, sy;
+            SDL_BlendMode blend;
+            require(SDL_GetRenderScale(renderer, &sx, &sy) && sx == 2 && sy == 2 &&
+                    SDL_GetRenderDrawBlendMode(renderer, &blend) && blend == SDL_BLENDMODE_ADD,
+                    "Empty gameplay overlay changed renderer state");
+            ui.open_menu();
+            require(ui.needs_redraw(SDL_GetTicks()), "Reopened menu reused its previous presentation");
+            draw();
             ++ui.selected;
             require(ui.needs_redraw(SDL_GetTicks()), "Selection change did not request a redraw");
             draw();
@@ -233,6 +245,9 @@ static void tests() {
             draw();
             require(!ui.needs_redraw(SDL_GetTicks()), "Drawn gameplay notification still requested a redraw");
             require(ui.needs_redraw(SDL_GetTicks() + 5000), "Expired gameplay notification did not request a redraw");
+            ui.notify("");
+            draw();
+            require(!ui.needs_redraw(SDL_GetTicks()), "Cleared gameplay notification kept requesting redraws");
             ui.show_stats = true;
             ui.stats_text = "FPS: 30";
             require(ui.needs_redraw(SDL_GetTicks()), "Updated gameplay stats did not request a redraw");
@@ -240,6 +255,8 @@ static void tests() {
             require(!ui.needs_redraw(SDL_GetTicks()), "Drawn gameplay stats still requested a redraw");
             ui.show_stats = false;
             require(ui.needs_redraw(SDL_GetTicks()), "Hidden gameplay stats did not request a redraw");
+            draw();
+            require(!ui.needs_redraw(SDL_GetTicks()), "Hidden gameplay stats kept requesting redraws");
             auto mouse = [&](Uint32 type, float x, float y, bool moving = true) {
                 SDL_Event e{}; e.type = type;
                 if (type == SDL_EVENT_MOUSE_MOTION) {
