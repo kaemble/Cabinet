@@ -499,7 +499,7 @@ Key: example_two
         subprocess.run([sys.executable, str(ROOT / "tools/benchmark_frontends.py"),
                         "--frontend", str(before), "--frontend", str(after), "--system", "nes",
                         "--roms-dir", str(roms), "--cores-dir", str(cores), "--presentation-api", "vulkan-gpu",
-                        "--repeats", "2", "--output", str(output), "--prepare-only"],
+                        "--scale", "sharp-bilinear", "--repeats", "2", "--output", str(output), "--prepare-only"],
                        env={**os.environ, "TEST_OPTIONS_PHASE": "environment"},
                        capture_output=True, text=True, check=True, timeout=30)
         with output.open() as source:
@@ -509,6 +509,10 @@ Key: example_two
         self.assertEqual([shlex.split(row["command"])[0] for row in rows],
                          [str(runner) for runner in (before, after, after, before)])
         self.assertTrue(all("--core" in shlex.split(row["command"]) for row in rows))
+        self.assertEqual({row["scale"] for row in rows}, {"sharp-bilinear"})
+        for row in rows:
+            command = shlex.split(row["command"])
+            self.assertEqual(command[command.index("--scale") + 1], "sharp-bilinear")
         self.assertEqual(len({row["log"] for row in rows}), 4)
         self.assertEqual(len({row["core_options_sha256"] for row in rows}), 1)
         metadata = json.loads((output.with_suffix(".artifacts") / "metadata.json").read_text())
@@ -523,6 +527,15 @@ Key: example_two
                                 capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 2)
         self.assertIn("requires Cabinet runners", result.stderr)
+
+    def test_sharp_bilinear_rejects_retroarch(self):
+        for frontend_args in ([], ["--frontend", "retroarch"]):
+            with self.subTest(frontend_args=frontend_args):
+                result = subprocess.run([sys.executable, str(ROOT / "tools/benchmark_frontends.py"),
+                                         "--scale", "sharp-bilinear", *frontend_args],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--scale sharp-bilinear requires Cabinet runners", result.stderr)
 
     def test_vulkan_gpu_uses_the_vulkan_hardware_check_without_x11(self):
         info = "GPU0:\n    deviceType = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU\n    deviceName = Example GPU\n"

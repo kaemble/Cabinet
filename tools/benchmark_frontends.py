@@ -552,8 +552,8 @@ def main(realtime=None):
                         help="Select internal resolution scales supported by the core/API (repeatable; default: 1 and 4)")
     parser.add_argument("--rom", action="append", type=Path,
                         help="Select a ROM from --roms-dir (repeatable; default: all matching games)")
-    parser.add_argument("--scale", choices=("nearest", "bilinear", "integer"), default="bilinear",
-                        help="Presentation scaling (default: bilinear)")
+    parser.add_argument("--scale", choices=("nearest", "bilinear", "sharp-bilinear", "integer"), default="bilinear",
+                        help="Presentation scaling (default: bilinear). Sharp bilinear requires Cabinet runners.")
     parser.add_argument("--system-dir", type=Path, help="Firmware/assets root (auto-detected); BIOS files also read from roms/")
     parser.add_argument("--frames", type=int, default=3600, help="Measured retro_run() calls per trial (default: 3600)")
     parser.add_argument("--warmup-frames", type=int, default=600, help="Unmeasured core calls before timing (default: 600)")
@@ -578,6 +578,8 @@ def main(realtime=None):
         if values:
             setattr(args, name, list(dict.fromkeys(values)))
     selectors = args.frontend or ("cabinet", "retroarch")
+    if args.scale == "sharp-bilinear" and "retroarch" in selectors:
+        parser.error("--scale sharp-bilinear requires Cabinet runners")
     if "vulkan-gpu" in (args.presentation_api or ()) and "retroarch" in selectors:
         parser.error("--presentation-api vulkan-gpu requires Cabinet runners")
     try:
