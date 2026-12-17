@@ -51,9 +51,9 @@ Run `cmake --build build --parallel "$(nproc)"` to regenerate the effect catalog
 
 ## Hardware rendering
 
-Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. hakuX-lr requires Vulkan. PPSSPP, Azahar, and other cores prefer OpenGL Core. A core must implement the selected backend and may also require a renderer option. SwanStation follows the preferred API when its GPU Renderer is set to Auto. These flags do not select Home's renderer.
+Software, OpenGL/OpenGL ES, and Vulkan cores are supported. `--opengl` and `--vulkan` select the preferred hardware API; if both appear, the last wins. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default. hakuX-lr requires Vulkan. PPSSPP and Azahar prefer OpenGL. A core must implement the selected backend and may also require a renderer option.
 
-ArmadaOS builds prefer SDL's `vulkan` renderer for software cores, which supports Cabinet's shader effects. If unavailable, Cabinet falls back to SDL's normal renderer selection. `SDL_RENDER_DRIVER` overrides the preference. HDR and direct bottom-panel leases keep their existing renderer paths. The generic x86_64 and aarch64 builds keep their existing defaults.
+ArmadaOS builds prefer SDL's `vulkan` renderer for software cores, which supports Cabinet's shader effects. If unavailable, Cabinet falls back to SDL's normal renderer selection. `SDL_RENDER_DRIVER` overrides the preference. See [Armada dual-screen output](armada-dual-screen.md) for leased panel rendering.
 
 For Mupen64Plus-Next, **Advanced** selects RDP/RSP plugins, GLideN64 threading, and texture filtering. ParaLLEl-RDP (Vulkan) is the default and selects an LLE RSP. With `--opengl`, the default is GLideN64 with N64 3-point filtering. Saved and explicit plugin choices take precedence over these defaults. Each renderer has separate internal-resolution settings. Renderer changes require a restart.
 
@@ -64,8 +64,6 @@ Dolphin requires the system root containing `dolphin-emu/Sys`:
   --core ./build/cores/x86_64/dolphin_libretro.so --vulkan \
   --system-dir ./build/cores/x86_64/system
 ```
-
-Dolphin's **More Core options** includes Dual core and Immediately present XFB. Dual core requires restart and defaults on for aarch64 and off for x86; saved/explicit values override defaults. Immediate XFB applies on resume.
 
 GL/GLES shares textures with the core and keeps its context across menus and window changes. Vulkan shares the device with SDL and copies core frames into runner-owned images for SDR output and paused display. Screenshots can require GPU readback. See [testing](testing.md) for graphics validation.
 
@@ -95,48 +93,35 @@ For throughput comparisons, use the same ROM, scene, internal resolution, and wi
 
 Repeat with `--vulkan`. Reports include `elapsed_s`, `runs_per_s` (core calls), `video_fps` (new frames), and the negotiated `video_api`. Core calls may cover multiple video intervals, so call rate is not necessarily game frame rate. `--load-state FILE` resets timing counters after loading; `--frames` still counts display loops from startup.
 
-`tools/benchmark_frontends.py` automates repeated, uncapped Cabinet and RetroArch trials with isolated settings, saves, and shader caches. To compare OpenGL and Vulkan presentation for software-rendered cores in Cabinet:
+`tools/benchmark_frontends.py` automates repeated, uncapped trials with isolated settings, saves, and shader caches. To compare OpenGL and Vulkan presentation for software-rendered cores in Cabinet:
 
 ```sh
 python3 tools/benchmark_frontends.py --frontend cabinet --core-api software \
   --system gb --system gba --system nes --system snes --repeats 4
 ```
 
-Software cores use both presentation APIs by default. `--presentation-api opengl` or `--presentation-api vulkan` restricts that selection; hardware cores always present through their core API. `--core-api opengl` or `--core-api vulkan` filters hardware rendering cases. These API flags, `--frontend`, `--system`, `--rom`, and `--resolution-scale` can be repeated. `--resolution-scale` accepts integers from 1 to 12 and selects cases where the core and renderer support the requested scale. Hardware cores default to 1× and 4×. Software cores run at 1×. `--rom` selects an exact path within `--roms-dir`. `--scale` chooses nearest, bilinear (the default), sharp-bilinear, or integer presentation scaling. Sharp bilinear requires Cabinet runners. Both frontends run fullscreen and prefer native Wayland when available. Set `SDL_VIDEO_DRIVER=x11` to reproduce a run under X11/XWayland. RetroArch is required only when selected; `--retroarch` accepts a native executable or AppImage and must support the selected window system.
+Use `--presentation-api` for software cores and `--core-api` for hardware cores. Software cores default to OpenGL and Vulkan presentation at 1× internal resolution. Hardware cases default to supported 1× and 4× resolutions. Use `--resolution-scale` for other scales and `--scale` for window scaling. The optional `vulkan-gpu` presenter uses SDL's GPU renderer and lacks Cabinet shader effects.
 
-To compare two Cabinet builds, pass each executable with `--frontend /path/to/runner`. The CSV uses the executable filenames as frontend names and adds a numeric suffix when names collide. Use an even repeat count for each build to run first equally often.
+For a build-to-build comparison, repeat `--frontend /path/to/runner` with each executable and choose an even repeat count to balance run order. Use `--prepare-only` to review commands, settings, and environments before running. The benchmark validates hardware GPU acceleration and records results under `references/benchmarks/` by default. Run [benchmark_frontends.py](../tools/benchmark_frontends.py) with `--help` for the full set of filters and overrides.
 
-To compare Cabinet's SDL GPU renderer running on Vulkan, select `--presentation-api vulkan-gpu` with `--frontend cabinet` or Cabinet runner paths. Add `--presentation-api opengl --presentation-api vulkan` to run all three presenters. The SDL GPU renderer is opt-in and is recorded as `vulkan-gpu` separately from SDL's `vulkan` renderer; Cabinet's shader effects are not supported on `vulkan-gpu`.
-
-Each trial warms up for 600 core calls and measures the next 3600 by default. `--warmup-frames` and `--frames` adjust these counts. Repeats alternate case and frontend order. The CSV records core rendering and presentation APIs separately; summaries report median core calls per second for each game, API pair, resolution, and frontend. This measures combined emulation and frontend throughput through final presentation submission, rather than GPU execution time or display latency. Scenes start from fresh boot without input. A CPU-bound core can hide presentation differences.
-
-The throughput harness requests unlimited fast-forward in RetroArch through the libretro proxy and checks that it is active before accepting the measurement. This also bypasses the timer pacing used by newer RetroArch builds when audio sync and VSync are off.
-
-Use `--prepare-only` to inspect commands, options, and per-trial environments without launching games. Normal runs validate the GPU with `vulkaninfo` for Vulkan, `glxinfo` for OpenGL on X11, or `eglinfo` for OpenGL on Wayland, and reject CPU graphics drivers. Results and artifacts go under `references/benchmarks/`, or the path supplied with `--output`.
+Each trial warms up for 600 core calls and measures the next 3600 by default. The summary reports median core calls per second by game, API pair, resolution, and frontend. A CPU-bound core can hide presentation differences.
 
 **Interface → Show stats** displays new video frames per second, average presentation interval, and core idle percentage. Idle measures time outside synchronous `retro_run()` calls, excluding asynchronous worker activity; it is not total CPU utilization. Measurements pause in menus and restart on resume.
 
 ### Real-time gameplay comparison
 
-Use [benchmark_realtime.py](../tools/benchmark_realtime.py) for paced sessions. This tool shares the game selection, per-trial isolation, option matching, warmup, repeat ordering and GPU checks of the throughput benchmark. It requests fullscreen VSync, audio sync and 64 ms audio buffers (`--audio-latency MS`), leaves fast-forward off and uses automatic swap intervals. RetroArch threaded video, run-ahead, rewind and frame delay stay off. Use the same display, refresh mode, audio device and compositor settings for both frontends. Keep each window focused. Check the trial logs for device fallback. A requested buffer duration does not guarantee the same physical audio latency.
+[benchmark_realtime.py](../tools/benchmark_realtime.py) runs paced sessions with fullscreen VSync, audio sync, and a 64 ms audio target (adjustable with `--audio-latency`). It uses the same trial isolation and GPU checks as the throughput benchmark and also needs Vulkan headers with `vk_layer.h`. Keep display, compositor, refresh, and audio settings consistent, and keep each window focused.
 
-The tool requires the Vulkan development headers including `vk_layer.h` and the same compilers, GPU probes and frontend binaries used by the throughput test. No runner rebuild or `--timing-stats` flag is needed. Start with a single pair of trials (about one minute total):
+These examples replay input for Sonic the Hedgehog (USA/Europe) in PicoDrive and Crash Bandicoot (USA) in SwanStation:
 
 ```sh
 python3 tools/benchmark_realtime.py --system md --presentation-api vulkan \
-    --input-script tools/sonic-md.csv --warmup-frames 900 --frames 900 --repeats 1
-```
-
-The example presses Start, moves right and jumps in the USA/Europe version of Sonic the Hedgehog on PicoDrive. It measures the first stage after a 15-second warmup. Use `--rom` if the directory has several matching games. Check that both sessions reach the same scene, especially with another ROM revision. Increase to at least three repeats for comparison. Each trial starts with a fresh shader cache. For tail percentiles, collect several thousand frames of representative gameplay.
-
-For a hardware-rendered comparison, use SwanStation with Crash Bandicoot (USA). This uses Vulkan at native internal resolution and replays [the opening of N. Sanity Beach](../tools/crash-psx.csv). Keep the 3,450-call warmup so the BIOS, menus, and initial loading fall outside the measurement window. The harness copies the PS1 BIOS from `roms/` when available. Check that both frontends reach the level, since boot timing can vary with the BIOS or game revision.
-
-```sh
+  --input-script tools/sonic-md.csv --warmup-frames 900 --frames 900 --repeats 3
 python3 tools/benchmark_realtime.py --system psx --core-api vulkan --resolution-scale 1 \
-    --input-script tools/crash-psx.csv --warmup-frames 3450 --frames 900 --repeats 3
+  --input-script tools/crash-psx.csv --warmup-frames 3450 --frames 900 --repeats 3
 ```
 
-Without an input script you can play live during each trial. Use the warmup to enter gameplay or pass `--state FILE` with a matching raw `retro_serialize` payload (for example a compatible Cabinet state). The core receives the state before the first warmup call. Compressed frontend containers, SRAM and incompatible core versions can fail. Both options require selecting just one ROM.
+Use `--rom` to select one match when needed. Check that both frontends reach the same scene after warmup. The harness uses a PS1 BIOS from `roms/` when available. You can also play live or start from a compatible raw `retro_serialize` payload using `--state FILE`. Input scripts and startup states each require a single selected ROM.
 
 #### Input replay
 
@@ -172,12 +157,8 @@ The CSV under `references/benchmarks/realtime-*.csv` contains one row per trial.
 | `audio`, `audio_longest_callback` | Total time in synchronous libretro audio callbacks and the longest such callback per core call, with zeros for calls that submit no audio |
 | `audio_input_to_video`, `input_to_video_excluding_audio` | Audio callback time within the paired input-to-video interval and the time remaining in that same interval |
 
-To investigate the periodic pacing seen in the Sonic comparison, align `audio_input_to_video_ns` with the long intervals in `frames.csv`. If the long frames also spend more time in audio callbacks and the remaining input-to-video time stays stable, the delay falls inside the frontend's audio callback. Use per-call values to compare intervals. Percentiles from separate columns cannot be subtracted to recover the percentile of a difference.
+Check `speed_pct` is near 100%, then compare `frame_p99_ms`, `frame_mae_ms` (mean absolute deviation from the nominal frame period), and `long_pct` (intervals above 1.5 nominal periods). Check image and duplicate counts because some cores repeat images or advance multiple periods per call.
 
-The trace records when the first audio callback starts and the last one returns, the number of single-sample and batch callbacks, and the number of stereo sample frames submitted. `audio_batch_accepted` is the sum of the frontend's batch return values. Callback time includes any frontend processing or waiting during the call. The counters cover audio submitted synchronously during measured core calls on the core thread. Device playback latency, underruns, and work outside those callbacks require other measurements. Per-sample audio cores incur two timing reads per sample callback during measurement.
+To investigate long intervals, compare per-call frame and audio callback timings in `frames.csv`. Use `input_to_video_excluding_audio` for the paired interval with audio time removed. Percentiles from separate columns cannot recover the percentile of a difference.
 
-Start with `speed_pct` near 100% and compare `frame_p99_ms`, `frame_mae_ms` (mean absolute deviation from the core's nominal period), and `long_pct`. Short and long intervals fall below 0.5 or above 1.5 nominal periods. At 60 Hz a 25 ms threshold flags unusually long intervals. These counts describe cadence, not confirmed dropped frames. Cores that advance multiple periods in one call or intentionally repeat images need separate interpretation. Check `images`, `duplicates`, `no_video_calls`, and video and present intervals. Present deviation is omitted when the nominal rate changes.
-
-A trial-local Vulkan layer timestamps presentation on the core thread without inserting GPU waits. Missing Vulkan submissions invalidate the trial. OpenGL still reports core, input and video callback timing, with the presentation series empty. Use `--core-api vulkan` to select Vulkan hardware cores. The `--presentation-api` filter applies to software cores.
-
-**Latency is a software proxy.** Only calls with a query before a single new image are paired, and the first matching presentation must precede the next core call. Compare sample counts before comparing tails. The script bypasses physical controller delivery. The benchmark cannot establish when a game visibly reacts, GPU completion, compositor delay or physical scanout. Input-to-photon latency requires external instrumentation.
+A trial-local Vulkan layer records presentation requests. OpenGL trials report core, input, and video callback timing. Compare sample counts before comparing latency percentiles. The input metrics measure software timing from a scripted event or input query through a video callback or presentation request. Physical input-to-photon latency requires external instrumentation.

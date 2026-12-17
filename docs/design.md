@@ -1,173 +1,28 @@
+# Cabinet design
 
-# Design Document: Cabinet
+Cabinet is a controller-friendly game library and libretro frontend for Linux x86-64 and aarch64. Its goal is to make importing and playing games straightforward, with sensible defaults and optional per-system and per-game configuration.
 
-**Platform:** Linux x86-64 and aarch64
-**Rendering and input:** SDL
-**Emulation interface:** libretro
-
-## 1. Summary
-
-Cabinet is a library-first (as in game library/collection) libretro frontend: users add games to a browsable collection, select one, and play with minimal setup. It takes inspiration from OpenEmu's unified game library and approachable presentation, while using SDL for its window, rendering, and controller input.
-
-The frontend loads libretro cores as shared libraries and supplies their video, audio, input, and environment callbacks. The core runs the emulated system; Cabinet handles the library, user interface, configuration, and host-device integration. This follows libretro's frontend/core division. [1,2]
-
-## 2. Goals and non-goals
-
-**Goals**
-- Make importing and launching a game straightforward.
-- Make the library and in-game menus navigable with a game controller.
-- Provide practical defaults so a user can start without configuring every core.
-- Keep games, core assignments, settings, and save data organized.
-- Handle missing cores and unsupported features with understandable messages.
-
-**Non-goals for the initial release**
-- Downloading games, firmware, or artwork automatically.
-- Netplay, achievements, or a large shader catalog.
-- Supporting every core-specific feature from day one.
-- Replacing core-specific documentation or configuration options.
-
-## 3. User experience
-
-### Library
-
-The home screen opens to a list of game systems on the left pane and their corresponding libraries on the main view, the main view shows all the games imported for that system with a grid view, optional list view, and simple filters for system, favorites, and recently played. Selecting a game shows its title, system, assigned core, and available actions: **Play**, **Details**, and **Remove from Library**.
-
-Upon launching a game a new fullscreen window is created where the game is rendered on, it is also where the In-game menu should be displayed.
-
-The library-first approach draws on OpenEmu's focus on organizing games, collections, and artwork in one interface. Cabinet keeps these features optional: missing artwork or metadata never blocks launching a game. [3,4]
-
-### Controller-first navigation
-
-All essential screens must work without a mouse:
-
-- **D-pad / left stick:** Move focus.
-- **A / south button:** Select or confirm.
-- **B / east button:** Back or cancel.
-- **Guide / Home:** Reserved for the operating system; do not intercept by default.
-
-Show an on-screen hint for the active confirm and back buttons, since controller labels vary. Keyboard and mouse remain supported. SDL's gamepad API provides standardized gamepad input, while SDL also reports device-add and removal events for hot-plug handling. [5,6]
-
-### In-game menu
-
-A configurable controller action (pressing down both Start + Select/View by default) pauses the game and opens a compact overlay with:
-
-- Resume
-- Save state / Load state
-- Restart game
-- Configuration: Input, Video, and Audio submenus
-- Quit
-
-Prompt before destructive actions such as overwriting a save state or discarding unsaved configuration changes. The game pauses while the menu is open.
-
-## 4. Sane defaults
-
-Defaults should prioritize predictable behavior and low setup effort:
-
-- **Video:** Preserve the core's aspect ratio, fit inside the window, and avoid cropping.
-- **Scaling:** Use a simple linear or nearest-neighbor scaler. Do not enable shaders by default.
-- **Audio:** Enable audio at a comfortable, non-clipping level; provide a master volume control.
-- **Input:** Use SDL gamepad mappings where available. Keep keyboard input enabled as a fallback.
-- **Core choice:** The user should be able to operate the program and play comfortably without having to know what a libretro core is. Cabinet should automatically detect which core to use from its bundled cores and supported systems.
-- **Library data:** Store metadata and settings separately from original game files. Never move or modify a game file without clear user consent.
-- **Failure handling:** Preserve the selected game and return to the library with a useful error if a core fails to load.
-
-## 5. Architecture
+## Architecture
 
 | Component | Responsibility |
-|---|---|
-| **Application shell** | SDL initialization, window lifecycle, event loop, shutdown |
-| **Library** | Import, index, search, collections, game metadata, recent activity |
-| **Core manager** | Discover and load core libraries; resolve core paths and compatibility |
-| **Libretro host** | Implement the libretro API callbacks and manage game lifecycle |
-| **Input manager** | Translate SDL keyboard/gamepad state into libretro input |
-| **Audio output** | Buffer and play audio samples from the core |
-| **Video output** | Accept core frames, scale them, and present them through SDL |
-| **Settings and storage** | Persist preferences, mappings, save data paths, and library database |
-| **UI** | Library, dialogs, settings, and in-game overlay |
+| --- | --- |
+| **Home** (`cabinet`) | Import and browse games, select cores, manage library metadata, and start and monitor game sessions. |
+| **Runner** (`cabinet-runner`) | Load the core and content, provide libretro callbacks, route input, play audio, present video, and manage the in-game menu and saves. |
+| **Libretro core** | Run the emulated system and provide the features it supports, such as save states and disc switching. |
 
-Run each game in a separate `cabinet-runner` process. Keep frontend calls into the core and SDL rendering on that process's main thread. Since libretro does not guarantee API thread safety, avoid concurrent frontend calls into a core. [1]
+Home and the runner use SDL for windows, rendering, and input. Each game runs in a separate runner process. The runner makes frontend calls into the core and renders through SDL on its main thread. Home stays available to report launch failures and return the user to the library.
 
-## 6. Core and game lifecycle
+The runner loads the core library, registers callbacks, initializes the core, and loads content. It then runs the emulation loop using the core's audio and video timing. On exit it flushes save data, unloads the content, deinitializes the core, and closes the library.
 
-A typical launch proceeds as follows:
+## Interaction and defaults
 
-1. Resolve the selected game and its assigned or compatible core.
-2. Load the core library and resolve required libretro entry points.
-3. Register the frontend callbacks and query core/system information.
-4. Initialize the core, load game content, and obtain audio/video timing information.
-5. Start the emulation loop; translate input, run the core, queue audio, and present frames.
-6. On exit, unload the game, deinitialize the core, and release its library.
+- Keep the library and in-game menus navigable with a controller or keyboard. Use visible focus indicators and show the active confirm and back buttons.
+- Route navigation to the overlay while the game is paused. Use mapped gameplay input while playing.
+- Default to the core's aspect ratio, sharp bilinear scaling, and a shader stack with all effects off.
+- Choose the bundled core for the selected system by default and allow custom cores. Keep artwork optional and expose core-dependent actions according to the active core's capabilities.
+- Preserve source files on import and removal. Give each library entry a stable identity so relocation preserves its saves and configuration.
+- Keep the interface responsive during import and launch, and show actionable errors for missing content, missing cores, and failed launches.
 
-Treat every step as fallible. Show an actionable error—such as “Core file not found” or “This core does not support this game file”—and return the user to a stable UI state.
+The key design principle is: **make the common path simple, and keep advanced configuration available without making it mandatory.**
 
-Support software-rendered frames, OpenGL/OpenGL ES hardware contexts, and Vulkan hardware rendering through SDL. Dolphin, Flycast, SwanStation, Mupen64Plus-Next, PCEE2, and ARMSX2 prefer Vulkan by default; other cores prefer OpenGL, with explicit CLI overrides for both APIs. Vulkan shares the negotiated device with SDL and snapshots core images on the GPU, using fenced frame slots and GPU barriers for synchronization. Reject unsupported graphics APIs with a clear message. Create the negotiated graphics context before querying audio/video information, then allocate the framebuffer using the reported geometry.
-
-## 7. SDL event and input handling
-
-The SDL event loop handles window events, keyboard input, controller input, and controller hot-plugging. On controller addition, open the device and refresh available mappings; on removal, switch to another connected controller if available and notify the user without closing the game. SDL's gamepad events include device-added and device-removed notifications. [5,6]
-
-Separate **frontend navigation** from **gameplay input**. When the in-game menu is open, navigation input belongs to the menu; while playing, mapped controls go to the core. Provide a configurable menu shortcut and prevent that shortcut from also triggering a game action.
-
-## 8. Library and file handling
-
-Import adds a reference to a user-selected game file and records its path, display name, system/core association, and last-played time. Support manual system and core assignment when automatic identification is uncertain, as well as prompting the user to provide files such as a BIOS for the cores that require them. Missing files should be flagged in the library with an option to locate them again.
-
-Keep artwork and metadata optional and editable. Do not assume that a filename uniquely identifies a game, and do not fetch metadata or artwork from external services in the MVP. Do not add files or otherwise pollute the directory where the game files are located. 
-
-## 9. Persistence and saves
-
-Store frontend settings and the game library in a dedicated application-data directory. Keep per-game save data and save states distinct from the original content. Use permanent random library identities independent of readable save-folder names. Preserve the original filename stem for the folder, sanitizing filesystem-unsafe characters and adding a short identity suffix only for collisions. Persist both fields so moving or renaming a game preserves its saves. Keep raw battery saves game-named and core-managed files in their native layout. Keep core-binary hashes in save-state filenames within core-named subfolders, with descriptive metadata sidecars. Pass identity and folder name through `--game-id` and `--save-name`. Standalone launches without an explicit ID use Generic and retain content-hash or canonical-path-hash fallback identity; avoid reading entire disc images merely to identify them. No automatic migration from previous pre-alpha save layouts is required.
-
-On exit, flush the library database and settings. Save-state support should be exposed only when the loaded core offers the relevant capability; otherwise, hide or disable those actions and explain why.
-
-## 10. Accessibility and resilience
-
-- Maintain a visible focus indicator in every controller-navigable screen.
-- Support keyboard navigation and remappable actions.
-- Provide readable text scaling and high-contrast focus states.
-- Avoid relying on color alone to communicate status.
-- Keep the UI responsive during imports and core startup.
-- Recover cleanly from missing files, missing cores, controller disconnects, and core crashes.
-- Avoid using flashy animations if they compromise responsiveness in any way.
-
-## 11. Bundled libretro cores
-
-Cabinet comes bundled with several cores and is already set up to emulate various systems.
-The MVP release should be able to handle these systems.
-
-- Game Boy / Game Boy Color (Gambatte)
-- Game Boy Advance (mGBA)
-- GameCube (Dolphin)
-- Wii (Dolphin)
-- Game Gear (PicoDrive)
-- Nintendo Entertainment System / Famicom (FCEUmm)
-- Nintendo 64 (Mupen64Plus-Next)
-- Nintendo DS (MelonDS)
-- Sega Dreamcast (Flycast)
-- Sega Genesis / Mega Drive (PicoDrive)
-- Sega Master System (PicoDrive)
-- Sega Saturn (Beetle Saturn)
-- Sony PSP (PPSSPP)
-- Sony PlayStation (Swanstation)
-- Super Nintendo (bsnes)
-- TurboGrafx-16 / PC Engine (Mednafen)
-
-## 12. MVP acceptance criteria
-
-The first release is ready when a user can:
-
-1. Add a game file to the library and see it in a grid or list.
-2. A compatible installed core can be automatically recognized and the game can be launched.
-3. Play using a connected SDL-recognized gamepad or keyboard.
-4. Open and navigate the in-game menu with a controller.
-5. Pause, resume, and return to the library without restarting the application.
-6. Change basic video, audio, and input settings.
-
-The key product principle is: **make the common path simple, and keep advanced configuration available without making it mandatory.**
-
-[1] libretro-core-rs/spec/developing-cores.md at main — https://github.com/jefersondaniel/libretro-core-rs/blob/main/spec/developing-cores.md
-[2] API – Libretro — https://www.libretro.com/index.php/api/
-[3] OpenEmu — https://en.wikipedia.org/wiki/OpenEmu
-[4] OpenEmu - Multiple Video Game System — https://openemu.org/
-[5] SDL3 Example: input/02-joystick-events — https://examples.libsdl.org/SDL3/input/02-joystick-events/
-[6] SDL3/SDL_GamepadDeviceEvent — https://wiki.libsdl.org/SDL3/SDL_GamepadDeviceEvent
+See [Home library](library.md), [controls and configuration](controls.md), [video and performance](video.md), and [saves and storage](storage.md) for behavior and defaults. The [core lockfile](../cores.lock.json) defines the bundled catalog and architecture-specific selections.

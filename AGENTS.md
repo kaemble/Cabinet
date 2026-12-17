@@ -1,6 +1,6 @@
 # AGENTS
 
-Follow the [coding style](docs/style.md).
+Read the and [design goals](docs/design.md) and follow the [coding style](docs/style.md).
 
 Do not, under any circumstances, ever:
 
@@ -8,4 +8,3 @@ Do not, under any circumstances, ever:
 - Write commit messages, PR descriptions, or issues on behalf of the user.
 
 Keep comments to a reasonable level. Do not overexplain or add/remove comments from unrelated parts of the codebase.
-Don't add any "legacy" or "migration" code when schemas change.

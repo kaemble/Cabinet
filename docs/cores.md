@@ -8,7 +8,7 @@ Home uses installed cores or the configured development bundle, which defaults t
 
 Requires Linux, Python 3.12+, CMake, Make, a C/C++ compiler, pkg-config, and NASM for x86 assembly. Azahar requires CMake 3.25+; the PS2 shader dependencies require CMake 3.22.1+. Hardware cores also need target OpenGL/EGL/GLX and other development libraries. The [Debian Dockerfile](../packaging/debian/Dockerfile) lists the packages used for [release builds](building.md#debian-13-builds-with-docker).
 
-Recipes pin dependencies and submodules and use bundled static libraries where available. Runtime graphics and device interfaces come from the target system. PPSSPP 2.0 builds its bundled FFmpeg sources for both architectures.
+Recipes pin dependencies and submodules and use bundled static libraries where available. Runtime graphics and device interfaces come from the target system.
 
 ## Native and cross builds
 
@@ -49,7 +49,7 @@ Verification with `--core` checks selected recipes. Full verification and instal
 
 ### Sega cartridges
 
-PicoDrive is the default for Mega Drive, Master System, and Game Gear cartridges. Home extracts ZIP imports before launch. Mega Drive defaults to a six-button pad. Library entries using the previously bundled BlastEm core open in PicoDrive. Save states remain tied to the core that created them.
+PicoDrive is the default for Mega Drive, Master System, and Game Gear cartridges. Home extracts ZIP imports before launch. Mega Drive defaults to a six-button pad.
 
 PicoDrive's license restricts commercial use and sets source distribution requirements for modified builds. [PicoDrive license](https://github.com/libretro/picodrive/blob/1890c2932234c9d30f4cd3851d02228baae8f09e/COPYING)
 
@@ -59,7 +59,7 @@ bsnes loads cartridge content by path; Home extracts single-file SNES ZIP import
 
 ### Nintendo DS and 3DS
 
-melonDS DS enables OpenGL classic/compute rendering and native JIT support on both architectures. Cabinet uses OpenGL Compute at every internal resolution; resolution changes require restart. The cursor defaults to Never. See [controls](controls.md) for stylus input and [runner](runner.md#dual-screen-ds-and-3ds) for dual-screen mode.
+melonDS DS enables OpenGL classic/compute rendering and native JIT support on both architectures. Cabinet uses OpenGL Compute at every internal resolution; resolution changes require restart. See [controls](controls.md) for stylus input and [runner](runner.md#dual-screen-ds-and-3ds) for dual-screen mode.
 
 Azahar supports OpenGL and Vulkan with architecture-appropriate Dynarmic backends. Home opens `3ds`, `3dsx`, `cci`, `cxi`, `app`, `axf`, `elf`, `z3dsx`, `zcci`, and `zcxi` content directly by path. ZIP extraction is disabled for this system. Internal resolution is in Video; other advertised options are under Advanced → More Core options.
 
@@ -91,7 +91,7 @@ Configuration → Advanced → Run-ahead offers off (the default), 1, 2, or 3 fr
 
 bsnes and SwanStation use the same menu entry as an alias for `bsnes_run_ahead_frames` and `swanstation_Main_RunaheadFrameCount`. Changes through More Core options stay synchronized; Cabinet does not add frontend run-ahead to either core.
 
-Frontend run-ahead retains one frame of progress, executes the requested extra frames with repeated input, presents only the final frame's output, and restores the retained state in memory. It is suspended during fast-forward. Ordinary startup frames are allowed before serialization becomes available. OpenGL and Vulkan cores can use frontend run-ahead. For an unlisted core or one reporting incomplete serialization, pass `--force-runahead` to expose the setting. The accuracy of rollback depends on the core’s save states. A failed snapshot disables the setting; an unrecoverable rollback stops the session without writing speculative battery RAM.
+Single-instance run-ahead runs extra frames with repeated input, presents the final preview, then restores the retained state. For eligible software cores with frame-based audio, cycle past the single-instance choices to select 1–3 **Preemptive Frames**. This mode replays recent frames with updated input when input changes. Both modes require reliable save states and suspend during fast-forward. See [runner options](runner.md#session-options) for CLI overrides and timings.
 
 Higher values require more CPU time and may cause stuttering when execution exceeds the frame budget. Run-ahead reduces emulated input delay; display and audio buffering still contribute latency.
 

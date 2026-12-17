@@ -23,10 +23,12 @@ Test saves remain in the ignored build directory. No ROM is bundled.
 ## Screenshots and smoke tests
 
 ```sh
+profile_dir="$(mktemp -d)"
 ./build/cabinet-runner --rom "/path/to/game.gbc" \
   --core ./build/cores/x86_64/gambatte_libretro.so \
-  --frames 360 --screenshot /tmp/cabinet.bmp
-./build/cabinet --frames 60 --screenshot /tmp/cabinet-library.bmp
+  --data-dir "$profile_dir" --frames 360 --screenshot "$profile_dir/game.bmp"
+./build/cabinet --data-dir "$profile_dir" \
+  --frames 60 --screenshot "$profile_dir/library.bmp"
 ```
 
 The runner captures the final rendered window, reports received video frames, and fails if no frames arrive. Screenshots require a frame limit. `--frames` counts display-loop iterations, including paused loops and duplicate frames. Add `--paused` to capture the menu after the first video frame.

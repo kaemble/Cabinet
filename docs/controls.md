@@ -55,7 +55,7 @@ For Wii, **Input → Controller** selects Wii Remote + Nunchuck, Sideways Wii Re
 
 For melonDS DS, click or drag on the touchscreen. A drag starting inside stays captured and clamps at its edges until release; clicks outside are ignored. Touch respects letterboxing/scaling and is disabled in menus or while unfocused. `--core-option melonds_touch_mode=joystick` selects the core's controller stylus instead. Azahar handles touch mapping through its own screen-layout options; 3DS bindings include Circle Pad, C-stick, ZL/ZR, Home/Swap screens, and touchscreen press.
 
-Disconnecting the active pad selects another available pad; if none remain, the game pauses and keyboard navigation remains available. Reconnection does not resume automatically. Focus loss pauses by default. **Interface** can disable this or toggle hiding the mouse after five seconds of inactivity. With focus-loss pausing disabled, gamepad input remains active in the background.
+Disconnecting the active pad selects another available pad; if none remain, the game pauses and keyboard navigation remains available. Reconnection does not resume automatically. Focus loss pauses by default. **Interface** can disable focus-loss pausing. **Hide mouse cursor** offers Off, While inactive (after five seconds), and On (during play). With focus-loss pausing disabled, gamepad input remains active in the background.
 
 ## Settings scope
 

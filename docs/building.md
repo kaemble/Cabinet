@@ -1,18 +1,24 @@
 # Building and packaging
 
-## Local development
+## Build and run
 
-Python 3.12+, GNU `patch`, CMake 3.20+, a C++20 compiler, `glslangValidator` (`glslang-tools` on Debian), and the development packages for FreeType, Vulkan, LibArchive, SQLite, JPEG, PNG, JPEG XL (libjxl 0.11+ via pkg-config), libcurl, nlohmann_json, and OpenSSL Crypto are needed. Optional Armada support (`-DCABINET_ARMADA_DRM=ON`) also needs libdrm, GBM, EGL, Wayland, wayland-scanner, and wayland-protocols. Install SDL's platform development dependencies as well if its X11/Wayland/audio backends are wanted. Git is also needed by the core-bundle tests.
+Python 3.12+, GNU `patch`, CMake 3.20+, a C++20 compiler, `glslangValidator` (`glslang-tools` on Debian), and the development packages for FreeType, Vulkan, LibArchive, SQLite, JPEG, PNG, JPEG XL (libjxl 0.11+ via pkg-config), libcurl 7.85+, nlohmann_json, and OpenSSL Crypto are needed. Optional Armada support (`-DCABINET_ARMADA_DRM=ON`) also needs libdrm, GBM, EGL, Wayland, wayland-scanner, and wayland-protocols. Install SDL's platform development dependencies as well if its X11/Wayland/audio backends are wanted. Git is also needed by the core-bundle tests.
+
+Run these commands from the checkout root. The first command builds the pinned static version of SDL3 that Cabinet uses.
 
 ```sh
 python3 tools/build_sdl.py --jobs "$(nproc)"
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/build/sdl3-static" \
   -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel "$(nproc)"
-ctest --test-dir build --parallel 4 --output-on-failure
+python3 tools/build_cores.py --arch x86_64 --jobs "$(nproc)"
+./build/cabinet
 ```
 
-An arbitrary install prefix works too:
+Build the emulator cores separately from the frontend. Use `--arch aarch64` for a native ARM64 build. See [core builds](cores.md) for other build targets and bundled system assets. Supply any required firmware and follow the [system setup instructions](library.md#firmware-and-system-assets).
+
+In Cabinet's library, select a system and choose **Add game**. During play, **Esc** or **Start + Select/View** opens the in-game menu by default. Both `cabinet` and `cabinet-runner` provide `--help`. To run the automated suite, see [testing](testing.md).
+
 
 ```sh
 python3 tools/build_sdl.py --prefix sdl3-static --jobs "$(nproc)"
@@ -30,13 +36,11 @@ The helper also accepts `--toolchain cmake/toolchains/linux-aarch64.cmake` and a
 The build produces `cabinet` (Home) and `cabinet-runner` (game sessions), with embedded fonts and icons. Installation includes the [font licenses](../assets/fonts/), SDL license, and shader notices.
 
 ```sh
-python3 tools/build_cores.py --arch x86_64 --jobs "$(nproc)"
-./build/cabinet
 ./build/cabinet-runner --rom /path/to/game.gbc --core ./build/cores/x86_64/gambatte_libretro.so
 cmake --install build --prefix /path/to/install
 ```
 
-Build cores separately for the target architecture. Installation places executables in `bin/` and Home resources in `share/cabinet/`. Home finds the runner beside its executable and prefers installed resources, falling back to checkout resources for development. See [core builds](cores.md).
+Installation places executables in `bin/` and Home resources in `share/cabinet/`. Home finds the runner beside its executable and prefers installed resources, falling back to checkout resources for development. See [core builds](cores.md).
 
 ## Runner-only build
 
@@ -57,14 +61,14 @@ CMake requires the exact SDL version and the `SDL3::SDL3-static` target. The ver
 
 Debian 13 (trixie) is Cabinet's minimum Linux runtime baseline. Build release binaries and cores together in the container, which pins the Debian base image digest and installs packages from the standard Trixie repositories, including updates and security fixes. SDL and core inputs come from the repository lockfiles.
 
-Install Docker Engine (Linux containers) or Docker Desktop and Python 3.9+ on the host. Run from the checkout root with a local Docker daemon. If `nproc` is unavailable on the host, pass a positive integer to `--jobs`.
+From the checkout root, use a local Docker daemon in Linux container mode and Python 3.9+. The examples use the default job count. Set `--jobs N` to change build and mold link parallelism.
 
 ```sh
-python3 packaging/debian/build.py x86_64 cabinet --jobs "$(nproc)"
-python3 packaging/debian/build.py aarch64 sdl --jobs "$(nproc)"
-python3 packaging/debian/build.py aarch64 cores --jobs "$(nproc)"
-python3 packaging/debian/build.py aarch64 mgba --jobs "$(nproc)"
-python3 packaging/debian/build.py ArmadaOS cabinet --jobs "$(nproc)"
+python3 packaging/debian/build.py x86_64 cabinet
+python3 packaging/debian/build.py aarch64 sdl
+python3 packaging/debian/build.py aarch64 cores
+python3 packaging/debian/build.py aarch64 mgba
+python3 packaging/debian/build.py ArmadaOS cabinet
 ```
 
 | Preset | Target | Cabinet configuration |
@@ -79,9 +83,7 @@ ArmadaOS cross-builds compile Cabinet, static SDL, and the cores with `-O3 -marc
 
 `cabinet` builds static SDL and both frontend executables in Release mode with tests disabled. `sdl` builds SDL only. `cores` builds and verifies the locked bundle, and any core name listed by `--help` builds that core alone. Native frontend builds verify Debian runtime dependencies. Verify cross-built executables on Debian 13 ARM64.
 
-Docker core builds strip staged binaries before recording bundle checksums. Rerunning a build also strips completed cores in the selection.
-
-`--jobs` sets build parallelism and the thread count for links that GCC or Clang send to mold. Recipes that explicitly select another linker keep that selection. The aarch64 bsnes recipe selects GNU ld.bfd to avoid a mold linking issue.
+Docker core builds strip binaries before recording bundle checksums.
 
 Outputs and resumable work directories are under `release/docker/PRESET/IMAGE_ID/`. The script prints the exact path after a successful build. That directory contains:
 

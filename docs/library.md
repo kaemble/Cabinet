@@ -2,7 +2,7 @@
 
 ## Import and organize
 
-Press **Start** on a controller, **Esc** on the keyboard, or click **Menu** in the bottom bar to open Home's menu. It contains **Add custom entry**, **Settings**, **Close Cabinet**, and **SteamGridDB API key**. Close the running game before closing Cabinet.
+Press **Start** on a controller, **Esc** on the keyboard, or click **Menu** in the bottom bar to open Home's menu. It contains **Add custom entry**, **Settings**, **Close Cabinet**, and **SteamGridDB API key**.
 
 **Add custom entry** opens the core picker first. Select **ROM** to choose content, or skip it for a core that supports running without content. Custom entries appear under **Others** and pass ZIP files directly to the selected core.
 
@@ -14,13 +14,13 @@ Select a game to play it, mark it as a favorite, or remove it. Open **Details** 
 
 For PlayStation, PlayStation 2, Dreamcast, and GameCube, open **Details... → Multi-disc** to see the discs in order. An imported M3U supplies the initial list. Use **Add disc** to append an image or descriptor. Select a disc and press the north button or **Delete** to remove it from the list. Keep at least one disc. Press the west button or **M**, then move up or down to reorder. Confirm or press west or **M** again to keep the move, or go back to undo it. Choose **Save changes** in Details to apply the edited list. Cabinet keeps the original files and prepares a temporary M3U for play when needed. With two or more discs, Home enables **Select Disc** for cores that support live swapping.
 
-In **Details**, use **Box art: choose image** to preview a PNG, JPEG, or BMP cover, then select **Save changes**. Cabinet stores a PNG copy with a maximum side of 1024 pixels. The copy stays with the entry when you rename the game or move its ROM.
+In **Details**, use **Box art: choose image** to preview a PNG, JPEG, or BMP cover, then select **Save changes**. Cabinet stores a JPEG XL copy with a maximum side of 1024 pixels. The copy stays with the entry when you rename the game or move its ROM.
 
 Choose **Menu → SteamGridDB API key** to save, replace, or remove your [SteamGridDB API key](https://www.steamgriddb.com/profile/preferences/api). Cabinet stores it locally in `steamgriddb/key.conf` under the data directory, inside a directory accessible only to your user account. The key is masked in the menu and is sent only to the API, never to artwork downloads.
 
 With a key configured, Home searches during import using the game title or selected ZIP member. It prefers an exact title match and tries Alternate square grids, other square grids, PNG icons, then non-square grids. Save the preview with **Add to library**. Select the loading SteamGridDB row to cancel a lookup. Failed or cancelled lookups leave the import available, and duplicate imports keep their artwork.
 
-The **SteamGridDB: find box art** row in import review and **Details** searches with the current title. You can edit the search query and choose a matching game. The preferred cover is staged until you save; cancelling the editor discards it. Existing games can still use the local image chooser.
+In import review or **Details**, choose **SteamGridDB: find box art** to edit the title query and select a match. Save the entry to keep the staged cover.
 
 The sidebar shows system counts and filters for All games, Favorites, and Recently played. Use **F** or the search box to search, and the view button to switch between grid and list. View and search choices last for the session.
 

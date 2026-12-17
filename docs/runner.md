@@ -14,6 +14,7 @@ Set `CABINET_ALLOW_FILESYSTEM=1` or `CABINET_ALLOW_NETWORK=1` in Home's environm
 
 ## Launch content
 
+Example:
 ```sh
 ./build/cabinet-runner \
   --rom "/games/My Game.gbc" \
@@ -48,23 +49,19 @@ The runner starts fullscreen unless the system has a saved windowed preference. 
 | `--core-log-level LEVEL` | Core messages: `debug`, `info`, `warn` (default), `error`, or `off`. |
 | `--fast-forward` | Run uncapped with muted audio. Disables VSync, pacing waits, and pause on focus loss for this launch. |
 | `--force-runahead` | Override the core list and incomplete-state check for Run-ahead and Preemptive Frames. |
-| `--runahead-stats` | Print frontend run-ahead timings to standard output every five seconds and on exit. |
+| `--runahead-stats` | Report snapshot sizes and timings for serialization, restore, and core calls every five seconds and on exit. |
 | `--runahead-type single\|preemptive` | Choose the frontend run-ahead mode. Defaults to the saved mode or `single`. |
 | `--runahead-frames 1..3` | Set the frame count. Defaults to the saved count or Off. |
 
 Explicit command-line settings override saved preferences for that launch. Settings you change while playing are saved to the active configuration. See [controls](controls.md), [storage](storage.md), and [video](video.md) for configuration scope, save identity, and rendering options. Debug core logs can substantially slow emulation.
 
-For example, add `--runahead-type preemptive --runahead-frames 2` to use two preemptive frames. Add `--force-runahead` to try an unlisted core. Single-instance run-ahead can use software, OpenGL, or Vulkan rendering. Preemptive Frames uses software rendering and frame-based audio. Both modes require working save and restore callbacks.
-
-With `--runahead-stats`, each `[runahead]` summary shows the last and largest snapshot sizes in bytes, plus call counts and average and maximum elapsed milliseconds for `retro_serialize_size()`, `retro_serialize()`, `retro_unserialize()`, and `retro_run()` on retained and speculative frames. Speculative times are per core call. This flag works independently of `--timing-stats` and reports only frontend run-ahead activity. Enable Run-ahead in **Configuration → Advanced** to collect samples.
-
-On supported software cores, continue cycling the Run-ahead setting in **Configuration → Advanced** to reach Preemptive Frames. It keeps up to three recent states and replays those frames with the latest input after a change, muting replay audio and video. With steady input it saves one state and runs one frame per step. The two modes are mutually exclusive. With `--runahead-stats`, `[preemptive]` reports show replay calls instead of speculative calls.
+For example, add `--runahead-type preemptive --runahead-frames 2` to use two preemptive frames on an eligible software core. Single-instance run-ahead also supports OpenGL and Vulkan cores. See [run-ahead](cores.md#run-ahead) for eligibility and menu settings.
 
 For a multi-disc game, pass the core's playlist as content with `--rom "/games/My Game.m3u" --multi-disc`. When the game requests another disc, open the in-game menu, choose **Select Disc**, and select the requested disc. The runner resumes the same session and closes the virtual tray after the game has had time to see it open.
 
 ## Audio latency
 
-Use `--audio-latency 30` to try a smaller playback queue with either frame-based or callback audio. You can change Audio latency under Configuration → Audio during play, in 1 ms steps from 1 to 512 ms, or select Auto for the default target. Changes are saved per system in `config/audio/<system>.conf`, or for the game when a game config is active. The requested target has a floor of two SDL playback periods when the device reports its period. Frame-based audio also needs at least one core frame's worth of samples. A core can raise the target with `RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY`.
+Use `--audio-latency 32` to try a smaller playback queue with either frame-based or callback audio. You can change Audio latency under Configuration → Audio during play, in 1 ms steps from 1 to 512 ms, or select Auto for the default target. Changes are saved per system in `config/audio/<system>.conf`, or for the game when a game config is active. The requested target has a floor of two SDL playback periods when the device reports its period. Frame-based audio also needs at least one core frame's worth of samples. A core can raise the target with `RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY`.
 
 With Auto selected, callback audio targets 60 ms and frame-based audio targets 60 ms or three core frame periods, whichever is greater. Use `--timing-stats` to see the effective `audio_target_ms`, measured stream queue depth, and empty queue samples. The queue target measures buffered audio in the frontend.
 

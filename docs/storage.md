@@ -5,12 +5,13 @@
 | Data | Default location |
 | --- | --- |
 | Library database | `~/.local/share/cabinet/library.sqlite3` |
-| Box art | `~/.local/share/cabinet/boxart/<game identity>.png` |
+| Box art | `~/.local/share/cabinet/boxart/<game identity>.jxl` |
 | Firmware and system assets | `~/.local/share/cabinet/system/` |
 | Battery and core-managed saves | `~/.local/share/cabinet/saves/` |
 | Save states | `~/.local/share/cabinet/states/` |
+| Home preferences | `~/.config/cabinet/home.conf` |
 | Global runner preferences | `~/.config/cabinet/runner.conf` |
-| System settings and bindings | `~/.config/cabinet/{video,input}/` |
+| System settings and bindings | `~/.config/cabinet/{video,input,audio}/` |
 | Per-game configuration | `~/.config/cabinet/games/<system>/<game identity>/` |
 
 `--data-dir DIR` places game data under `DIR` and all configuration under `DIR/config/`. Home passes this root to its runner. Explicit `--system-dir`, `--save-dir`, and `--state-dir` override individual locations; the ROM directory is never implicitly used for saves, and ROMs are not modified.
@@ -45,4 +46,4 @@ Cabinet retains one previous complete version with a `.bak` suffix, including st
 
 There is one default state slot per game and core binary, with payloads up to 512 MiB. The runner fingerprints the core when it first needs to resolve or use a state slot, and a default save creates the state manifest. Changing the core binary selects a separate slot. An explicit state load rejects a conflicting fingerprint when metadata is present. Preserve the matching ROM and core binary for important states; matching version labels do not guarantee compatibility across builds or architectures. Battery-save compatibility between cores also varies.
 
-The runner restores total active playtime from `cabinet-game.txt`, starting at zero if no valid value exists. It checkpoints the total in the background every 15 seconds and on exit when changed. Home reads the file at startup and after a game exits, caching its playtime in the library for display. Playtime excludes paused time. A crash can lose time since the last completed checkpoint.
+The runner records active playtime in `cabinet-game.txt` every 15 seconds and on exit. Home reads it at startup and after a game exits. A crash can lose playtime since the last checkpoint.

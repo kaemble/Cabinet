@@ -1,20 +1,27 @@
 # Cabinet
 
-Cabinet is an SDL3 game-library frontend and libretro runner. Browse and organize games in the home window, then play in a separate window with gamepad and keyboard input, audio, save states, and an in-game menu.
+Cabinet is a game library and libretro frontend for Linux x86 and ARM64. Its goal is to make importing and playing games straightforward, with sensible defaults and optional per-system and per-game configuration.
 
-## Build and run
+## Supported systems
 
-Requires Python 3.12+, CMake 3.20+, a C++20 compiler, `glslangValidator`, pinned static SDL3, and development packages for FreeType, Vulkan, SQLite3, LibArchive, JPEG, libcurl, nlohmann_json, and OpenSSL Crypto. See [building](docs/building.md) for platform dependencies and release builds.
-
-```sh
-python3 tools/build_sdl.py --jobs "$(nproc)"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$PWD/build/sdl3-static"
-cmake --build build --parallel "$(nproc)"
-python3 tools/build_cores.py --arch x86_64 --jobs "$(nproc)"
-./build/cabinet
-```
-
-Use `--arch aarch64` for a native ARM64 core build. Cores are built separately from the frontend; firmware must be supplied by the user. In Home, select a system and choose **Add game**. During play, **Escape** or **Start + Select/View** opens the menu. Both executables provide `--help`.
+- Game Boy / Game Boy Color (Gambatte)
+- Game Boy Advance (mGBA)
+- GameCube (Dolphin)
+- Wii (Dolphin)
+- Game Gear (PicoDrive)
+- Microsoft Xbox (hakuX-lr) 
+- Nintendo Entertainment System / Famicom (FCEUmm)
+- Nintendo 3DS (Azahar)
+- Nintendo 64 (Mupen64Plus-Next)
+- Nintendo DS (MelonDS)
+- Sega Genesis / Mega Drive (PicoDrive)
+- Sega Master System (PicoDrive)
+- Sega Saturn (Mednafen-Saturn)
+- Sony PSP (PPSSPP)
+- Sony PlayStation (SwanStation)
+- Sony PlayStation 2 (PCEE2 on x86, ARMSX2 on ARM64)
+- Super Nintendo (Bsnes)
+- TurboGrafx-16 / PC Engine (Mednafen-PCE)
 
 ## Documentation
 
@@ -29,4 +36,6 @@ Use `--arch aarch64` for a native ARM64 core build. Cores are built separately f
 - [Armada dual-screen output](docs/armada-dual-screen.md): direct panel rendering and device validation.
 - [Coding style](docs/style.md) and [design](docs/design.md).
 
-Cabinet supports player-one input, DS/3DS touch, and Wii pointer input. Multiplayer mapping and Direct3D rendering are not implemented. Compatibility depends on the core, content, and graphics driver.
+Compatibility depends on the core, content, and graphics driver.
+
+Cabinet doesn't download games, BIOS, firmware or key files. Bring dumps of games and consoles you own.
