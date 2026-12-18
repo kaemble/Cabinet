@@ -57,6 +57,37 @@ void test_bgra_upload()
     require(!convert_to_bgra(SDL_PIXELFORMAT_RGB565, 2, 2, rgb565, 2, buffer), "Accepted a truncated source row");
 }
 
+template <typename Pixel>
+void test_bgra_rows(SDL_PixelFormat format, int width, int height)
+{
+    const int row_bytes = width * sizeof(Pixel);
+#if defined(__aarch64__) && defined(__ARM_NEON) && SDL_BYTEORDER == SDL_LIL_ENDIAN
+    const int offset = 1, pitch = row_bytes + 3;
+#else
+    // SDL's fallback blitters can advance rows in whole pixels.
+    const int offset = 0, pitch = row_bytes + sizeof(Pixel);
+#endif
+    const int target_pitch = width * 4;
+    const std::byte padding{0x4b};
+    std::vector<Pixel> input(width * height);
+    std::vector<std::byte> src(offset + pitch * height, padding);
+    std::vector<std::byte> expected(target_pitch * height + 16, padding);
+    auto output = expected;
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        input[i] = static_cast<Pixel>(i * 0x9e3779b1u);
+    }
+    for (int y = 0; y < height; ++y)
+    {
+        std::memcpy(src.data() + offset + y * pitch, input.data() + y * width, row_bytes);
+    }
+    require(SDL_ConvertPixels(width, height, format, input.data(), row_bytes, SDL_PIXELFORMAT_BGRA32,
+                              expected.data(), target_pitch), SDL_GetError());
+    require(software_upload::convert_to_bgra(format, width, height, src.data() + offset, pitch, output) == target_pitch,
+            "Unexpected BGRA upload pitch");
+    require(output == expected, "BGRA upload changed pixels or overwrote trailing padding");
+}
+
 void test_conversion(SDL_PixelFormat format, unsigned width, unsigned height)
 {
     const auto src_bytes = width * sizeof(std::uint16_t), dst_bytes = width * sizeof(std::uint32_t);
@@ -95,6 +126,11 @@ int main()
     {
         test_formats();
         test_bgra_upload();
+        for (const int width : {3, 4, 15, 16, 17, 31, 257})
+        {
+            test_bgra_rows<std::uint16_t>(SDL_PIXELFORMAT_RGB565, width, 256);
+            test_bgra_rows<std::uint32_t>(SDL_PIXELFORMAT_XRGB8888, width, 256);
+        }
         for (const auto format : upload_formats)
         {
             test_conversion(format, 257, 256); // Cover every input word, including the unused high bit.

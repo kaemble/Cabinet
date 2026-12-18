@@ -123,6 +123,64 @@ inline void convert_xrgb1555(SDL_PixelFormat format, unsigned width, unsigned he
     }
 }
 
+#if defined(__aarch64__) && defined(__ARM_NEON) && SDL_BYTEORDER == SDL_LIL_ENDIAN
+inline void opaque_xrgb8888(const std::uint8_t* src, std::uint8_t* dst, int width)
+{
+    for (; width >= 16; width -= 16)
+    {
+        auto pixels = vld4q_u8(src);
+        pixels.val[3] = vdupq_n_u8(255);
+        vst4q_u8(dst, pixels);
+        src += sizeof(pixels);
+        dst += sizeof(pixels);
+    }
+    constexpr std::uint32_t alpha = 0xff000000;
+    for (; width >= 4; width -= 4)
+    {
+        const auto pixels = vreinterpretq_u32_u8(vld1q_u8(src));
+        vst1q_u8(dst, vreinterpretq_u8_u32(vorrq_u32(pixels, vdupq_n_u32(alpha))));
+        src += sizeof(pixels);
+        dst += sizeof(pixels);
+    }
+    for (; width > 0; --width)
+    {
+        std::uint32_t pixel;
+        std::memcpy(&pixel, src, sizeof(pixel));
+        pixel |= alpha;
+        std::memcpy(dst, &pixel, sizeof(pixel));
+        src += sizeof(pixel);
+        dst += sizeof(pixel);
+    }
+}
+
+inline void expand_rgb565(const std::uint8_t* src, std::uint8_t* dst, int width)
+{
+    int x = 0;
+    for (; width - x >= 16; x += 16)
+    {
+        const auto pixels = vld2q_u8(src + 2 * x);
+        // Align each channel to the high bits, then repeat its leading bits.
+        const auto r = pixels.val[1];
+        const auto g = vsriq_n_u8(vshlq_n_u8(r, 5), pixels.val[0], 3);
+        const auto b = vshlq_n_u8(pixels.val[0], 3);
+        const uint8x16x4_t color{{vsriq_n_u8(b, b, 5), vsriq_n_u8(g, g, 6), vsriq_n_u8(r, r, 5), vdupq_n_u8(255)}};
+        vst4q_u8(dst + 4 * x, color);
+    }
+    for (; x < width; ++x)
+    {
+        std::uint16_t pixel;
+        std::memcpy(&pixel, src + 2 * x, sizeof(pixel));
+        const auto r = pixel >> 11;
+        const auto g = (pixel >> 5) & 63;
+        const auto b = pixel & 31;
+        dst[4 * x] = (b << 3) | (b >> 2);
+        dst[4 * x + 1] = (g << 2) | (g >> 4);
+        dst[4 * x + 2] = (r << 3) | (r >> 2);
+        dst[4 * x + 3] = 255;
+    }
+}
+#endif
+
 inline int convert_to_bgra(SDL_PixelFormat format, int width, int height, const void* pixels, int pitch,
                            std::vector<std::byte>& buffer)
 {
@@ -158,6 +216,25 @@ inline int convert_to_bgra(SDL_PixelFormat format, int width, int height, const 
         expand_xrgb1555<true>(width, height, pixels, pitch, buffer.data(), target_pitch, true);
         return target_pitch;
     }
+#if defined(__aarch64__) && defined(__ARM_NEON) && SDL_BYTEORDER == SDL_LIL_ENDIAN
+    if (format == SDL_PIXELFORMAT_XRGB8888 || format == SDL_PIXELFORMAT_RGB565)
+    {
+        for (std::size_t y = 0; y < static_cast<std::size_t>(height); ++y)
+        {
+            const auto* src = static_cast<const std::uint8_t*>(pixels) + y * pitch;
+            auto* dst = reinterpret_cast<std::uint8_t*>(buffer.data()) + y * target_pitch;
+            if (format == SDL_PIXELFORMAT_XRGB8888)
+            {
+                opaque_xrgb8888(src, dst, width);
+            }
+            else
+            {
+                expand_rgb565(src, dst, width);
+            }
+        }
+        return target_pitch;
+    }
+#endif
     return SDL_ConvertPixels(width, height, format, pixels, pitch, SDL_PIXELFORMAT_BGRA32, buffer.data(), target_pitch)
                ? target_pitch : 0;
 }
