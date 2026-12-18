@@ -1652,12 +1652,12 @@
       ]
     },
     "armsx2": {
-      "version": "git-46f157520540",
+      "version": "3.0.4",
       "repository": "https://github.com/ARMSX2/ARMSX2.git",
-      "commit": "46f157520540a2538b8cb48f4695398ef2908025",
-      "source": "https://codeload.github.com/ARMSX2/ARMSX2/tar.gz/46f157520540a2538b8cb48f4695398ef2908025",
-      "sha256": "d15e92d6aefbb12e05707bdf63f9e86d2279fbc944854839dbcce041e5b3c80b",
-      "source_directory": "ARMSX2-46f157520540a2538b8cb48f4695398ef2908025",
+      "commit": "1a505bd7714a6a675752fd4a3c32a4aaf78a4eee",
+      "source": "https://codeload.github.com/ARMSX2/ARMSX2/tar.gz/1a505bd7714a6a675752fd4a3c32a4aaf78a4eee",
+      "sha256": "352ef0399db3aaa6b3bb6b9c95df2b03239380be365b1d27c0ad36a4b5681bef",
+      "source_directory": "ARMSX2-1a505bd7714a6a675752fd4a3c32a4aaf78a4eee",
       "license": "GPL-3.0-or-later",
       "license_files": [
         "COPYING.GPLv3"
