@@ -5,22 +5,22 @@
 
 namespace
 {
-std::string format_playtime(std::int64_t seconds)
+std::string format_playtime(std::int64_t seconds, bool compact = false)
 {
     if (seconds == 0)
     {
-        return "0 minutes";
+        return compact ? "0m" : "0 minutes";
     }
     if (seconds < 60)
     {
-        return "Less than a minute";
+        return compact ? "<1m" : "Less than a minute";
     }
     const auto hours = seconds / 3600;
     const auto minutes = (seconds / 60) % 60;
     std::string result;
     if (hours)
     {
-        result = std::to_string(hours) + ((hours == 1) ? " hour" : " hours");
+        result = std::to_string(hours) + (compact ? "h" : (hours == 1) ? " hour" : " hours");
     }
     if (minutes)
     {
@@ -28,7 +28,7 @@ std::string format_playtime(std::int64_t seconds)
         {
             result += ' ';
         }
-        result += std::to_string(minutes) + ((minutes == 1) ? " minute" : " minutes");
+        result += std::to_string(minutes) + (compact ? "m" : (minutes == 1) ? " minute" : " minutes");
     }
     return result;
 }
@@ -255,7 +255,7 @@ void Home::Layout::resize(int window_width, int window_height)
     header_height = std::max(48.0f, heading * 1.25f);
     toolbar_height = std::max(40.0f, body * 2.4f);
     grid_top = gap * 3 + header_height + toolbar_height;
-    row_height = std::max(49.0f, body * 2.8f);
+    row_height = body * 3 + gap / 2;
     system_height = body * 1.9f;
     systems_top = gap * 4 + body * 2 + 3 * (system_height + compact_row_gap);
     columns =
@@ -267,7 +267,7 @@ void Home::Layout::resize(int window_width, int window_height)
     card_height = card_width + caption_height;
     grid_rows = std::max(1, static_cast<int>((available + gap) / (card_height + gap)));
     list_rows =
-        std::max(1, static_cast<int>((available - body + gap) / (row_height + gap)));
+        std::max(1, static_cast<int>((available - body - gap / 2) / (row_height + gap / 2)));
 }
 
 void Home::update_layout()
@@ -450,19 +450,27 @@ void Home::draw()
         }
         first_row = std::clamp(first_row, 0, std::max(0, (static_cast<int>(visible.size()) + cols - 1) / cols - rows));
         const int detail = std::max(12, l.body * 2 / 3);
-        float playtime_width = 104;
+        const int metadata = l.body * 5 / 6;
+        const float preview = l.row_height - l.gap;
+        const float title_x = l.left + preview + l.gap * 1.5f;
+        const float system_width = l.content * .24f;
+        if (list_view && !measured_playtime_width)
+        {
+            measured_playtime_width = l.body * 6;
+            for (const auto& g : visible)
+            {
+                const float width = text.width(format_playtime(g.playtime), metadata);
+                measured_playtime_width = std::max(measured_playtime_width, width);
+            }
+        }
+        const float playtime_width = std::min(measured_playtime_width, l.content * .24f);
+        const float playtime_x = right - l.gap - playtime_width;
+        const float system_x = playtime_x - l.gap - system_width;
         if (list_view)
         {
-            if (!measured_playtime_width)
-            {
-                measured_playtime_width = playtime_width;
-                for (const auto& g : visible)
-                {
-                    measured_playtime_width = std::max(measured_playtime_width, text.width(format_playtime(g.playtime), detail));
-                }
-            }
-            playtime_width = std::min(measured_playtime_width, l.content * .45f);
-            label(right - playtime_width - l.gap, l.grid_top, "Playtime", detail, muted, playtime_width);
+            label(title_x, l.grid_top, "Title", metadata, muted, system_x - title_x - l.gap);
+            label(system_x, l.grid_top, "System", metadata, muted, system_width);
+            label(playtime_x, l.grid_top, "Playtime", metadata, muted, playtime_width);
         }
         // Navigation counts complete rows, but drawing also includes the next
         // row wherever it intersects the pane, as a preview of more games.
@@ -480,23 +488,32 @@ void Home::draw()
             const auto& g = visible[i];
             int sys = system_index(g.system);
             const bool missing = game_file_missing(g), active = i == selected && focus == 1;
-            const std::string status = missing     ? "File missing"
-                                       : (sys < 0) ? "Unknown system"
-                                                   : systems()[sys].short_name;
+            const std::string system = (sys < 0) ? "Unknown system" : systems()[sys].short_name;
             if (list_view)
             {
-                SDL_FRect rect{l.left, l.grid_top + l.body + (i - first_row) * (l.row_height + l.gap), l.content,
-                               l.row_height};
-                button(rect, "", active, 1, i);
-                label(rect.x + l.gap, rect.y + 4, g.title, l.body, ink, rect.w - l.gap * 2);
-                label(rect.x + l.gap, rect.y + l.body + 7, status, detail, muted,
-                      rect.w - playtime_width - l.gap * 4 - detail);
+                const float y = l.grid_top + l.body + l.gap + (i - first_row) * (l.row_height + l.gap / 2);
+                button({l.left, y, l.content, l.row_height}, "", active, 1, i);
+                const SDL_FRect image{l.left + l.gap / 2, y + l.gap / 2, preview, preview};
+                if (!boxart.draw(g.save_id, image))
+                {
+                    text.icon(image.x, image.y, preview, "placeholder");
+                }
+                const float center = y + l.row_height / 2;
+                const float title_width = system_x - l.gap - title_x - (g.favorite ? l.body + l.gap / 2 : 0);
+                label(title_x, center - l.body * .65f - (missing ? detail * .7f : 0), g.title, l.body, ink, title_width);
+                if (missing)
+                {
+                    label(title_x, center + 3, "File missing", detail, muted, title_width);
+                }
                 if (g.favorite)
                 {
-                    text.icon(right - playtime_width - l.gap * 2 - detail, rect.y + l.body + 7, detail, "star");
+                    text.icon(system_x - l.gap - l.body, center - l.body / 2.0f, l.body, "star");
                 }
-                label(right - playtime_width - l.gap, rect.y + l.body + 7, format_playtime(g.playtime), detail, muted,
-                      playtime_width);
+                const float metadata_y = center - metadata * .65f;
+                const bool full_name = (sys >= 0) && (text.width(systems()[sys].name, metadata) <= system_width);
+                label(system_x, metadata_y, full_name ? systems()[sys].name : system, metadata, muted, system_width);
+                label(playtime_x, metadata_y, format_playtime(g.playtime, measured_playtime_width > playtime_width),
+                      metadata, muted, playtime_width);
             }
             else
             {
@@ -523,7 +540,7 @@ void Home::draw()
                     text.icon(rect.x + rect.w - l.gap - star_size, rect.y + l.gap, star_size, "star");
                 }
                 grid_titles.draw(x + l.gap, y + l.card_height - l.gap - l.body - detail - 4, g.title, l.body, ink, art);
-                label(x + l.gap, y + l.card_height - l.gap - detail, status, detail, muted, art);
+                label(x + l.gap, y + l.card_height - l.gap - detail, missing ? "File missing" : system, detail, muted, art);
             }
         }
         SDL_SetRenderClipRect(renderer, nullptr);
