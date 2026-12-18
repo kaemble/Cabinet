@@ -5,6 +5,8 @@
 
 namespace
 {
+constexpr float selection_border = 3;
+
 std::string format_playtime(std::int64_t seconds, bool compact = false)
 {
     if (seconds == 0)
@@ -211,7 +213,8 @@ void Home::button(SDL_FRect rect, const std::string& title, bool active, int kin
         else
         {
             box(rect, accent);
-            box({rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6}, {40, 49, 71, 255});
+            box({rect.x + selection_border, rect.y + selection_border,
+                 rect.w - 2 * selection_border, rect.h - 2 * selection_border}, {40, 49, 71, 255});
         }
     }
     else
@@ -451,8 +454,8 @@ void Home::draw()
         first_row = std::clamp(first_row, 0, std::max(0, (static_cast<int>(visible.size()) + cols - 1) / cols - rows));
         const int detail = std::max(12, l.body * 2 / 3);
         const int metadata = l.body * 5 / 6;
-        const float preview = l.row_height - l.gap;
-        const float title_x = l.left + preview + l.gap * 1.5f;
+        const float preview = l.row_height - 2 * selection_border;
+        const float title_x = l.left + l.row_height + l.gap / 2;
         const float system_width = l.content * .24f;
         if (list_view && !measured_playtime_width)
         {
@@ -493,7 +496,7 @@ void Home::draw()
             {
                 const float y = l.grid_top + l.body + l.gap + (i - first_row) * (l.row_height + l.gap / 2);
                 button({l.left, y, l.content, l.row_height}, "", active, 1, i);
-                const SDL_FRect image{l.left + l.gap / 2, y + l.gap / 2, preview, preview};
+                const SDL_FRect image{l.left + selection_border, y + selection_border, preview, preview};
                 if (!boxart.draw(g.save_id, image))
                 {
                     text.icon(image.x, image.y, preview, "placeholder");
