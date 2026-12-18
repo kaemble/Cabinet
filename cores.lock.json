@@ -547,11 +547,11 @@
     },
     "ppsspp": {
       "repository": "https://github.com/hrydgard/ppsspp.git",
-      "commit": "30ac244e064748164c2ea4a135a597761aa1ab63",
-      "source": "https://codeload.github.com/hrydgard/ppsspp/tar.gz/30ac244e064748164c2ea4a135a597761aa1ab63",
-      "sha256": "94d1db6774327f9e26cae2b9b3671eb04f6c55728075399c7a7a30db3fe4a358",
-      "source_directory": "ppsspp-30ac244e064748164c2ea4a135a597761aa1ab63",
-      "version": "v2.0",
+      "commit": "267700baf996270cbc17dc8df31d6f817f6a25b2",
+      "source": "https://codeload.github.com/hrydgard/ppsspp/tar.gz/267700baf996270cbc17dc8df31d6f817f6a25b2",
+      "sha256": "aa9df9fb35d716cd23b632eb2290f914b80dbe011cfccb4caeadd65e4c4bae32",
+      "source_directory": "ppsspp-267700baf996270cbc17dc8df31d6f817f6a25b2",
+      "version": "v2.0.1",
       "license": "GPL-3.0-or-later",
       "license_files": [
         "LICENSE.TXT"
@@ -717,10 +717,10 @@
         {
           "path": "ext/aemu_postoffice",
           "repository": "https://github.com/Kethen/aemu_postoffice.git",
-          "commit": "5605688fa5b5c8d44934b726a01e0a4cb938bb50",
-          "source": "https://codeload.github.com/Kethen/aemu_postoffice/tar.gz/5605688fa5b5c8d44934b726a01e0a4cb938bb50",
-          "sha256": "d2e1dbad2b6909df183b2163092509b0f22a94d6e995e8cfa56c07d587a61bdf",
-          "source_directory": "aemu_postoffice-5605688fa5b5c8d44934b726a01e0a4cb938bb50"
+          "commit": "f9ac614f2962b7096beaf6d86bd00c727ce895a0",
+          "source": "https://codeload.github.com/Kethen/aemu_postoffice/tar.gz/f9ac614f2962b7096beaf6d86bd00c727ce895a0",
+          "sha256": "316e4ed0cf631d91036f5ac1b3a766aac9fc684be68033bec1d52546d01b3b21",
+          "source_directory": "aemu_postoffice-f9ac614f2962b7096beaf6d86bd00c727ce895a0"
         }
       ],
       "artifact_path": "lib/ppsspp_libretro.so"
