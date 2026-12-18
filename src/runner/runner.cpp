@@ -1295,7 +1295,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     {
         throw std::runtime_error("ROM is empty");
     }
-    std::vector<char> content;
+    GameContent content;
 
     if (!fs::is_regular_file(core_path))
     {
@@ -1344,10 +1344,11 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     session.frontend.runahead_available = options.force_runahead || deterministic_core(core_path);
     if (!contentless && !info.need_fullpath)
     {
-        content = read_content(rom_path);
+        content = read_game_content(rom_path);
     }
     session.dual_screen = dual_screen;
-    const auto files = prepare_game_files(session.saves, options, data_dir, input_system, core_path, rom_path, info, content);
+    const auto files = prepare_game_files(session.saves, options, data_dir, input_system, core_path, rom_path, info,
+                                          content.hash);
     const auto& game_config_dir = files.game_config_dir;
     apply_session_settings(session, options, game_config_dir, input_system, info.library_name);
     session.core.api.set_environment(environment);
@@ -1372,8 +1373,7 @@ static int run_game_session(const RunnerOptions& inherited, const RunnerOptions&
     {
         session.saves.state_path = fs::absolute(options.state_file);
     }
-    retro_game_info game{rom_path.c_str(), info.need_fullpath ? nullptr : content.data(),
-                         info.need_fullpath ? 0 : content.size(), nullptr};
+    retro_game_info game{rom_path.c_str(), content.data.get(), content.size, nullptr};
     if (!session.core.load_game(contentless ? nullptr : &game))
     {
         throw std::runtime_error(

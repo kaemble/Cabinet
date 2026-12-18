@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstddef>
 #include <SDL3/SDL.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -31,5 +32,6 @@ private:
     std::array<FT_Face, 3> faces{};
     std::map<std::pair<int, std::uint32_t>, Glyph> glyphs;
     std::map<std::string, SDL_Texture*> icons;
+    FT_Face font_face(std::size_t index);
     Glyph& glyph(std::uint32_t code, int size);
 };

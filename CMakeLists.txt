@@ -13,6 +13,11 @@ find_package(Vulkan REQUIRED)
 find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter)
 find_program(CABINET_GLSLANG_VALIDATOR NAMES glslangValidator REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "LINKER:-z,pack-relative-relocs" CABINET_LINKER_PACK_RELATIVE_RELOCS)
+endif()
+
 # Convert assets only when their inputs change, rather than on every configure.
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(CABINET_FONT_FILES
@@ -156,6 +161,9 @@ if(CABINET_ARMADA_DRM)
 endif()
 add_executable(cabinet-runner src/runner/runner_main.cpp src/runner/runner_network.cpp src/runner/runner_filesystem.cpp)
 target_link_libraries(cabinet-runner PRIVATE cabinet_runner_core)
+if(CABINET_LINKER_PACK_RELATIVE_RELOCS)
+  target_link_options(cabinet-runner PRIVATE "LINKER:-z,pack-relative-relocs")
+endif()
 install(TARGETS cabinet-runner RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(CABINET_BUILD_HOME)
@@ -212,6 +220,9 @@ if(CABINET_BUILD_HOME)
     CABINET_DATA_SUBDIR="../${CMAKE_INSTALL_DATADIR}/cabinet")
   add_executable(cabinet src/home/main.cpp)
   target_link_libraries(cabinet PRIVATE cabinet_home)
+  if(CABINET_LINKER_PACK_RELATIVE_RELOCS)
+    target_link_options(cabinet PRIVATE "LINKER:-z,pack-relative-relocs")
+  endif()
   # Building the home target also supplies its default sibling runner.
   add_dependencies(cabinet cabinet-runner)
   install(TARGETS cabinet RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

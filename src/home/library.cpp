@@ -10,6 +10,7 @@
 #include <cctype>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 static std::string lower(std::string s)
@@ -340,7 +341,7 @@ static std::vector<fs::path> stored_discs(sqlite3* db, std::int64_t id, const ch
     return paths;
 }
 
-static Game read_game(sqlite3* db, sqlite3_stmt* row)
+static Game read_game(sqlite3* db, sqlite3_stmt* row, std::string core)
 {
     auto text = [&](int column)
     {
@@ -351,7 +352,7 @@ static Game read_game(sqlite3* db, sqlite3_stmt* row)
             text(1),
             text(2),
             text(3),
-            resolved_core(text(4)),
+            std::move(core),
             sqlite3_column_int(row, 5) != 0,
             sqlite3_column_int64(row, 6),
             text(7),
@@ -376,10 +377,16 @@ std::vector<Game> Library::games() const
         "coalesce((SELECT flags FROM game_runner_flags WHERE game_id=games.id),''),"
         "exists(SELECT 1 FROM game_disc_orders WHERE game_id=games.id) FROM games ORDER BY title COLLATE NOCASE,id");
     std::vector<Game> result;
+    std::unordered_map<std::string, std::string> cores;
     int code;
     while ((code = sqlite3_step(q.stmt)) == SQLITE_ROW)
     {
-        result.push_back(read_game(db, q.stmt));
+        auto [core, inserted] = cores.try_emplace(reinterpret_cast<const char*>(sqlite3_column_text(q.stmt, 4)));
+        if (inserted)
+        {
+            core->second = resolved_core(core->first);
+        }
+        result.push_back(read_game(db, q.stmt, core->second));
     }
     if (code != SQLITE_DONE)
     {
@@ -404,7 +411,7 @@ std::optional<Game> Library::game(std::int64_t id) const
     {
         throw std::runtime_error(sqlite3_errmsg(db));
     }
-    return read_game(db, q.stmt);
+    return read_game(db, q.stmt, resolved_core(reinterpret_cast<const char*>(sqlite3_column_text(q.stmt, 4))));
 }
 bool Library::source_changed(const Game& game, const Game& previous)
 {
@@ -711,7 +718,7 @@ std::vector<Game> filter_games(const std::vector<Game>& games, const std::string
         {
             continue;
         }
-        if (lower(game.title).find(normalized_query) == std::string::npos)
+        if (!normalized_query.empty() && lower(game.title).find(normalized_query) == std::string::npos)
         {
             continue;
         }

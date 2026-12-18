@@ -82,9 +82,21 @@ extern const unsigned long cabinet_wqy_microhei_font_size;
 
 TextRenderer::TextRenderer(SDL_Renderer* renderer, float width_scale) : renderer(renderer), width_scale(width_scale)
 {
-    if (FT_Init_FreeType(&library))
+}
+FT_Face TextRenderer::font_face(std::size_t index)
+{
+    if (faces[index])
     {
-        throw std::runtime_error("Could not initialize font renderer");
+        return faces[index];
+    }
+    if (!library)
+    {
+        FT_Library opened = nullptr;
+        if (FT_Init_FreeType(&opened))
+        {
+            throw std::runtime_error("Could not initialize font renderer");
+        }
+        library = opened;
     }
     using FontData = std::pair<const unsigned char*, unsigned long>;
     const std::array fonts{
@@ -92,20 +104,21 @@ TextRenderer::TextRenderer(SDL_Renderer* renderer, float width_scale) : renderer
         FontData{cabinet_onest_regular_font_data, cabinet_onest_regular_font_size},
         FontData{cabinet_wqy_microhei_font_data, cabinet_wqy_microhei_font_size}};
     static_assert(std::tuple_size_v<decltype(fonts)> == std::tuple_size_v<decltype(faces)>);
-    for (std::size_t i = 0; i < faces.size(); ++i)
+    const auto& [data, size] = fonts[index];
+    FT_Face face = nullptr;
+    if (FT_New_Memory_Face(library, data, static_cast<FT_Long>(size), 0, &face))
     {
-        const auto& [data, size] = fonts[i];
-        if (FT_New_Memory_Face(library, data, static_cast<FT_Long>(size), 0, &faces[i]))
-        {
-            FT_Done_FreeType(library);
-            throw std::runtime_error("Cabinet font could not be loaded");
-        }
+        throw std::runtime_error("Cabinet font could not be loaded");
     }
+    return faces[index] = face;
 }
 TextRenderer::~TextRenderer()
 {
     set_renderer(nullptr);
-    FT_Done_FreeType(library);
+    if (library)
+    {
+        FT_Done_FreeType(library);
+    }
 }
 void TextRenderer::set_renderer(SDL_Renderer* value)
 {
@@ -131,15 +144,15 @@ TextRenderer::Glyph& TextRenderer::glyph(std::uint32_t code, int size)
     {
         return found->second;
     }
-    FT_Face face = faces.front();
-    FT_UInt index = 0;
-    for (auto candidate : faces)
+    FT_Face face = font_face(0);
+    FT_UInt index = FT_Get_Char_Index(face, code);
+    for (std::size_t i = 1; !index && i < faces.size(); ++i)
     {
+        auto candidate = font_face(i);
         index = FT_Get_Char_Index(candidate, code);
         if (index)
         {
             face = candidate;
-            break;
         }
     }
     const FT_F26Dot6 height = static_cast<FT_F26Dot6>(size) * 64;

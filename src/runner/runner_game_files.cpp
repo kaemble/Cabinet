@@ -67,12 +67,7 @@ std::string file_fingerprint(std::FILE* file, const fs::path& path)
     return result.hex();
 }
 
-static std::string fingerprint(const std::vector<char>& bytes)
-{
-    return fingerprint(std::string_view(bytes.data(), bytes.size()));
-}
-
-std::vector<char> read_content(const fs::path& path)
+GameContent read_game_content(const fs::path& path)
 {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
@@ -84,18 +79,30 @@ std::vector<char> read_content(const fs::path& path)
     {
         throw std::runtime_error("File is empty or unreadable: " + path.string());
     }
-    std::vector<char> bytes(static_cast<std::size_t>(size));
+    GameContent content;
+    content.size = static_cast<std::size_t>(size);
+    content.data = std::make_unique_for_overwrite<char[]>(content.size);
     file.seekg(0);
-    if (!file.read(bytes.data(), static_cast<std::streamsize>(bytes.size())))
+    Fingerprint hash;
+    constexpr std::size_t chunk_size = 64 * 1024;
+    for (std::size_t offset = 0; offset < content.size;)
     {
-        throw std::runtime_error("Cannot read file: " + path.string());
+        const auto count = std::min(chunk_size, content.size - offset);
+        auto* chunk = content.data.get() + offset;
+        if (!file.read(chunk, static_cast<std::streamsize>(count)))
+        {
+            throw std::runtime_error("Cannot read file: " + path.string());
+        }
+        hash.update({chunk, count});
+        offset += count;
     }
-    return bytes;
+    content.hash = hash.hex();
+    return content;
 }
 
 GameFiles prepare_game_files(SaveManager& saves, const RunnerOptions& options, const std::filesystem::path& data_dir,
                              const std::string& input_system, const std::string& core_path, const std::string& rom_path,
-                             const retro_system_info& info, const std::vector<char>& content)
+                             const retro_system_info& info, const std::string& content_hash)
 {
     GameFiles files;
     const bool contentless = rom_path.empty();
@@ -115,7 +122,7 @@ GameFiles prepare_game_files(SaveManager& saves, const RunnerOptions& options, c
     }
     else
     {
-        game_id = fingerprint(content);
+        game_id = content_hash;
     }
     files.storage_system =
         (options.game_id.empty() || input_system == "generic") ? "Generic" : input_system;
@@ -148,7 +155,7 @@ GameFiles prepare_game_files(SaveManager& saves, const RunnerOptions& options, c
                       {"core_version", info.library_version ? info.library_version : ""}};
     if (!contentless && !info.need_fullpath)
     {
-        saves.metadata["rom_hash"] = options.game_id.empty() ? game_id : fingerprint(content);
+        saves.metadata["rom_hash"] = content_hash;
         saves.metadata["rom_hash_algorithm"] = "fnv1a64";
     }
     saves.playtime.seconds = 0;

@@ -127,10 +127,29 @@ static void rom_extension(const fs::path& root, const std::string& core)
         require(core_read().boots == boots, "Runner initialized the core for a rejected ROM filename");
     }
     launch.rom = (root / "game.SFC").string();
-    fs::copy_file(root / "game.bin", launch.rom);
+    launch.game_id.clear();
+    launch.save_name.clear();
+    {
+        std::array<unsigned char, 256> bytes;
+        for (std::size_t i = 0; i < bytes.size(); ++i)
+        {
+            bytes[i] = static_cast<unsigned char>(i);
+        }
+        std::ofstream rom(launch.rom, std::ios::binary);
+        for (int i = 0; i < 257; ++i)
+        {
+            rom.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        }
+        rom << "cabinet";
+    }
     require(run_game(launch) == 0 && core_read().boots == boots + 1,
             "Runner rejected an uppercase advertised ROM extension");
     SDL_Quit();
+    const std::string expected_hash = "4fad08f154aab093";
+    const auto metadata = save_storage::read(root / "saves/Generic" / expected_hash / "cabinet-game.txt");
+    require(metadata.at("game_id") == expected_hash && metadata.at("rom_hash") == expected_hash &&
+                metadata.at("rom_hash_algorithm") == "fnv1a64",
+            "Chunked ROM loading changed the standalone save identity");
 }
 static void runahead_settings(const fs::path& root, const std::string& core)
 {
