@@ -3,6 +3,31 @@
 #include "audio_output.h"
 #include <algorithm>
 #include <iostream>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+
+static void wait_until(double deadline, double now)
+{
+#ifdef __linux__
+    if (deadline - now > SDL_NS_PER_MS)
+    {
+        // Allow for timer slack on both the coarse sleep and SDL_DelayPrecise's
+        // first 1 ms sleep, which it uses to estimate overshoot.
+        const int slack = prctl(PR_GET_TIMERSLACK);
+        const double margin = SDL_NS_PER_MS + 2.0 * slack + 200 * SDL_NS_PER_US;
+        if (slack >= 0 && deadline - now > margin)
+        {
+            SDL_DelayNS(static_cast<std::uint64_t>(deadline - now - margin));
+            now = SDL_GetTicksNS();
+        }
+    }
+#endif
+    if (deadline > now)
+    {
+        SDL_DelayPrecise(static_cast<std::uint64_t>(deadline - now));
+    }
+}
 
 RunnerPacing::RunnerPacing(SDL_Window* window, SDL_Renderer* renderer, bool log_timing)
     : window(window), renderer(renderer), log_timing(log_timing)
@@ -96,12 +121,10 @@ double RunnerPacing::audio_target(const AudioOutput& audio) const
 
 RunnerPacing::Iteration RunnerPacing::begin_iteration(bool paused, AudioOutput& audio, std::uint64_t audio_wake)
 {
-    const double now = SDL_GetTicksNS();
-    const double wake = std::min({clock.next_core, clock.next_present, static_cast<double>(audio_wake)});
     if (!paused && !applied.fast_forward &&
-        (clock.content_clock || audio_wake != std::numeric_limits<std::uint64_t>::max()) && wake > now)
+        (clock.content_clock || audio_wake != std::numeric_limits<std::uint64_t>::max()))
     {
-        SDL_DelayPrecise(static_cast<std::uint64_t>(wake - now));
+        wait_until(std::min({clock.next_core, clock.next_present, static_cast<double>(audio_wake)}), SDL_GetTicksNS());
     }
     Iteration result{SDL_GetTicksNS()};
     if (!paused)
@@ -185,10 +208,9 @@ void RunnerPacing::finish_iteration(std::uint64_t now, bool paused, std::uint64_
     // Count the swap's blocking time towards the deadline; sleeping for a full
     // frame here as well would halve the rate on a blocking VSync backend.
     clock.finish_present(now, paused, iteration_started);
-    const double wake = std::min(clock.next_present, static_cast<double>(audio_wake));
-    if (!paused && !applied.fast_forward && wake > now)
+    if (!paused && !applied.fast_forward)
     {
-        SDL_DelayPrecise(static_cast<std::uint64_t>(wake - now));
+        wait_until(std::min(clock.next_present, static_cast<double>(audio_wake)), now);
     }
 }
 

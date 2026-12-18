@@ -1,15 +1,44 @@
 #include "runner_pacing.h"
 #include "audio_output.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <vector>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 static void require(bool Condition, const char* Message)
 {
     if (!Condition) throw std::runtime_error(Message);
 }
+
+#ifdef __linux__
+static void test_timer_slack(RunnerPacing& pacing, AudioOutput& audio)
+{
+    const int original = prctl(PR_GET_TIMERSLACK);
+    if (original < 0 || prctl(PR_SET_TIMERSLACK, static_cast<unsigned long>(SDL_NS_PER_MS)) != 0)
+    {
+        return;
+    }
+
+    std::array<double, 15> lateness{};
+    for (auto& sample : lateness)
+    {
+        pacing.reset();
+        pacing.finish_core(audio, 0);
+        const auto now = SDL_GetTicksNS();
+        pacing.finish_iteration(now, false, now);
+        sample = SDL_GetTicksNS() - pacing.core_deadline();
+    }
+    require(prctl(PR_SET_TIMERSLACK, static_cast<unsigned long>(original)) == 0, "Could not restore timer slack");
+    std::sort(lateness.begin(), lateness.end());
+    require(lateness[lateness.size() / 2] < 500 * SDL_NS_PER_US, "Timer slack delayed most frame deadlines");
+}
+#endif
 
 static void test_pacing()
 {
@@ -35,6 +64,9 @@ static void test_pacing()
     Pacing.update(Settings);
     require(Pacing.core_deadline() == Advanced, "Unchanged settings reset the content clock");
 
+#ifdef __linux__
+    test_timer_slack(Pacing, Audio);
+#endif
     Settings.frame_rate = 30;
     Pacing.update(Settings);
     require(std::abs(Pacing.core_period() - 1e9 / 30) < 1, "Core rate change did not reconfigure pacing");
@@ -84,9 +116,13 @@ static void test_pacing()
     require(std::abs(Pacing.core_deadline() - before_callback - 200000000) < 1,
             "Callback-produced samples deferred the video clock");
     const auto now = SDL_GetTicksNS();
-    Pacing.finish_iteration(now, false, now, now);
+    const auto first_wake = now + 5 * SDL_NS_PER_MS;
+    Pacing.finish_iteration(now, false, now, first_wake);
+    require(SDL_GetTicksNS() >= first_wake, "Presentation wait returned before the audio deadline");
     callback_audio.set_frequency_ratio(1.1f);
-    const auto audio_iteration = Pacing.begin_iteration(false, callback_audio, SDL_GetTicksNS() + 5000000);
+    const auto next_wake = SDL_GetTicksNS() + 5 * SDL_NS_PER_MS;
+    const auto audio_iteration = Pacing.begin_iteration(false, callback_audio, next_wake);
+    require(audio_iteration.started >= next_wake, "Iteration started before the audio deadline");
     require(audio_iteration.started < Pacing.core_deadline() && !Pacing.core_due(0),
             "Audio wake waited for the next video frame");
     require(SDL_GetAudioStreamFrequencyRatio(stream) == 1.0f,
