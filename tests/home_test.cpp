@@ -664,6 +664,15 @@ int main(int argc, char** argv) {
             SDL_Event click{}; click.type = SDL_EVENT_MOUSE_BUTTON_DOWN; click.button.button = SDL_BUTTON_LEFT;
             click.button.x = home.layout.left + home.layout.content - 30; click.button.y = home.layout.gap * 2 + home.layout.header_height + home.layout.toolbar_height / 2;
             home.event(click); home.draw(); // Switch the portrait view to list via its resized hit target.
+            const SDL_Rect sample{static_cast<int>(home.layout.left + home.layout.content - 5),
+                                  static_cast<int>(home.layout.height - home.layout.bar_height - 5), 1, 1};
+            auto* partial_row = SDL_RenderReadPixels(renderer, &sample);
+            require(partial_row != nullptr, SDL_GetError());
+            SDL_Color color{};
+            require(SDL_ReadSurfacePixel(partial_row, 0, 0, &color.r, &color.g, &color.b, &color.a), SDL_GetError());
+            SDL_DestroySurface(partial_row);
+            require(color.r == 38 && color.g == 38 && color.b == 38,
+                    "The partially visible list row must render above the bottom bar");
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_DOWN); key(home, SDL_SCANCODE_RETURN);
             require(seed.games()[6].favorite, "Resized list-view button and single-row navigation must work");

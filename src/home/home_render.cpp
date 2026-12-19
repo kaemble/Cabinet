@@ -481,10 +481,12 @@ void Home::draw()
                                     static_cast<int>(bottom - l.grid_top)};
         SDL_SetRenderClipRect(renderer, &library_clip);
         const std::size_t first_game_hit = hits.size();
-        const int drawn_rows = rows + (list_view ? 0 : 1);
-        for (int i = first_row * cols; i < static_cast<int>(visible.size()) && i < (first_row + drawn_rows) * cols; ++i)
+        const float top = list_view ? l.grid_top + l.body + l.gap : l.grid_top;
+        const float row_step = list_view ? l.row_height + l.gap / 2 : l.card_height + l.gap;
+        for (int i = first_row * cols; i < static_cast<int>(visible.size()); ++i)
         {
-            if (!list_view && l.grid_top + (i / cols - first_row) * (l.card_height + l.gap) >= bottom)
+            const float y = top + (i / cols - first_row) * row_step;
+            if (y >= bottom)
             {
                 break;
             }
@@ -494,7 +496,6 @@ void Home::draw()
             const std::string system = (sys < 0) ? "Unknown system" : systems()[sys].short_name;
             if (list_view)
             {
-                const float y = l.grid_top + l.body + l.gap + (i - first_row) * (l.row_height + l.gap / 2);
                 button({l.left, y, l.content, l.row_height}, "", active, 1, i);
                 const SDL_FRect image{l.left + selection_border, y + selection_border, preview, preview};
                 if (!boxart.draw(g.save_id, image))
@@ -521,7 +522,6 @@ void Home::draw()
             else
             {
                 const float x = l.left + (i % cols) * (cell_width + l.gap);
-                const float y = l.grid_top + (i / cols - first_row) * (l.card_height + l.gap);
                 SDL_FRect rect{x, y, card_width, l.card_height};
                 if (active)
                 {
