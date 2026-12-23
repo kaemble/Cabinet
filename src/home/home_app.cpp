@@ -1,6 +1,7 @@
 #include "home_window.h"
 #include "home.h"
 #include "app_paths.h"
+#include "build_version.h"
 #include "cli_help.h"
 #include <charconv>
 #include <iostream>
@@ -21,6 +22,11 @@ int run_home(int argc, char** argv)
         if (arg == "--help" || arg == "-h")
         {
             print_help(std::cout);
+            return 0;
+        }
+        if (arg == "--version")
+        {
+            std::cout << cabinet_build::version << '\n';
             return 0;
         }
         if (!arg.starts_with("--"))
@@ -128,6 +134,10 @@ int run_home(int argc, char** argv)
     if (!import.empty())
     {
         home.import_file(import, import_system == "generic");
+    }
+    if (!frames && import.empty())
+    {
+        home.check_for_appimage_update();
     }
     int ticks = 0;
     bool presented = false;
@@ -239,5 +249,5 @@ int run_home(int argc, char** argv)
             SDL_Delay(16);
         }
     }
-    return 0;
+    return home.restart_for_update ? appimage_update::restart_exit_code : 0;
 }

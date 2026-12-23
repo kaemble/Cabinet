@@ -56,4 +56,6 @@ See [core builds](cores.md#playstation-2) for PlayStation 2 formats, architectur
 
 Home finds `cabinet-runner` beside its executable; `--runner PATH` overrides it. Bundled cores resolve against the current installation, so moving an installation or AppImage preserves selections. Custom cores retain their paths and must be located in **Details** if moved.
 
+The Cabinet menu shows the build's release tag or Git commit. Release AppImages check GitHub when Home starts and offer a newer AppImage for the same preset. Choose **Download and restart** to replace the AppImage in place, or **Later** to continue to the library. Cabinet needs write access to the folder that contains the AppImage.
+
 `--log-level` accepts `off`, `error`, `warn` (default), `info`, and `debug`. Info prints a shell-quoted runner command and its exit status; debug adds paths, entry counts, and readiness. Core verbosity is controlled separately by the runner's `--core-log-level`.

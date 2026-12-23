@@ -1,0 +1,7 @@
+#include <build_version.h>
+
+namespace cabinet_build
+{
+const char version[] = "@version@";
+const char tag[] = "@tag@";
+}

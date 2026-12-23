@@ -1,4 +1,5 @@
 #pragma once
+#include "appimage_update.h"
 #include "file_browser.h"
 #include "text_edit.h"
 #include "boxart.h"
@@ -34,6 +35,7 @@ class Home
         Edit,
         Browse,
         CheckArchive,
+        Update,
         Bios,
         Remove,
         Stop,
@@ -86,6 +88,8 @@ public:
         notify(error);
         logger.write(HomeLogLevel::Error, error);
     }
+    void check_for_appimage_update();
+    bool restart_for_update = false;
     bool running = true;
 
 private:
@@ -99,6 +103,14 @@ private:
     HomeLogger logger;
     std::string executable, data_dir, message, query;
     std::uint64_t message_until = 0;
+    std::optional<appimage_update::Image> update_image;
+    std::optional<appimage_update::Release> update_release;
+    std::stop_source update_stop;
+    std::future<std::optional<appimage_update::Release>> update_check;
+    std::future<bool> update_download;
+    void poll_update();
+    void download_update();
+    void cancel_update();
     std::vector<Game> all, visible;
     std::vector<Hit> hits;
     int sidebar = 0, selected = 0, focus = 0, toolbar = 0, first_row = 0;

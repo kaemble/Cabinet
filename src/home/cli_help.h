@@ -22,6 +22,7 @@ Options:
   --screenshot FILE.bmp Save the final window as a BMP. Requires --frames.
                         Overwrites an existing screenshot at that path.
   --help, -h            Print help and exit without opening a window.
+  --version             Print the release tag or Git commit and exit.
 
 Examples:
   cabinet

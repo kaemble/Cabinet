@@ -58,6 +58,14 @@ std::vector<std::string> Home::modal_rows()
     {
         return {"Settings", "Add custom entry", "SteamGridDB", "Close Cabinet", "Back"};
     }
+    if (modal == Modal::Update)
+    {
+        if (update_download.valid())
+        {
+            return {update_stop.stop_requested() ? "Cancelling…" : "Cancel download"};
+        }
+        return {"Later", "Download and restart"};
+    }
     if (modal == Modal::ApiKey)
     {
         return {"API key: " + std::string(key_draft.size(), '*'), "Save key", "Remove key", "Cancel"};
@@ -231,6 +239,11 @@ void Home::navigate(int dx, int dy)
 }
 void Home::back()
 {
+    if (modal == Modal::Update)
+    {
+        cancel_update();
+        return;
+    }
     if (text_field != TextField::None)
     {
         if (text_field == TextField::Search)
@@ -382,6 +395,18 @@ void Home::request_close()
 }
 void Home::activate(bool with_controller)
 {
+    if (modal == Modal::Update)
+    {
+        if (choice == 1 && !update_download.valid())
+        {
+            download_update();
+        }
+        else
+        {
+            cancel_update();
+        }
+        return;
+    }
     if (modal == Modal::CheckArchive)
     {
         return;

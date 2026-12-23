@@ -14,6 +14,9 @@ CONFIG = @CONFIG@
 
 APPRUN = r'''#!/bin/sh
 set -eu
+# Isolate bundle settings so a restart mounts a fresh image.
+(
+set -eu
 appdir=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 export PATH="$appdir/usr/bin${PATH:+:$PATH}"
 export LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -37,10 +40,37 @@ fi
 export CABINET_ALLOW_FILESYSTEM=1
 '''
 
+RESTART = r''') <&0 &
+child=$!
+forward() {
+    kill -s "$1" "$child" 2>/dev/null || :
+    wait "$child" || exit $?
+    exit 0
+}
+trap 'forward TERM' TERM
+trap 'forward HUP' HUP
+trap 'forward INT' INT
+status=0
+wait "$child" || status=$?
+trap - TERM HUP INT
+if [ "$status" -eq 42 ] && [ -n "${APPIMAGE:-}" ]; then
+    image=$APPIMAGE
+    unset APPIMAGE APPDIR ARGV0 OWD
+    exec "$image" "$@"
+fi
+exit "$status"
+'''
+
 
 def app_run(preset):
     device_env = ARMADA_ENV if preset == "ArmadaOS" else ""
-    return APPRUN + device_env + 'exec "$appdir/usr/bin/cabinet" "$@"\n'
+    update_env = f'''if [ -n "${{APPIMAGE:-}}" ] && [ "${{APPDIR:-}}" = "$appdir" ]; then
+    export CABINET_APPIMAGE_PRESET={preset}
+else
+    unset CABINET_APPIMAGE_PRESET
+fi
+'''
+    return APPRUN + device_env + update_env + 'exec env --default-signal=INT,QUIT "$appdir/usr/bin/cabinet" "$@"\n' + RESTART
 
 
 DESKTOP = '''[Desktop Entry]

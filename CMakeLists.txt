@@ -11,6 +11,7 @@ message(STATUS "Cabinet SDL: ${SDL3_VERSION} (static)")
 find_package(Freetype REQUIRED)
 find_package(Vulkan REQUIRED)
 find_package(Python3 3.12 REQUIRED COMPONENTS Interpreter)
+find_package(Git QUIET)
 find_program(CABINET_GLSLANG_VALIDATOR NAMES glslangValidator REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -18,8 +19,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   check_linker_flag(CXX "LINKER:-z,pack-relative-relocs" CABINET_LINKER_PACK_RELATIVE_RELOCS)
 endif()
 
-# Convert assets only when their inputs change, rather than on every configure.
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_target(generate_cabinet_build_version
+  COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+    "-DPYTHON_EXECUTABLE=${Python3_EXECUTABLE}"
+    "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+    "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/build_version.cpp"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildVersion.cmake"
+  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/build_version.cpp"
+  VERBATIM)
+add_library(cabinet_build_version STATIC "${CMAKE_CURRENT_BINARY_DIR}/generated/build_version.cpp")
+add_dependencies(cabinet_build_version generate_cabinet_build_version)
+target_include_directories(cabinet_build_version PUBLIC src/common)
+
+# Convert assets only when their inputs change, rather than on every configure.
 set(CABINET_FONT_FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegibleNext/AtkinsonHyperlegibleNext-Regular.ttf"
   "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Onest/Onest-Regular.ttf"
@@ -160,7 +173,7 @@ if(CABINET_ARMADA_DRM)
   target_compile_definitions(cabinet_runner_core PUBLIC CABINET_ARMADA_DRM=1)
 endif()
 add_executable(cabinet-runner src/runner/runner_main.cpp src/runner/runner_network.cpp src/runner/runner_filesystem.cpp)
-target_link_libraries(cabinet-runner PRIVATE cabinet_runner_core)
+target_link_libraries(cabinet-runner PRIVATE cabinet_runner_core cabinet_build_version)
 if(CABINET_LINKER_PACK_RELATIVE_RELOCS)
   target_link_options(cabinet-runner PRIVATE "LINKER:-z,pack-relative-relocs")
 endif()
@@ -180,7 +193,7 @@ if(CABINET_BUILD_HOME)
     src/home/library.cpp src/home/game_process.cpp src/home/disc_playlist.cpp src/home/file_browser.cpp
     src/home/home.cpp src/home/home_actions.cpp src/home/home_app.cpp src/home/home_editor.cpp src/home/home_input.cpp
     src/home/home_render.cpp src/home/text_edit.cpp src/home/boxart.cpp src/home/steamgriddb.cpp src/home/firmware.cpp
-    src/home/rom_archive.cpp src/home/rom_cache.cpp)
+    src/home/rom_archive.cpp src/home/rom_cache.cpp src/home/appimage_update.cpp src/home/home_update.cpp)
   target_compile_features(cabinet_home PUBLIC cxx_std_20)
   target_include_directories(cabinet_home PUBLIC src/home PRIVATE third_party/libretro)
   if(TARGET SQLite3::SQLite3)
@@ -189,6 +202,7 @@ if(CABINET_BUILD_HOME)
     set(CABINET_SQLITE_TARGET SQLite::SQLite3)
   endif()
   target_link_libraries(cabinet_home PUBLIC SDL3::SDL3-static ${CABINET_SQLITE_TARGET} LibArchive::LibArchive OpenSSL::Crypto JPEG::JPEG PNG::PNG PkgConfig::JXL CURL::libcurl nlohmann_json::nlohmann_json cabinet_text cabinet_systems)
+  target_link_libraries(cabinet_home PRIVATE cabinet_build_version)
   string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" CABINET_CORE_ARCH)
   if(CABINET_CORE_ARCH MATCHES "^(amd64|x86_64)$")
     set(CABINET_CORE_ARCH x86_64)
@@ -412,6 +426,9 @@ if(BUILD_TESTING)
   endif()
 
   if(CABINET_BUILD_HOME)
+    add_executable(appimage_update_test tests/appimage_update_test.cpp)
+    target_link_libraries(appimage_update_test PRIVATE cabinet_home)
+    add_test(NAME appimage_update COMMAND appimage_update_test)
     add_executable(home_log_test tests/home_log_test.cpp)
     target_link_libraries(home_log_test PRIVATE cabinet_home)
     add_test(NAME home_logging COMMAND home_log_test)

@@ -1,4 +1,5 @@
 #include "steamgriddb.h"
+#include "home_curl.h"
 #include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <cctype>
@@ -60,8 +61,7 @@ bool allowed_artwork_url(const std::string& url)
 
 std::string get(const std::string& url, const std::string& key)
 {
-    static const auto initialized = curl_global_init(CURL_GLOBAL_DEFAULT);
-    if (initialized != CURLE_OK)
+    if (initialize_home_curl() != CURLE_OK)
     {
         throw std::runtime_error("Cannot initialize SteamGridDB networking");
     }

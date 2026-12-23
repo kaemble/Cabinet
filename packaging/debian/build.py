@@ -72,6 +72,11 @@ def main():
     command = ["docker", "run", "--rm", "--platform", f"linux/{host}",
                "--mount", f"type=bind,src={ROOT},dst=/src,readonly",
                "--mount", f"type=bind,src={output},dst=/out", "-w", "/src"]
+    # A linked worktree's Git metadata lives outside the read-only /src mount.
+    if args.target == "cabinet" and (ROOT / ".git").is_file():
+        version = subprocess.check_output(
+            [sys.executable, ROOT / "tools/build_version.py", ROOT, "git"], text=True).strip()
+        command += ["--env", f"CABINET_WORKTREE_VERSION={version}"]
     if hasattr(os, "getuid"):
         command += ["--user", f"{os.getuid()}:{os.getgid()}"]
     run([*command, image_id, "python3", "/opt/cabinet/run-build.py",

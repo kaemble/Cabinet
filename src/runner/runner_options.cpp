@@ -44,6 +44,11 @@ RunnerOptions parse_runner_options(int argc, char** argv)
             result.help = true;
             return result;
         }
+        if (arg == "--version")
+        {
+            result.version = true;
+            return result;
+        }
         supplied.insert(arg);
         if (arg.empty() || arg[0] != '-')
         {
@@ -464,6 +469,7 @@ Diagnostics:
   --screenshot FILE.bmp  Write the final window to a BMP. Requires --frames.
                          Overwrites an existing screenshot at that path.
   --help, -h             Print help and exit without opening a window.
+  --version              Print the release tag or Git commit and exit.
 
 Examples:
   cabinet-runner --rom "/games/My Game.gbc" --core "/cores/gambatte_libretro.so"

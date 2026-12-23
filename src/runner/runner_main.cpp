@@ -2,6 +2,7 @@
 #include "runner_network.h"
 #include "runner_filesystem.h"
 #include "app_paths.h"
+#include "build_version.h"
 #include <SDL3/SDL.h>
 #include <libretro.h>
 #include <atomic>
@@ -68,6 +69,11 @@ int main(int argc, char** argv)
         if (options.help)
         {
             print_runner_help(std::cout);
+            return 0;
+        }
+        if (options.version)
+        {
+            std::cout << cabinet_build::version << '\n';
             return 0;
         }
         if (options.skip_exit_confirmation && std::signal(SIGINT, request_termination) == SIG_ERR)

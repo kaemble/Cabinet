@@ -43,7 +43,8 @@ struct RunnerOptions
     int scaling = 2; // nearest, bilinear, Sharp Bilinear, integer
     HardwareApi hardware_api = HardwareApi::Automatic;
     bool prefers_vulkan(std::string_view core_name) const;
-    bool help = false, paused = false, fullscreen = true;
+    bool help = false, version = false;
+    bool paused = false, fullscreen = true;
     bool pause_on_focus_loss = true;
     CursorMode cursor_mode = CursorMode::WhileInactive;
     bool confirm_save_states = true;

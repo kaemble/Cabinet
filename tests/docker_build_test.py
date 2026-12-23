@@ -147,6 +147,47 @@ class AppImageTest(unittest.TestCase):
                     self.assertEqual(result[2], "1" if preset == "ArmadaOS" else "unset")
                     self.assertEqual(result[3:], ["--data-dir", "profile with spaces"])
 
+    def test_launcher_forwards_termination_and_waits_for_cabinet(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "usr/bin").mkdir(parents=True)
+            (root / "usr/share/cabinet/cores/system").mkdir(parents=True)
+            cabinet = root / "usr/bin/cabinet"
+            cabinet.write_text("#!/bin/sh\ntrap 'exit 17' TERM\necho ready\nread -r line\n")
+            cabinet.chmod(0o755)
+            launcher = root / "AppRun"
+            launcher.write_text(appimage.app_run("x86_64"))
+            launcher.chmod(0o755)
+            with subprocess.Popen([launcher], env=dict(os.environ, HOME=temporary),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+                self.assertEqual(process.stdout.readline().strip(), "ready")
+                process.terminate()
+                self.assertEqual(process.wait(timeout=5), 17)
+
+    def test_update_restarts_outer_image_with_original_environment(self):
+        with tempfile.TemporaryDirectory(prefix="cabinet restart ") as temporary:
+            root = Path(temporary)
+            appdir = root / "old bundle"
+            binaries = appdir / "usr/bin"
+            binaries.mkdir(parents=True)
+            (appdir / "usr/share/cabinet/cores/system").mkdir(parents=True)
+            cabinet = binaries / "cabinet"
+            cabinet.write_text('#!/bin/sh\ntest "$CABINET_APPIMAGE_PRESET" = aarch64 || exit 1\nexit 42\n')
+            cabinet.chmod(0o755)
+            launcher = appdir / "AppRun"
+            launcher.write_text(appimage.app_run("aarch64"))
+            launcher.chmod(0o755)
+            image = root / "renamed Cabinet.AppImage"
+            image.write_text('#!/bin/sh\nprintf "%s\\n" "$LD_LIBRARY_PATH" "$PATH" "$XDG_DATA_DIRS" '
+                             '"${APPDIR-unset}" "${APPIMAGE-unset}" "$@"\n')
+            image.chmod(0o755)
+            env = dict(os.environ, HOME=str(root / "home"), APPIMAGE=str(image), APPDIR=str(appdir),
+                       LD_LIBRARY_PATH="/custom/lib", XDG_DATA_DIRS="/custom/share")
+            result = subprocess.check_output([str(launcher), "--data-dir", "profile with spaces"],
+                                             env=env, text=True).splitlines()
+            self.assertEqual(result, ["/custom/lib", env["PATH"], "/custom/share", "unset", "unset",
+                                      "--data-dir", "profile with spaces"])
+
     def test_packaging_uses_host_tool_and_target_runtime_architecture(self):
         with tempfile.TemporaryDirectory() as temporary, \
              patch.object(appimage.Path, "cwd", return_value=Path(temporary)), \
@@ -276,11 +317,13 @@ class ContainerDispatchTest(unittest.TestCase):
 
 
 class DockerBuildTest(unittest.TestCase):
-    def invoke(self, preset="aarch64", target="mgba", machine="x86_64", installed=True, running=True):
+    def invoke(self, preset="aarch64", target="mgba", machine="x86_64", installed=True, running=True, worktree=False):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         root = Path(self.temporary.name)
         (root / "cores.lock.json").write_text(json.dumps({"cores": {"mgba": {}}}))
+        if worktree:
+            (root / ".git").write_text("gitdir: /outside/worktrees/cabinet\n")
         info = {"Architecture": machine, "ServerVersion": "29", "OSType": "linux"} if running else {}
         def fake_run(command):
             if command[1] == "build":
@@ -294,6 +337,12 @@ class DockerBuildTest(unittest.TestCase):
              contextlib.redirect_stderr(io.StringIO()):
             build.main()
             return [call.args[0] for call in run.call_args_list]
+
+    def test_linked_worktree_passes_host_version_to_docker(self):
+        with patch.object(build.subprocess, "check_output", return_value="v1.2.3\n") as query:
+            _, container = self.invoke(target="cabinet", worktree=True)
+        self.assertEqual(query.call_args.args[0][2], Path(self.temporary.name))
+        self.assertIn("CABINET_WORKTREE_VERSION=v1.2.3", container)
 
     def test_cross_core_uses_native_image_and_preserves_selection(self):
         image, container = self.invoke()

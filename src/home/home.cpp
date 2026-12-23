@@ -62,6 +62,7 @@ Home::Home(SDL_Window* window, SDL_Renderer* renderer, const fs::path& data, std
 
 Home::~Home()
 {
+    update_stop.request_stop();
     if (pad)
     {
         SDL_CloseGamepad(pad);
@@ -183,7 +184,8 @@ int Home::wait_timeout() const
             timeout = delay;
         }
     };
-    if (browser.loading() || artwork_task.valid() || !queued_artwork.empty() || archive_task.valid())
+    if (browser.loading() || artwork_task.valid() || !queued_artwork.empty() || archive_task.valid() ||
+        update_check.valid() || update_download.valid())
     {
         sooner(50);
     }
@@ -213,6 +215,11 @@ int Home::wait_timeout() const
 
 void Home::tick()
 {
+    poll_update();
+    if (!running)
+    {
+        return;
+    }
     poll_artwork();
     poll_archive();
     if (text_field != TextField::None && focused() && SDL_GetTicks() >= next_caret)

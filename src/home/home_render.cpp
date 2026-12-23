@@ -1,4 +1,5 @@
 #include "home_window.h"
+#include "build_version.h"
 #include "firmware.h"
 #include "ui_footer.h"
 #include <cmath>
@@ -139,6 +140,7 @@ std::string Home::footer_description()
         }
     case Modal::CheckArchive:
         return "Checking that the selected core can open this game";
+    case Modal::Update:
     case Modal::Remove:
     case Modal::Stop:
     case Modal::Discard:
@@ -595,7 +597,8 @@ void Home::draw()
     prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_south" : "controller_buttons_east")
                           : "keyboard_escape",
                        disc_move_origin && modal == Modal::MultiDisc ? "Cancel move"
-                           : (modal == Modal::Browse || modal == Modal::CheckArchive) ? "Cancel" : "Back", 5});
+                           : (modal == Modal::Browse || modal == Modal::CheckArchive || modal == Modal::Update)
+                               ? "Cancel" : "Back", 5});
     if (modal != Modal::CheckArchive)
     {
         prompts.push_back({pad ? (swap_confirm_cancel ? "controller_buttons_east" : "controller_buttons_south")
@@ -674,6 +677,7 @@ void Home::draw_modal()
     const Game* details_game = details ? game() : nullptr;
     const std::string title = (modal == Modal::Menu) ? "Cabinet menu"
                             : (modal == Modal::Settings) ? "Home settings"
+                            : (modal == Modal::Update) ? (update_download.valid() ? "Downloading update…" : "Update available")
                             : (modal == Modal::ApiKey) ? "SteamGridDB API key"
                             : (modal == Modal::SteamGrid) ? "Find SteamGridDB box art"
                             : (modal == Modal::MultiDisc) ? "Multi-disc"
@@ -714,7 +718,18 @@ void Home::draw_modal()
         SDL_Color color = muted;
     };
     std::vector<MessageLine> message;
-    if (modal == Modal::Remove)
+    if (modal == Modal::Menu)
+    {
+        message = {{std::string("Cabinet ") + cabinet_build::version, 16}};
+    }
+    else if (modal == Modal::Update)
+    {
+        constexpr std::uint64_t mib = 1024 * 1024;
+        const auto size = update_release->size;
+        const auto size_label = size < mib ? "Less than 1 MiB" : std::to_string(size / mib) + " MiB";
+        message = {{"Cabinet " + update_release->tag + " · " + size_label, 16}};
+    }
+    else if (modal == Modal::Remove)
     {
         message = {{"This removes the library entry only.", 18, ink},
                    {"Your game file and save states will not be deleted.", 15}};
